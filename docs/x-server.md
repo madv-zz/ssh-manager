@@ -79,6 +79,50 @@ are open without an answer from the maintainer.
   version number suggests it.
 - The versions inside the shipped DLLs, and whether the installer is signed.
 
+## Licence (6A.2)
+
+[`COPYING`](https://github.com/marchaesen/vcxsrv/blob/master/COPYING) and the
+[installer script](https://github.com/marchaesen/vcxsrv/blob/master/xorg-server/installer/vcxsrv-64.nsi)
+name the **GPL, version 3 or later**. The parts have their own licences:
+
+| Part | Licence |
+|---|---|
+| X server and X libraries | MIT and similar |
+| Mesa | mostly MIT |
+| OpenSSL, pthreads | Apache-2.0 |
+| expat, zlib, PuTTY `plink` | MIT, zlib, MIT |
+| FreeType | FreeType licence or GPLv2 |
+| libiconv, winpthread, libgcc DLLs (ready made) | not verified |
+| `dxtn` | no licence file found, not verified |
+| Microsoft C runtime DLLs | Microsoft's redistribution terms |
+
+For this program (MIT or Apache-2.0), as a reading of the licence text and not
+legal advice:
+
+- Shipping VcXsrv as a separate program that is only started and spoken to over
+  a socket is what section 5 of the GPL calls an "aggregate": it does not put
+  the program itself under the GPL. No code of VcXsrv may be linked or copied
+  into it.
+- Whoever distributes it must pass on the licence text and offer the matching
+  source (section 6), for example next to the download, and keep it available.
+- The installer script installs no licence files, so they would have to be
+  added.
+
+## Size (6A.2)
+
+| File of the last release (64-bit) | Size |
+|---|---|
+| installer | 42,993,397 bytes (41 MiB) |
+| installer without administrator rights | 42,998,523 bytes |
+| debug installers | about 42 MiB |
+
+That is a compressed installer. The **installed size is not verified**: nothing
+was downloaded. It is certainly larger, and it includes things the program does
+not need (`plink`, XLaunch, sample programs, most fonts). Compare the 20 MB
+limit for the basic version: an X server can only go in the full version. There
+is also no ARM64 build
+([issue 68](https://github.com/marchaesen/vcxsrv/issues/68)).
+
 ## Choices
 
 This is for the owner of the project to decide; the plan assumed VcXsrv inside
