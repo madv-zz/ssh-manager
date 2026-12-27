@@ -1,5 +1,5 @@
 # Development environment. Nothing needs to be installed on the host except Docker.
-FROM rust@sha256:ee8a3230f0354f37138a93947f3e75893448215e160623e125340aa2da114b1d
+FROM rust@sha256:d8efef4176c256ac3b3a94cb964ce570e37906df5a818b4e8a0993a886b5932f
 RUN apt-get update \
  && apt-get install -y --no-install-recommends cmake golang-go perl openssh-client openssh-server \
  && rm -rf /var/lib/apt/lists/*
