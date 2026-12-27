@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Run a command in the development container: dev/run.sh [--offline] cargo test
+# Parallel work in another checkout sets SSH_MANAGER_TARGET to its own volume,
+# and may lower SSH_MANAGER_MEMORY and SSH_MANAGER_JOBS.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 image=ssh-manager-dev
@@ -13,6 +15,7 @@ if [ "$want" != "$have" ]; then
         --target dev -t "$image" -f "$root/dev/Dockerfile" "$root/dev"
 fi
 exec docker run --rm "${network[@]}" \
-    --cap-drop ALL --security-opt no-new-privileges --memory 10g \
-    -v "$root:/work" -v ssh-manager-cargo:/cache/cargo -v ssh-manager-target-trixie:/cache/target \
+    --cap-drop ALL --security-opt no-new-privileges --memory "${SSH_MANAGER_MEMORY:-10g}" \
+    -e "CARGO_BUILD_JOBS=${SSH_MANAGER_JOBS:-$(nproc)}" \
+    -v "$root:/work" -v ssh-manager-cargo:/cache/cargo -v "${SSH_MANAGER_TARGET:-ssh-manager-target-trixie}:/cache/target" \
     "$image" "$@"
