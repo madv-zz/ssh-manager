@@ -26,6 +26,8 @@ hostlist = { path = "../hostlist" }
 highlight = { path = "../highlight" }
 sessionlog = { path = "../sessionlog" }
 linesender = { path = "../linesender" }
+# Reading the session lists of other programs.
+import = { path = "../import" }
 # Remote Desktop, left out unless asked for: `--features rdp`.
 rdp = { path = "../rdp", optional = true }
 sys-locale = "0.3"

@@ -11,6 +11,7 @@ use vault::Vault;
 use zeroize::Zeroizing;
 
 use crate::date;
+use crate::imported::SavedHost;
 use crate::prefs::{Language, Prefs, Profile, theme_from_name, theme_name};
 
 const VAULT: &str = "vault";
@@ -152,6 +153,8 @@ pub struct Data {
     pub log_days: u32,
     /// The key of the logs, in hexadecimal.
     pub log_key: String,
+    /// Hosts taken over from another program.
+    pub imported: Vec<SavedHost>,
 }
 
 impl Data {

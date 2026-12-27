@@ -4,6 +4,7 @@ use egui::{Key, ScrollArea, TextEdit, Ui};
 use hostlist::ssh_config::{Config, Context};
 
 use crate::cli::{Target, destination_of};
+use crate::imported::SavedHost;
 use crate::lang::Texts;
 use crate::resolve::Environment;
 
@@ -127,9 +128,45 @@ pub struct Sidebar {
     /// Serial ports found by the last search.
     ports: Option<Vec<String>>,
     speed: Option<u32>,
+    /// Where the imported hosts go; they are the last ones in `hosts`.
+    imported: Vec<Target>,
+    /// The name of the imported host that was just picked: its target holds
+    /// the address, not the name that favourites and recent go by.
+    pub picked: Option<String>,
 }
 
 impl Sidebar {
+    /// The hosts that do not come from an import.
+    pub fn configured(&self) -> &[HostEntry] {
+        let count = self.hosts.len().saturating_sub(self.imported.len());
+        &self.hosts[..count]
+    }
+
+    /// Put the imported hosts after the others, instead of the earlier ones.
+    pub fn set_imported(&mut self, saved: &[SavedHost]) {
+        let count = self.configured().len();
+        self.hosts.truncate(count);
+        self.hosts.extend(saved.iter().map(|host| HostEntry {
+            name: host.name.clone(),
+            address: host.address.clone(),
+            folder: if host.folder.is_empty() {
+                "import".to_owned()
+            } else {
+                host.folder.clone()
+            },
+            ..HostEntry::default()
+        }));
+        self.imported = saved
+            .iter()
+            .map(|host| Target {
+                host: host.address.clone(),
+                user: host.user.clone(),
+                port: host.port,
+                key: None,
+            })
+            .collect();
+    }
+
     /// Draw the list; returns what was asked to be opened.
     pub fn ui(&mut self, ui: &mut Ui, texts: &Texts) -> Option<(Target, String)> {
         let mut chosen = None;
@@ -217,10 +254,15 @@ impl Sidebar {
                                     self.toggled = Some(host.name.clone());
                                 }
                                 if ui.button(&host.name).on_hover_text(&host.address).clicked() {
-                                    let target = Target {
+                                    let first = self.hosts.len() - self.imported.len();
+                                    let imported = index
+                                        .checked_sub(first)
+                                        .and_then(|at| self.imported.get(at));
+                                    self.picked = imported.map(|_| host.name.clone());
+                                    let target = imported.cloned().unwrap_or_else(|| Target {
                                         host: host.name.clone(),
                                         ..Target::default()
-                                    };
+                                    });
                                     chosen = Some((target, host.tag.clone()));
                                 }
                             });

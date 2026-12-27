@@ -9,6 +9,7 @@ use linesender::Vendor;
 
 use crate::cli::Target;
 use crate::gate::{Choice, Gate, describe};
+use crate::import_window::ImportWindow;
 use crate::keys_window::KeysWindow;
 use crate::lang::fill;
 use crate::logging::{self, LogsWindow, SessionLog};
@@ -61,6 +62,7 @@ pub struct Workspace {
     pub keys: KeysWindow,
     pub commands: SnippetsWindow,
     pub logs: LogsWindow,
+    pub import: ImportWindow,
     /// The vault content changed and has to be written.
     dirty: bool,
     /// Lock after this long without keys or mouse.
@@ -85,6 +87,7 @@ impl Workspace {
             keys: KeysWindow::default(),
             commands: SnippetsWindow::default(),
             logs: LogsWindow::default(),
+            import: ImportWindow::default(),
             dirty: false,
             lock_after: LOCK_AFTER,
             active_at: (Instant::now(), SystemTime::now()),
@@ -206,9 +209,11 @@ impl Workspace {
             })
             .inner;
         if let Some((target, tag)) = chosen {
-            used(&mut self.sidebar.recent, &target.host);
+            let picked = self.sidebar.picked.take();
+            let name = picked.unwrap_or_else(|| target.host.clone());
+            used(&mut self.sidebar.recent, &name);
             if let Some(storage) = &mut self.storage {
-                storage.data.used(&target.host);
+                storage.data.used(&name);
                 self.dirty = true;
             }
             self.open(target, &tag);
@@ -250,6 +255,7 @@ impl Workspace {
         }
         self.show_commands(ui);
         self.show_logs(ui);
+        self.show_import(ui);
         if std::mem::take(&mut self.keys.lock) {
             self.lock();
         }
@@ -286,6 +292,8 @@ impl Workspace {
         self.keys = KeysWindow::default();
         self.commands = SnippetsWindow::default();
         self.logs = LogsWindow::default();
+        self.import = ImportWindow::default();
+        self.sidebar.set_imported(&[]);
         self.sidebar.favourites.clear();
         self.sidebar.recent.clear();
     }
@@ -329,6 +337,18 @@ impl Workspace {
             && self.logs.open
         {
             self.dirty |= self.logs.show(ui, storage, texts);
+        }
+    }
+
+    fn show_import(&mut self, ui: &Ui) {
+        let texts = self.prefs.texts();
+        let Some(storage) = &mut self.storage else {
+            return;
+        };
+        let known = self.sidebar.configured();
+        if self.import.open && self.import.show(ui, &mut storage.data, known, texts) {
+            self.sidebar.set_imported(&storage.data.imported);
+            self.dirty = true;
         }
     }
 
@@ -386,6 +406,7 @@ impl Workspace {
             }
             self.sidebar.favourites.clone_from(&storage.data.favourites);
             self.sidebar.recent.clone_from(&storage.data.recent);
+            self.sidebar.set_imported(&storage.data.imported);
             let mut storage = *storage;
             storage.data.note("vault opened");
             logging::prune(&storage);
@@ -463,6 +484,9 @@ impl Workspace {
             }
             if self.storage.is_some() && ui.button(texts.keys).clicked() {
                 self.keys.open = true;
+            }
+            if self.storage.is_some() && ui.button(texts.import_hosts).clicked() {
+                self.import.open = true;
             }
             ComboBox::from_label(texts.language)
                 .selected_text(self.prefs.language.name())
