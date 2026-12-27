@@ -335,3 +335,28 @@ fn replaced(data: &std::path::Path) -> usize {
         .filter(|e| e.file_name().to_string_lossy().contains(".replaced"))
         .count()
 }
+
+/// 2D.1 and 2D.2
+#[test]
+fn commands_have_fields_and_are_kept() {
+    use ssh_manager::snippets::{fields, filled};
+    use ssh_manager::storage::Snippet;
+    let text = "interface {{port}}\n description {{who}}\n# {{port}} {{}} {{open";
+    assert_eq!(fields(text), ["port", "who"]);
+    let values = [("port", "ge0/0/1"), ("who", "{{port}}\nreboot")];
+    assert_eq!(
+        filled(text, &values),
+        "interface ge0/0/1\n description {{port}}reboot\n# ge0/0/1 {{}} {{open"
+    );
+
+    let dir = Dir::new("snippets");
+    let mut storage = Storage::create(&dir.0, &PASSWORD).expect("create");
+    storage.data.snippets.push(Snippet {
+        name: "look".to_owned(),
+        text: text.to_owned(),
+    });
+    storage.save(Prefs::default()).expect("save");
+    drop(storage);
+    let storage = Storage::open(&dir.0, &PASSWORD).expect("open");
+    assert_eq!(storage.data.snippets.len(), 1);
+}

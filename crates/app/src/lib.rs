@@ -13,6 +13,7 @@ pub mod prefs;
 pub mod resolve;
 pub mod session;
 pub mod sidebar;
+pub mod snippets;
 pub mod storage;
 mod view;
 pub mod window;

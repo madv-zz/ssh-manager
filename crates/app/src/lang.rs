@@ -179,6 +179,10 @@ texts! {
     serial_refresh: "Search ports", "Poorten zoeken";
     serial_none: "No serial ports found.", "Geen seriële poorten gevonden.";
     send_break: "Break", "Break";
+    commands: "Commands", "Commando's";
+    command_name: "name", "naam";
+    command_text: "command, fields as {{name}}", "commando, invulvelden als {{naam}}";
+    use_command: "Put in the line panel", "In het regelpaneel zetten";
     too_many_jumps: "Too many jump hosts, or a loop.", "Te veel tussenstations, of een lus.";
     bad_jump: "Cannot read ProxyJump {}.", "ProxyJump {} is niet te lezen.";
     unsafe_name: "The host or user name has characters that are not safe in a command.", "De host- of gebruikersnaam bevat tekens die niet veilig zijn in een commando.";

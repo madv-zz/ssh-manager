@@ -14,6 +14,7 @@ use crate::prefs::{Language, Prefs, Profile};
 use crate::resolve::Environment;
 use crate::session::Session;
 use crate::sidebar::{self, Sidebar};
+use crate::snippets::SnippetsWindow;
 use crate::storage::{Appearance, Exception, Storage, StoredKey, StoredPassword, used};
 use crate::window::{View, dialog};
 
@@ -56,6 +57,7 @@ pub struct Workspace {
     /// Something about storing that the user has to know.
     pub notice: Option<String>,
     pub keys: KeysWindow,
+    pub commands: SnippetsWindow,
     /// The vault content changed and has to be written.
     dirty: bool,
     /// Lock after this long without keys or mouse.
@@ -78,6 +80,7 @@ impl Workspace {
             storage: None,
             notice: None,
             keys: KeysWindow::default(),
+            commands: SnippetsWindow::default(),
             dirty: false,
             lock_after: LOCK_AFTER,
             active_at: (Instant::now(), SystemTime::now()),
@@ -229,6 +232,7 @@ impl Workspace {
             let texts = self.prefs.texts();
             self.dirty |= self.keys.show(ui, storage, texts);
         }
+        self.show_commands(ui);
         if std::mem::take(&mut self.keys.lock) {
             self.lock();
         }
@@ -263,8 +267,30 @@ impl Workspace {
         drop(storage);
         self.gate = Some(Gate::locked(directory));
         self.keys = KeysWindow::default();
+        self.commands = SnippetsWindow::default();
         self.sidebar.favourites.clear();
         self.sidebar.recent.clear();
+    }
+
+    /// A chosen command goes into the line panel of the active tab, to be
+    /// looked at and sent by hand.
+    fn show_commands(&mut self, ui: &Ui) {
+        let texts = self.prefs.texts();
+        let Some(storage) = &mut self.storage else {
+            return;
+        };
+        if !self.commands.open {
+            return;
+        }
+        let outcome = self.commands.show(ui, &mut storage.data, texts);
+        self.dirty |= outcome.changed;
+        if let Some(text) = outcome.chosen
+            && let Some(tab) = self.tabs.get_mut(self.active)
+        {
+            tab.view.lines.text = text;
+            tab.view.lines.next = 0;
+            tab.view.lines.open = true;
+        }
     }
 
     fn extras(&self) -> Extras {
@@ -389,6 +415,9 @@ impl Workspace {
     fn settings(&mut self, ui: &mut Ui) {
         let texts = self.prefs.texts();
         ui.collapsing(texts.settings, |ui| {
+            if self.storage.is_some() && ui.button(texts.commands).clicked() {
+                self.commands.open = true;
+            }
             if self.storage.is_some() && ui.button(texts.keys).clicked() {
                 self.keys.open = true;
             }

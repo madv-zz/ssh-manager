@@ -117,6 +117,14 @@ pub struct Entry {
     pub what: String,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Snippet {
+    pub name: String,
+    /// One or more lines, with fields written as `{{name}}`.
+    pub text: String,
+}
+
 /// Older entries are dropped.
 const MAX_LOG: usize = 10_000;
 const MAX_RECENT: usize = 8;
@@ -137,6 +145,7 @@ pub struct Data {
     pub log: Vec<Entry>,
     pub favourites: Vec<String>,
     pub recent: Vec<String>,
+    pub snippets: Vec<Snippet>,
 }
 
 impl Data {
