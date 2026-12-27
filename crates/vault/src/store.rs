@@ -8,11 +8,14 @@ use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 
 use aws_lc_rs::aead::{AES_256_GCM, Aad, Nonce, RandomizedNonceKey};
-use aws_lc_rs::{pbkdf2, rand};
+use aws_lc_rs::{hkdf, pbkdf2, rand};
 use unicode_normalization::UnicodeNormalization;
 use zeroize::Zeroizing;
 
-use crate::format::{self, DEFAULT_ITERATIONS, KEY, PASSWORD, Problem, SALT, Slot, WRAPPED};
+use crate::format::{
+    self, DEFAULT_ITERATIONS, KEY, PASSWORD, PASSWORD_AND_FILE, Problem, RECOVERY, SALT, Slot,
+    WRAPPED,
+};
 
 /// Shortest master password, in characters.
 pub const MIN_PASSWORD: usize = 15;
@@ -32,6 +35,8 @@ pub enum Error {
     /// Another instance of the program has this vault open.
     InUse,
     AlreadyExists,
+    /// The vault also wants its key file.
+    KeyFileNeeded,
     Crypto,
 }
 
@@ -48,6 +53,7 @@ impl fmt::Display for Error {
             }
             Self::InUse => f.write_str("the vault is open in another window"),
             Self::AlreadyExists => f.write_str("there is a vault already"),
+            Self::KeyFileNeeded => f.write_str("this vault needs its key file"),
             Self::Crypto => f.write_str("the cryptographic module failed"),
         }
     }
@@ -62,6 +68,20 @@ impl From<io::Error> for Error {
 }
 
 type Key = Zeroizing<[u8; KEY]>;
+
+/// Content for a new key file.
+pub fn new_key_file() -> Result<Zeroizing<[u8; 64]>, Error> {
+    let random = rand::generate(&rand::SystemRandom::new()).map_err(|_| Error::Crypto)?;
+    Ok(Zeroizing::new(random.expose()))
+}
+
+/// Whether the vault at `path` asks for a key file, read without opening it.
+pub fn wants_key_file(path: &Path) -> bool {
+    let Ok(bytes) = read(path).or_else(|_| read(&beside(path, ".new"))) else {
+        return false;
+    };
+    format::parse(&bytes).is_ok_and(|file| file.slots.iter().any(|s| s.kind == PASSWORD_AND_FILE))
+}
 
 /// An open vault. It keeps keys, not the password.
 pub struct Vault {
@@ -93,7 +113,7 @@ impl Vault {
             return Err(Error::AlreadyExists);
         }
         let key = random_key()?;
-        let (slot, slot_key) = password_slot(&password, &key)?;
+        let (slot, slot_key) = password_slot(&password, None, &key)?;
         let vault = Self {
             path: path.to_owned(),
             key,
@@ -110,15 +130,26 @@ impl Vault {
     /// the file is missing or broken, the copy written beside it is put in its
     /// place; see [`Vault::recovered`].
     pub fn open(path: &Path, password: &str) -> Result<(Self, Zeroizing<Vec<u8>>), Error> {
+        Self::open_with(path, password, None)
+    }
+
+    /// Open with the content of the key file too. `password` may also be the
+    /// recovery code, which needs no key file.
+    pub fn open_with(
+        path: &Path,
+        password: &str,
+        key_file: Option<&[u8]>,
+    ) -> Result<(Self, Zeroizing<Vec<u8>>), Error> {
         crate::require_fips().map_err(|_| Error::Crypto)?;
         let password = normalised(password);
         let lock = lock(path)?;
         let mut recovered = false;
-        let opened = match read(path).and_then(|bytes| unseal(&bytes, &password)) {
+        let opened = match read(path).and_then(|bytes| unseal(&bytes, &password, key_file)) {
             Ok(opened) => opened,
             Err(error) if broken(&error) => {
                 let new = beside(path, ".new");
-                let Ok(opened) = read(&new).and_then(|bytes| unseal(&bytes, &password)) else {
+                let Ok(opened) = read(&new).and_then(|bytes| unseal(&bytes, &password, key_file))
+                else {
                     return Err(error);
                 };
                 // Make it the vault before anything can remove it.
@@ -157,17 +188,62 @@ impl Vault {
         Ok(())
     }
 
-    /// Set another master password. The content key is replaced too, so that
-    /// an old copy and the old password do not open later versions.
-    pub fn change_password(&mut self, password: &str, content: &[u8]) -> Result<(), Error> {
+    /// Whether opening needs a key file besides the password.
+    pub fn uses_key_file(&self) -> bool {
+        self.slots.iter().any(|slot| slot.kind == PASSWORD_AND_FILE)
+    }
+
+    pub fn has_recovery_code(&self) -> bool {
+        self.slots.iter().any(|slot| slot.kind == RECOVERY)
+    }
+
+    /// Set the master password, with or without a key file. The content key is
+    /// replaced too, so that an old copy and the old password do not open later
+    /// versions.
+    pub fn change_password(
+        &mut self,
+        password: &str,
+        key_file: Option<&[u8]>,
+        content: &[u8],
+    ) -> Result<(), Error> {
         let password = normalised(password);
         check_length(&password)?;
+        self.rotate(content, |slot, key| {
+            matches!(slot.kind, PASSWORD | PASSWORD_AND_FILE)
+                .then(|| password_slot(&password, key_file, key))
+        })
+    }
+
+    /// Make a new recovery code, replacing any earlier one. It is returned
+    /// once and not kept.
+    pub fn new_recovery_code(&mut self, content: &[u8]) -> Result<Zeroizing<String>, Error> {
+        let code = recovery_code()?;
+        let plain = plain_code(&code).ok_or(Error::Crypto)?;
+        if !self.has_recovery_code() {
+            // A place for it; `rotate` fills it.
+            let (slot, slot_key) = secret_slot(RECOVERY, &plain, None, &self.key)?;
+            self.slots.push(slot);
+            self.slot_keys.push(slot_key);
+        }
+        self.rotate(content, |slot, key| {
+            (slot.kind == RECOVERY).then(|| secret_slot(RECOVERY, &plain, None, key))
+        })?;
+        Ok(code)
+    }
+
+    /// Write with a new content key. `replace_slot` makes a new slot where it
+    /// returns something; the others are wrapped again with their own keys.
+    fn rotate(
+        &mut self,
+        content: &[u8],
+        replace_slot: impl Fn(&Slot, &Key) -> Option<Result<(Slot, Key), Error>>,
+    ) -> Result<(), Error> {
         let key = random_key()?;
         let mut slots = Vec::with_capacity(self.slots.len());
         let mut slot_keys = Vec::with_capacity(self.slots.len());
         for (slot, slot_key) in self.slots.iter().zip(&self.slot_keys) {
-            let (slot, slot_key) = if slot.kind == PASSWORD {
-                password_slot(&password, &key)?
+            let (slot, slot_key) = if let Some(new) = replace_slot(slot, &key) {
+                new?
             } else {
                 let again = wrap(slot_key, &key, slot.kind, slot.version, &slot.parameters)?;
                 (again, slot_key.clone())
@@ -179,6 +255,40 @@ impl Vault {
         (self.key, self.slots, self.slot_keys) = (key, slots, slot_keys);
         Ok(())
     }
+}
+
+/// 160 random bits, as 32 characters that cannot be mistaken for each other.
+const CODE_CHARACTERS: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+
+fn recovery_code() -> Result<Zeroizing<String>, Error> {
+    let random: [u8; 32] = rand::generate(&rand::SystemRandom::new())
+        .map_err(|_| Error::Crypto)?
+        .expose();
+    let mut code = Zeroizing::new(String::with_capacity(39));
+    for (index, byte) in random.iter().enumerate() {
+        if index > 0 && index % 4 == 0 {
+            code.push('-');
+        }
+        code.push(char::from(CODE_CHARACTERS[usize::from(byte % 32)]));
+    }
+    Ok(code)
+}
+
+/// The code without dashes and spaces, with the usual misreadings repaired;
+/// `None` when this is not a recovery code.
+fn plain_code(typed: &str) -> Option<Zeroizing<String>> {
+    let plain: Zeroizing<String> = Zeroizing::new(
+        typed
+            .chars()
+            .filter(|c| !c.is_whitespace() && *c != '-')
+            .map(|c| match c.to_ascii_uppercase() {
+                'O' => '0',
+                'I' | 'L' => '1',
+                other => other,
+            })
+            .collect(),
+    );
+    (plain.len() == 32 && plain.bytes().all(|b| CODE_CHARACTERS.contains(&b))).then_some(plain)
 }
 
 /// The same password typed on another system must give the same bytes.
@@ -213,16 +323,31 @@ fn seal(key: &Key, slots: &[Slot], slot_keys: &[Key], content: &[u8]) -> Result<
     Ok(bytes)
 }
 
-fn unseal(bytes: &[u8], password: &str) -> Result<Opened, Error> {
+fn unseal(bytes: &[u8], password: &str, key_file: Option<&[u8]>) -> Result<Opened, Error> {
     let file = format::parse(bytes).map_err(Error::Format)?;
+    let code = plain_code(password);
     let key = file
         .slots
         .iter()
-        .find_map(|slot| unwrap_password(password, slot))
+        .find_map(|slot| {
+            let (iterations, salt) = slot.password()?;
+            let secret = match slot.kind {
+                RECOVERY => code.as_ref()?.as_str(),
+                _ => password,
+            };
+            let mut wrapping = derive(secret, &salt, iterations);
+            if slot.kind == PASSWORD_AND_FILE {
+                wrapping = with_file(&wrapping, &salt, key_file?)?;
+            }
+            unwrap_with(&wrapping, slot)
+        })
         .ok_or_else(|| {
+            let has = |kind| file.slots.iter().any(|slot| slot.kind == kind);
             // A way of opening that this version does not know.
             if file.slots.iter().all(|slot| slot.password().is_none()) {
                 Error::Format(Problem::Newer)
+            } else if has(PASSWORD_AND_FILE) && !has(PASSWORD) && key_file.is_none() {
+                Error::KeyFileNeeded
             } else {
                 Error::WrongPassword
             }
@@ -301,19 +426,49 @@ fn wrap(
     })
 }
 
-fn password_slot(password: &str, content_key: &Key) -> Result<(Slot, Key), Error> {
+fn password_slot(
+    password: &str,
+    key_file: Option<&[u8]>,
+    content_key: &Key,
+) -> Result<(Slot, Key), Error> {
+    let kind = if key_file.is_some() {
+        PASSWORD_AND_FILE
+    } else {
+        PASSWORD
+    };
+    secret_slot(kind, password, key_file, content_key)
+}
+
+fn secret_slot(
+    kind: u8,
+    secret: &str,
+    key_file: Option<&[u8]>,
+    content_key: &Key,
+) -> Result<(Slot, Key), Error> {
     let salt: [u8; SALT] = rand::generate(&rand::SystemRandom::new())
         .map_err(|_| Error::Crypto)?
         .expose();
-    let wrapping = derive(password, &salt, DEFAULT_ITERATIONS);
+    let mut wrapping = derive(secret, &salt, DEFAULT_ITERATIONS);
+    if let Some(file) = key_file {
+        wrapping = with_file(&wrapping, &salt, file).ok_or(Error::Crypto)?;
+    }
     let parameters = Slot::password_parameters(DEFAULT_ITERATIONS, &salt);
-    let slot = wrap(&wrapping, content_key, PASSWORD, 1, &parameters)?;
+    let slot = wrap(&wrapping, content_key, kind, 1, &parameters)?;
     Ok((slot, wrapping))
 }
 
-fn unwrap_password(password: &str, slot: &Slot) -> Option<Key> {
-    let (iterations, salt) = slot.password()?;
-    unwrap_with(&derive(password, &salt, iterations), slot)
+/// Both the password and the file are needed for this key.
+fn with_file(from_password: &Key, salt: &[u8], file: &[u8]) -> Option<Key> {
+    let mut input = Zeroizing::new(from_password.to_vec());
+    input.extend_from_slice(file);
+    let mut key = Key::default();
+    hkdf::Salt::new(hkdf::HKDF_SHA256, salt)
+        .extract(&input)
+        .expand(&[b"ssh-manager password and key file"], hkdf::HKDF_SHA256)
+        .ok()?
+        .fill(key.as_mut())
+        .ok()?;
+    Some(key)
 }
 
 fn unwrap_with(wrapping: &Key, slot: &Slot) -> Option<Key> {
@@ -443,7 +598,9 @@ mod tests {
 
         let (mut vault, content) = Vault::open(&path, &first).expect("open");
         let old_key = vault.key.clone();
-        vault.change_password(&second, &content).expect("change");
+        vault
+            .change_password(&second, None, &content)
+            .expect("change");
         drop(vault);
 
         let (vault, content) = Vault::open(&path, &second).expect("open");

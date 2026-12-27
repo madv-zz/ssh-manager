@@ -215,9 +215,99 @@ fn the_log_has_no_secrets_and_favourites_are_kept() {
     );
     assert!(!text.contains(PASSWORD.as_str()));
     let other = secret();
-    storage.change_password(&other).expect("change");
+    storage.change_password(&other, None).expect("change");
     drop(storage);
     let storage = Storage::open(&dir.0, &other).expect("open");
     assert_eq!(storage.data.favourites, ["core"]);
     assert_eq!(storage.data.log.len(), 1);
+}
+
+/// 1I.1: idle locks; the password opens it again.
+#[test]
+fn the_vault_locks_when_idle() {
+    let dir = Dir::new("lock");
+    let mut harness = workspace(&dir);
+    harness.run();
+    type_into(&mut harness, &PASSWORD);
+    harness.key_press(Key::Tab);
+    harness.run();
+    type_into(&mut harness, &PASSWORD);
+    harness.get_by_label("Create").click();
+    harness.run();
+    assert!(harness.state().storage.is_some());
+    harness.state_mut().lock_after = std::time::Duration::from_millis(200);
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    harness.run_steps(2);
+    assert!(harness.state().storage.is_none() && harness.state().gate.is_some());
+    harness.state_mut().lock_after = std::time::Duration::from_secs(900);
+    harness.run();
+    type_into(&mut harness, &PASSWORD);
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert!(harness.state().storage.is_some());
+}
+
+/// 1I.3: not on the same drive.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_key_file_must_be_elsewhere() {
+    let dir = Dir::new("factor");
+    let mut storage = Storage::create(&dir.0, &PASSWORD).expect("create");
+    let beside = dir.0.join("key");
+    assert!(matches!(
+        storage.make_key_file(&beside),
+        Err(ssh_manager::storage::Error::SameDrive)
+    ));
+    // Shared memory is another file system than the temporary directory.
+    let elsewhere = Dir(PathBuf::from(format!(
+        "/dev/shm/factor-{}",
+        std::process::id()
+    )));
+    fs::create_dir_all(&elsewhere.0).expect("dir");
+    let file = elsewhere.0.join("key");
+    storage.make_key_file(&file).expect("make");
+    assert!(storage.make_key_file(&file).is_err(), "never overwritten");
+    storage
+        .change_password(&PASSWORD, Some(&file))
+        .expect("use");
+    drop(storage);
+    assert!(Storage::wants_key_file(&dir.0));
+    assert!(Storage::open(&dir.0, &PASSWORD).is_err());
+    Storage::open_with(&dir.0, &PASSWORD, Some(&file)).expect("with file");
+}
+
+/// 1I.6
+#[test]
+fn a_backup_can_be_put_back() {
+    let dir = Dir::new("backup");
+    let data = dir.0.join("data");
+    let mut storage = Storage::create(&data, &PASSWORD).expect("create");
+    storage.data.known_hosts = "old".to_owned();
+    storage.save(Prefs::default()).expect("save");
+    let copy = dir.0.join("copy");
+    storage.backup(&copy).expect("backup");
+    assert!(storage.backup(&copy).is_err(), "never overwritten");
+    storage.data.known_hosts = "new".to_owned();
+    storage.save(Prefs::default()).expect("save");
+    drop(storage);
+
+    assert!(Storage::restore(&data, &copy, &secret(), None).is_err());
+    assert_eq!(
+        Storage::open(&data, &PASSWORD)
+            .expect("kept")
+            .data
+            .known_hosts,
+        "new"
+    );
+    Storage::restore(&data, &copy, &PASSWORD, None).expect("restore");
+    assert_eq!(
+        Storage::open(&data, &PASSWORD)
+            .expect("old")
+            .data
+            .known_hosts,
+        "old"
+    );
+    assert!(data.join("vault.replaced").exists());
+    assert!(!data.join("restore").exists());
+    assert!(!dir.0.join("copy.lock").exists());
 }

@@ -3,7 +3,7 @@
 //! are readable, because the unlock screen needs them.
 
 use std::fs;
-use std::io;
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -120,6 +120,8 @@ pub struct Entry {
 /// Older entries are dropped.
 const MAX_LOG: usize = 10_000;
 const MAX_RECENT: usize = 8;
+const MIN_KEY_FILE: u64 = 32;
+const MAX_KEY_FILE: u64 = 1024 * 1024;
 
 /// The content of the vault.
 #[derive(Default, PartialEq, Serialize, Deserialize)]
@@ -167,6 +169,10 @@ pub enum Error {
     Io(io::Error),
     /// The vault opened but its content cannot be read by this version.
     Content,
+    /// The key file cannot be read, or is too small or too large.
+    KeyFile,
+    /// A key file beside the vault would be no second factor.
+    SameDrive,
 }
 
 impl From<vault::Error> for Error {
@@ -179,6 +185,48 @@ impl From<io::Error> for Error {
     fn from(error: io::Error) -> Self {
         Self::Io(error)
     }
+}
+
+/// Whether two places are on one drive; unknown counts as the same.
+pub fn same_drive(a: &Path, b: &Path) -> bool {
+    let (Ok(a), Ok(b)) = (nearest(a), nearest(b)) else {
+        return true;
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        match (fs::metadata(a), fs::metadata(b)) {
+            (Ok(a), Ok(b)) => a.dev() == b.dev(),
+            _ => true,
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        a.components().next() == b.components().next()
+    }
+}
+
+/// The path itself, or the closest directory above it that exists.
+fn nearest(path: &Path) -> io::Result<PathBuf> {
+    let path = std::path::absolute(path)?;
+    path.ancestors()
+        .find_map(|p| fs::canonicalize(p).ok())
+        .ok_or_else(|| io::ErrorKind::NotFound.into())
+}
+
+fn read_key_file(path: &Path, vault_directory: &Path) -> Result<Zeroizing<Vec<u8>>, Error> {
+    let file = fs::File::open(path).map_err(|_| Error::KeyFile)?;
+    if same_drive(path, vault_directory) {
+        return Err(Error::SameDrive);
+    }
+    let mut content = Zeroizing::new(Vec::new());
+    file.take(MAX_KEY_FILE + 1)
+        .read_to_end(&mut content)
+        .map_err(|_| Error::KeyFile)?;
+    if !(MIN_KEY_FILE..=MAX_KEY_FILE).contains(&(content.len() as u64)) {
+        return Err(Error::KeyFile);
+    }
+    Ok(content)
 }
 
 pub fn used(recent: &mut Vec<String>, host: &str) {
@@ -211,7 +259,22 @@ impl Storage {
     }
 
     pub fn open(directory: &Path, password: &str) -> Result<Self, Error> {
-        let (vault, content) = Vault::open(&directory.join(VAULT), password)?;
+        Self::open_with(directory, password, None)
+    }
+
+    pub fn open_with(
+        directory: &Path,
+        password: &str,
+        key_file: Option<&Path>,
+    ) -> Result<Self, Error> {
+        let file = key_file
+            .map(|path| read_key_file(path, directory))
+            .transpose()?;
+        let (vault, content) = Vault::open_with(
+            &directory.join(VAULT),
+            password,
+            file.as_ref().map(|f| f.as_slice()),
+        )?;
         let text = std::str::from_utf8(&content).map_err(|_| Error::Content)?;
         // The error of the parser would quote the content.
         let data = toml::from_str(text).map_err(|_| Error::Content)?;
@@ -222,10 +285,94 @@ impl Storage {
         })
     }
 
-    pub fn change_password(&mut self, password: &str) -> Result<(), Error> {
-        let content = Zeroizing::new(toml::to_string(&self.data).map_err(|_| Error::Content)?);
-        self.vault.change_password(password, content.as_bytes())?;
+    pub fn wants_key_file(directory: &Path) -> bool {
+        vault::wants_key_file(&directory.join(VAULT))
+    }
+
+    fn content(&self) -> Result<Zeroizing<String>, Error> {
+        Ok(Zeroizing::new(
+            toml::to_string(&self.data).map_err(|_| Error::Content)?,
+        ))
+    }
+
+    pub fn change_password(
+        &mut self,
+        password: &str,
+        key_file: Option<&Path>,
+    ) -> Result<(), Error> {
+        let file = key_file
+            .map(|path| read_key_file(path, &self.directory))
+            .transpose()?;
+        let content = self.content()?;
+        self.vault.change_password(
+            password,
+            file.as_ref().map(|f| f.as_slice()),
+            content.as_bytes(),
+        )?;
         Ok(())
+    }
+
+    /// A new recovery code; show it once.
+    pub fn new_recovery_code(&mut self) -> Result<Zeroizing<String>, Error> {
+        let content = self.content()?;
+        Ok(self.vault.new_recovery_code(content.as_bytes())?)
+    }
+
+    /// Make a new key file; an existing file is left alone.
+    pub fn make_key_file(&self, path: &Path) -> Result<(), Error> {
+        if same_drive(path.parent().unwrap_or(Path::new(".")), &self.directory) {
+            return Err(Error::SameDrive);
+        }
+        let content = vault::new_key_file()?;
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let mut file = options.open(path)?;
+        file.write_all(content.as_ref())?;
+        file.sync_all()?;
+        Ok(())
+    }
+
+    /// Copy the vault, which is encrypted as it is. Nothing is overwritten.
+    pub fn backup(&self, to: &Path) -> Result<(), Error> {
+        let bytes = fs::read(self.directory.join(VAULT))?;
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(to)?;
+        file.write_all(&bytes)?;
+        file.sync_all()?;
+        Ok(())
+    }
+
+    /// Put a backup in place of the vault, after it opened with this password.
+    /// The vault that was there is kept as `vault.replaced`.
+    pub fn restore(
+        directory: &Path,
+        from: &Path,
+        password: &str,
+        key_file: Option<&Path>,
+    ) -> Result<(), Error> {
+        let file = key_file
+            .map(|path| read_key_file(path, directory))
+            .transpose()?;
+        fs::create_dir_all(directory)?;
+        // Check a copy, so that nothing is written beside the backup.
+        let staged = directory.join("restore");
+        fs::copy(from, &staged)?;
+        let checked = Vault::open_with(&staged, password, file.as_ref().map(|f| f.as_slice()));
+        let result = checked.map(drop).map_err(Error::from).and_then(|()| {
+            let vault = directory.join(VAULT);
+            if vault.exists() {
+                fs::rename(&vault, directory.join("vault.replaced"))?;
+            }
+            fs::rename(&staged, &vault)?;
+            Ok(())
+        });
+        let _ = fs::remove_file(directory.join("restore.lock"));
+        let _ = fs::remove_file(&staged);
+        result
     }
 
     /// Write the audit log as text into the data directory, readable.
@@ -239,6 +386,10 @@ impl Storage {
             .collect();
         fs::write(&path, text)?;
         Ok(path)
+    }
+
+    pub fn directory(&self) -> &Path {
+        &self.directory
     }
 
     pub fn recovered(&self) -> bool {

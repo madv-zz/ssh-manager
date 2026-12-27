@@ -1,5 +1,7 @@
 //! The whole window: the host list, the tabs and the terminal of the open tab.
 
+use std::time::{Duration, Instant, SystemTime};
+
 use egui::{CentralPanel, Color32, ComboBox, Key, Modifiers, Panel, RichText, ThemePreference, Ui};
 use hostlist::ssh_config::{Config, Context};
 use linesender::Vendor;
@@ -14,6 +16,11 @@ use crate::session::Session;
 use crate::sidebar::{self, Sidebar};
 use crate::storage::{Appearance, Exception, Storage, StoredKey, StoredPassword, used};
 use crate::window::{View, dialog};
+
+const LOCK_AFTER: Duration = Duration::from_secs(15 * 60);
+/// The wall clock running this far ahead of the steady one means the computer
+/// slept.
+const SLEPT: Duration = Duration::from_secs(60);
 
 const PRODUCTION: Color32 = Color32::from_rgb(0xb0, 0x20, 0x20);
 
@@ -51,6 +58,10 @@ pub struct Workspace {
     pub keys: KeysWindow,
     /// The vault content changed and has to be written.
     dirty: bool,
+    /// Lock after this long without keys or mouse.
+    pub lock_after: Duration,
+    /// When the user last did something, on both clocks.
+    active_at: (Instant, SystemTime),
     saved_appearance: Option<Appearance>,
     connect: Connect,
 }
@@ -68,6 +79,8 @@ impl Workspace {
             notice: None,
             keys: KeysWindow::default(),
             dirty: false,
+            lock_after: LOCK_AFTER,
+            active_at: (Instant::now(), SystemTime::now()),
             saved_appearance: None,
             connect,
         }
@@ -136,7 +149,12 @@ impl Workspace {
 
     pub fn ui(&mut self, ui: &mut Ui) {
         ui.ctx().set_theme(self.prefs.theme);
+        self.watch_idle(ui);
         if self.gate.is_some() {
+            // Sessions go on while the vault is locked.
+            for tab in &mut self.tabs {
+                tab.view.receive(ui);
+            }
             self.unlock(ui);
             return;
         }
@@ -211,7 +229,42 @@ impl Workspace {
             let texts = self.prefs.texts();
             self.dirty |= self.keys.show(ui, storage, texts);
         }
+        if std::mem::take(&mut self.keys.lock) {
+            self.lock();
+        }
         self.store();
+    }
+
+    /// Lock after a time without input, or after the computer slept.
+    fn watch_idle(&mut self, ui: &Ui) {
+        let (steady, wall) = self.active_at;
+        let idle = steady.elapsed();
+        let by_wall = wall.elapsed().unwrap_or_default();
+        let slept = by_wall.saturating_sub(idle) > SLEPT;
+        if self.storage.is_some() && (idle >= self.lock_after || slept) {
+            self.lock();
+        }
+        if ui.input(|i| !i.events.is_empty()) {
+            self.active_at = (Instant::now(), SystemTime::now());
+        }
+        if self.storage.is_some() {
+            let left = self.lock_after.saturating_sub(self.active_at.0.elapsed());
+            ui.ctx().request_repaint_after(left);
+        }
+    }
+
+    /// Forget the vault until the password is given again.
+    pub fn lock(&mut self) {
+        self.store();
+        let Some(storage) = self.storage.take() else {
+            return;
+        };
+        let directory = storage.directory().to_owned();
+        drop(storage);
+        self.gate = Some(Gate::new(directory));
+        self.keys = KeysWindow::default();
+        self.sidebar.favourites.clear();
+        self.sidebar.recent.clear();
     }
 
     fn extras(&self) -> Extras {

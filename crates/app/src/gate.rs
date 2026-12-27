@@ -1,6 +1,6 @@
 //! The first screen: open the vault, make one, or go on without.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use egui::{Key, Modifiers, TextEdit, Ui};
 use zeroize::Zeroize;
@@ -13,7 +13,11 @@ pub struct Gate {
     exists: bool,
     password: String,
     again: String,
+    key_file: String,
+    wants_key_file: bool,
+    backup: String,
     problem: Option<String>,
+    said: Option<String>,
 }
 
 pub enum Choice {
@@ -24,7 +28,12 @@ pub enum Choice {
 impl Gate {
     pub fn new(directory: PathBuf) -> Self {
         let exists = Storage::exists(&directory);
+        let wants_key_file = Storage::wants_key_file(&directory);
         Self {
+            wants_key_file,
+            key_file: String::new(),
+            backup: String::new(),
+            said: None,
             directory,
             exists,
             password: String::new(),
@@ -59,6 +68,14 @@ impl Gate {
         if ui.memory(|m| m.focused().is_none()) {
             first.request_focus();
         }
+        if self.wants_key_file {
+            ui.label(texts.key_file_path);
+            let field = ui.text_edit_singleline(&mut self.key_file);
+            submit |= field.lost_focus() && entered(ui);
+        }
+        if self.exists {
+            ui.weak(texts.or_recovery);
+        }
         ui.horizontal(|ui| {
             let action = if self.exists {
                 texts.open
@@ -71,6 +88,15 @@ impl Gate {
         if let Some(problem) = &self.problem {
             ui.colored_label(ui.visuals().error_fg_color, problem);
         }
+        if let Some(said) = &self.said {
+            ui.label(said);
+        }
+        ui.collapsing(texts.restore, |ui| {
+            ui.add(TextEdit::singleline(&mut self.backup).hint_text(texts.backup_path));
+            if ui.button(texts.restore_now).clicked() {
+                self.restore(texts);
+            }
+        });
         if skip {
             self.forget();
             return Some(Choice::WithoutStorage);
@@ -84,7 +110,7 @@ impl Gate {
             return None;
         }
         let result = if self.exists {
-            Storage::open(&self.directory, &self.password)
+            Storage::open_with(&self.directory, &self.password, self.key_file())
         } else {
             Storage::create(&self.directory, &self.password)
         };
@@ -97,6 +123,26 @@ impl Gate {
                 self.problem = Some(describe(&error, texts));
                 None
             }
+        }
+    }
+
+    fn key_file(&self) -> Option<&Path> {
+        Some(self.key_file.trim())
+            .filter(|path| !path.is_empty())
+            .map(Path::new)
+    }
+
+    fn restore(&mut self, texts: &Texts) {
+        let from = Path::new(self.backup.trim());
+        let restored = Storage::restore(&self.directory, from, &self.password, self.key_file());
+        match restored {
+            Ok(()) => {
+                self.exists = true;
+                self.problem = None;
+                self.said = Some(texts.restored.to_owned());
+                self.wants_key_file = Storage::wants_key_file(&self.directory);
+            }
+            Err(error) => self.problem = Some(describe(&error, texts)),
         }
     }
 
@@ -114,6 +160,9 @@ pub fn describe(error: &Error, texts: &Texts) -> String {
         Error::Vault(Vault::PasswordTooShort) => {
             fill(texts.password_short, &[&vault::MIN_PASSWORD.to_string()])
         }
+        Error::Vault(Vault::KeyFileNeeded) => texts.key_file_needed.to_owned(),
+        Error::KeyFile => texts.key_file_bad.to_owned(),
+        Error::SameDrive => texts.same_drive.to_owned(),
         Error::Vault(Vault::InUse) => texts.vault_in_use.to_owned(),
         Error::Vault(Vault::Format(Problem::Newer)) | Error::Content => {
             texts.vault_newer.to_owned()

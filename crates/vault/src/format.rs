@@ -14,8 +14,14 @@
 //! The decrypted content starts with the wrapping key of every slot, in order,
 //! so that a new content key can be wrapped again without the other secrets.
 //!
-//! Password slot, version 1: parameters are iterations (4) and salt (32); the
-//! password is UTF-8 in Unicode normalisation form C.
+//! All slots of version 1 have as parameters iterations (4) and salt (32) for
+//! PBKDF2; secrets are UTF-8 in Unicode normalisation form C.
+//!
+//! | kind | opens with | wrapping key |
+//! |---|---|---|
+//! | 1 | password | PBKDF2 |
+//! | 2 | password and key file | HKDF-SHA-256 over the PBKDF2 output (salt) and the file (input) |
+//! | 3 | recovery code | PBKDF2 |
 
 pub const MAGIC: &[u8; 8] = b"SSHMVLT\0";
 pub const VERSION: u16 = 1;
@@ -34,6 +40,8 @@ pub const DEFAULT_ITERATIONS: u32 = 600_000;
 pub const MAX_ITERATIONS: u32 = 10_000_000;
 pub const MAX_PARAMETERS: usize = 1024;
 pub const PASSWORD: u8 = 1;
+pub const PASSWORD_AND_FILE: u8 = 2;
+pub const RECOVERY: u8 = 3;
 const PASSWORD_PARAMETERS: usize = 4 + SALT;
 
 /// Kinds this version does not know are kept as they are.
@@ -61,9 +69,9 @@ impl Slot {
         out
     }
 
-    /// Iterations and salt, when this is a password slot this version knows.
+    /// Iterations and salt, when this is a slot this version knows.
     pub fn password(&self) -> Option<(u32, [u8; SALT])> {
-        if self.kind != PASSWORD || self.version != 1 {
+        if !matches!(self.kind, PASSWORD | PASSWORD_AND_FILE | RECOVERY) || self.version != 1 {
             return None;
         }
         let (iterations, salt) = self.parameters.split_first_chunk::<4>()?;
@@ -138,7 +146,7 @@ pub fn parse(bytes: &[u8]) -> Result<File<'_>, Problem> {
             nonce: take(&mut rest)?,
             wrapped: take(&mut rest)?,
         };
-        if kind == PASSWORD && version == 1 {
+        if matches!(kind, PASSWORD | PASSWORD_AND_FILE | RECOVERY) && version == 1 {
             let in_range = slot.parameters.len() == PASSWORD_PARAMETERS
                 && slot
                     .password()

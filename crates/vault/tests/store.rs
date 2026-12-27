@@ -89,11 +89,11 @@ fn every_save_looks_different_and_the_password_can_change() {
         "a new nonce each time"
     );
     assert!(matches!(
-        vault.change_password(&password()[..5], SECRET),
+        vault.change_password(&password()[..5], None, SECRET),
         Err(Error::PasswordTooShort)
     ));
     let other = password();
-    vault.change_password(&other, SECRET).expect("change");
+    vault.change_password(&other, None, SECRET).expect("change");
     drop(vault);
     assert!(matches!(open(&dir, &PASSWORD), Err(Error::WrongPassword)));
     assert_eq!(open(&dir, &other).expect("open"), SECRET);
@@ -227,4 +227,49 @@ fn the_same_password_in_another_form_opens() {
     let decomposed = format!("{start}e{}", accent(0x301));
     drop(Vault::create(&dir.file(), &composed).expect("create"));
     assert!(open(&dir, &decomposed).is_ok());
+}
+
+/// 1I.3: with a key file both are needed.
+#[test]
+fn a_key_file_is_needed_besides_the_password() {
+    let dir = Dir::new("keyfile");
+    let mut vault = Vault::create(&dir.file(), &PASSWORD).expect("create");
+    let file = password().into_bytes();
+    vault
+        .change_password(&PASSWORD, Some(&file), SECRET)
+        .expect("add");
+    assert!(vault.uses_key_file());
+    drop(vault);
+    assert!(matches!(open(&dir, &PASSWORD), Err(Error::KeyFileNeeded)));
+    let with = |password: &str, file: &[u8]| {
+        Vault::open_with(&dir.file(), password, Some(file)).map(|(_, c)| c.to_vec())
+    };
+    assert!(with(&PASSWORD, b"another file").is_err());
+    assert!(with(&password(), &file).is_err());
+    assert_eq!(with(&PASSWORD, &file).expect("both"), SECRET);
+}
+
+/// 1I.5: the code opens without password or key file, until replaced.
+#[test]
+fn the_recovery_code_opens_until_it_is_replaced() {
+    let dir = Dir::new("recovery");
+    let mut vault = Vault::create(&dir.file(), &PASSWORD).expect("create");
+    vault
+        .change_password(&PASSWORD, Some(b"the file"), SECRET)
+        .expect("key file");
+    let first = vault.new_recovery_code(SECRET).expect("code");
+    assert_eq!(first.len(), 39);
+    // Another password keeps the code working.
+    let other = password();
+    vault.change_password(&other, None, SECRET).expect("change");
+    drop(vault);
+    let typed = first.to_lowercase().replace('-', " ");
+    assert_eq!(open(&dir, &typed).expect("recovery"), SECRET);
+
+    let (mut vault, _) = Vault::open(&dir.file(), &other).expect("open");
+    let second = vault.new_recovery_code(SECRET).expect("code");
+    assert_ne!(*first, *second);
+    drop(vault);
+    assert!(matches!(open(&dir, &first), Err(Error::WrongPassword)));
+    assert!(open(&dir, &second).is_ok());
 }

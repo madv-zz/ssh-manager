@@ -27,6 +27,12 @@ pub struct KeysWindow {
     new_exception: Exception,
     master: String,
     master_again: String,
+    key_file: String,
+    backup: String,
+    /// A new recovery code, shown until the window closes.
+    code: Option<Zeroizing<String>>,
+    /// "Lock now" was clicked.
+    pub lock: bool,
     /// What the last action on the vault said.
     said: Option<String>,
     problem: Option<&'static str>,
@@ -74,6 +80,7 @@ impl KeysWindow {
             self.master.zeroize();
             self.master_again.zeroize();
             self.said = None;
+            self.code = None;
             self.deleting = None;
         }
         changed
@@ -274,7 +281,8 @@ impl KeysWindow {
                     texts.passwords_differ.to_owned()
                 } else {
                     storage.data.note("master password changed");
-                    match storage.change_password(&self.master) {
+                    let file = Some(self.key_file.trim()).filter(|p| !p.is_empty());
+                    match storage.change_password(&self.master, file.map(Path::new)) {
                         Ok(()) => texts.changed.to_owned(),
                         Err(error) => describe(&error, texts),
                     }
@@ -283,6 +291,41 @@ impl KeysWindow {
                 self.master_again.zeroize();
             }
         });
+        ui.horizontal(|ui| {
+            ui.add(TextEdit::singleline(&mut self.key_file).hint_text(texts.key_file_path));
+            if ui.button(texts.make_key_file).clicked() {
+                self.said = Some(
+                    match storage.make_key_file(Path::new(self.key_file.trim())) {
+                        Ok(()) => texts.key_file_made.to_owned(),
+                        Err(error) => describe(&error, texts),
+                    },
+                );
+            }
+        });
+        if ui.button(texts.new_recovery).clicked() {
+            storage.data.note("recovery code made");
+            match storage.new_recovery_code() {
+                Ok(code) => self.code = Some(code),
+                Err(error) => self.said = Some(describe(&error, texts)),
+            }
+        }
+        if let Some(code) = &self.code {
+            ui.monospace(code.as_str());
+            ui.label(texts.recovery_shown);
+        }
+        ui.horizontal(|ui| {
+            ui.add(TextEdit::singleline(&mut self.backup).hint_text(texts.backup_path));
+            if ui.button(texts.backup).clicked() {
+                self.said = Some(match storage.backup(Path::new(self.backup.trim())) {
+                    Ok(()) => {
+                        storage.data.note("backup made");
+                        texts.backup_made.to_owned()
+                    }
+                    Err(error) => describe(&error, texts),
+                });
+            }
+        });
+        self.lock |= ui.button(texts.lock_now).clicked();
         ui.horizontal(|ui| {
             ui.label(texts.audit_log);
             if ui.button(texts.export).clicked() {

@@ -39,3 +39,14 @@ Version for the basics phase. It is updated at the end of every block.
   guaranteed, also not by the libraries used.
 - Cryptography outside AES-GCM in SSH is not from the FIPS module, see
   `ssh-algorithms.md`.
+
+## Locking, second factor, recovery
+
+- The vault locks after 15 minutes without input and when the computer slept. A
+  locked screen alone is not noticed yet. Running sessions continue.
+- A key file is refused on the same file system (drive letter on Windows) as
+  the vault. Two partitions of one stick count as different and are not noticed.
+- The recovery code (160 bits) opens without password and key file: whoever
+  holds it holds the vault.
+- A backup is a copy of the encrypted file and opens with the password of that
+  moment.
