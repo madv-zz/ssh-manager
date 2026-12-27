@@ -16,7 +16,7 @@ use alacritty_terminal::term::{Config, Term, TermMode};
 use alacritty_terminal::vte::ansi::{CursorShape, Processor};
 
 pub use keys::{Key, Modifiers, encode_key};
-pub use palette::{BACKGROUND, Rgb};
+pub use palette::{DARK, LIGHT, Rgb, Theme};
 pub use select::{Selecting, paste_bytes};
 
 /// Collects the answers the terminal owes the other side.
@@ -69,6 +69,7 @@ pub struct Terminal {
     term: Term<Replies>,
     parser: Processor,
     replies: Replies,
+    theme: &'static Theme,
 }
 
 impl Terminal {
@@ -83,7 +84,17 @@ impl Terminal {
             term: Term::new(config, &size, replies.clone()),
             parser: Processor::new(),
             replies,
+            theme: &DARK,
         }
+    }
+
+    pub fn theme(&self) -> &'static Theme {
+        self.theme
+    }
+
+    /// Applies to everything on screen, also what was shown before.
+    pub fn set_theme(&mut self, theme: &'static Theme) {
+        self.theme = theme;
     }
 
     /// Process output from the session. Returns what has to be sent back.
@@ -169,7 +180,8 @@ impl Terminal {
                 }
                 continue;
             }
-            let (foreground, background) = palette::resolve(cell.fg, cell.bg, cell.flags);
+            let (foreground, background) =
+                palette::resolve(cell.fg, cell.bg, cell.flags, self.theme);
             let underline = cell.flags.intersects(Flags::ALL_UNDERLINES);
             let character = if cell.flags.contains(Flags::HIDDEN) {
                 ' '

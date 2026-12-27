@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use ssh_manager::cli::Target;
+use ssh_manager::prefs::Language;
 use ssh_manager::resolve::Environment;
 use ssh_manager::session::{Event, Session};
 use support::{Server, user};
@@ -22,6 +23,7 @@ fn home(server: &Server, config: &str) -> Environment {
         home,
         local_user: user(),
         agent: None,
+        language: Language::English,
     }
 }
 

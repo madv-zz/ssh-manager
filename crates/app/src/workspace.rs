@@ -1,14 +1,16 @@
 //! The whole window: the host list, the tabs and the terminal of the open tab.
 
-use egui::{CentralPanel, Color32, Key, Modifiers, Panel, RichText, Ui};
+use egui::{CentralPanel, Color32, ComboBox, Key, Modifiers, Panel, RichText, ThemePreference, Ui};
 use inventory::ssh_config::{Config, Context};
 use linesender::Vendor;
 
 use crate::cli::Target;
+use crate::lang::fill;
+use crate::prefs::{Language, Prefs, Profile};
 use crate::resolve::Environment;
 use crate::session::Session;
 use crate::sidebar::{self, Sidebar};
-use crate::window::View;
+use crate::window::{View, dialog};
 
 const PRODUCTION: Color32 = Color32::from_rgb(0xb0, 0x20, 0x20);
 
@@ -20,12 +22,15 @@ pub struct Tab {
 }
 
 /// Starts a session for a target; tests use one that only records.
-pub type Connect = Box<dyn FnMut(&Target) -> Session>;
+pub type Connect = Box<dyn FnMut(&Target, Language) -> Session>;
 
 pub struct Workspace {
     pub tabs: Vec<Tab>,
     pub active: usize,
     pub sidebar: Sidebar,
+    pub prefs: Prefs,
+    /// Ask once which program the user is used to.
+    pub ask_profile: bool,
     connect: Connect,
 }
 
@@ -35,6 +40,8 @@ impl Workspace {
             tabs: Vec::new(),
             active: 0,
             sidebar: Sidebar::default(),
+            prefs: Prefs::default(),
+            ask_profile: false,
             connect,
         }
     }
@@ -44,7 +51,7 @@ impl Workspace {
     /// device for sending line by line.
     pub fn open(&mut self, target: Target, tag: &str) {
         let mut view = View {
-            session: Some((self.connect)(&target)),
+            session: Some((self.connect)(&target, self.prefs.language)),
             ..View::default()
         };
         view.lines.vendor = Vendor::from_tag(tag);
@@ -83,20 +90,30 @@ impl Workspace {
             return;
         };
         let Some(target) = &tab.target else { return };
-        tab.view.session = Some((self.connect)(target));
+        tab.view.session = Some((self.connect)(target, self.prefs.language));
         tab.view.ended = false;
         tab.view.status.clear();
-        tab.view.terminal.feed(b"\r\n--- connecting again ---\r\n");
+        let line = format!("\r\n--- {} ---\r\n", self.prefs.texts().connecting_again);
+        tab.view.terminal.feed(line.as_bytes());
     }
 
     pub fn ui(&mut self, ui: &mut Ui) {
+        ui.ctx().set_theme(self.prefs.theme);
         for tab in &mut self.tabs {
+            tab.view.prefs = self.prefs;
             tab.view.receive(ui);
         }
         self.shortcuts(ui);
         let chosen = Panel::left("hosts")
             .default_size(200.0)
-            .show_inside(ui, |ui| self.sidebar.ui(ui))
+            .show_inside(ui, |ui| {
+                Panel::bottom("settings").show_inside(ui, |ui| self.settings(ui));
+                let texts = self.prefs.texts();
+                CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show_inside(ui, |ui| self.sidebar.ui(ui, texts))
+                    .inner
+            })
             .inner;
         if let Some((target, tag)) = chosen {
             self.open(target, &tag);
@@ -109,10 +126,62 @@ impl Workspace {
             Some(tab) => tab.view.ui(ui),
             None => {
                 CentralPanel::default().show_inside(ui, |ui| {
-                    ui.label("Pick a host on the left, or type user@host.");
+                    ui.label(self.prefs.texts().pick_host);
                 });
             }
         }
+        // Not while a session may be asking something.
+        if self.ask_profile && self.tabs.is_empty() {
+            self.profile_question(ui);
+        }
+    }
+
+    fn settings(&mut self, ui: &mut Ui) {
+        let texts = self.prefs.texts();
+        ui.collapsing(texts.settings, |ui| {
+            ComboBox::from_label(texts.language)
+                .selected_text(self.prefs.language.name())
+                .show_ui(ui, |ui| {
+                    for language in Language::ALL {
+                        ui.selectable_value(&mut self.prefs.language, language, language.name());
+                    }
+                });
+            let themes = [
+                (ThemePreference::System, texts.theme_system),
+                (ThemePreference::Light, texts.theme_light),
+                (ThemePreference::Dark, texts.theme_dark),
+            ];
+            let current = themes.iter().find(|(t, _)| *t == self.prefs.theme);
+            ComboBox::from_label(texts.theme)
+                .selected_text(current.map_or("", |(_, name)| name))
+                .show_ui(ui, |ui| {
+                    for (theme, name) in themes {
+                        ui.selectable_value(&mut self.prefs.theme, theme, name);
+                    }
+                });
+            ComboBox::from_label(texts.keys_and_mouse)
+                .selected_text(self.prefs.profile.name())
+                .show_ui(ui, |ui| {
+                    for profile in Profile::ALL {
+                        ui.selectable_value(&mut self.prefs.profile, profile, profile.name());
+                    }
+                });
+        });
+    }
+
+    fn profile_question(&mut self, ui: &Ui) {
+        let texts = self.prefs.texts();
+        dialog(ui, texts.profile_title, |ui| {
+            ui.label(texts.profile_explain);
+            ui.horizontal(|ui| {
+                for profile in Profile::ALL {
+                    if ui.button(profile.name()).clicked() {
+                        self.prefs.profile = profile;
+                        self.ask_profile = false;
+                    }
+                }
+            });
+        });
     }
 
     fn shortcuts(&mut self, ui: &Ui) {
@@ -141,6 +210,7 @@ impl Workspace {
 
     fn tab_bar(&mut self, ui: &mut Ui) {
         let mut close = None;
+        let texts = self.prefs.texts();
         Panel::top("tabs").show_inside(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 for (index, tab) in self.tabs.iter().enumerate() {
@@ -157,7 +227,7 @@ impl Workspace {
                     if ui.selectable_label(index == self.active, title).clicked() {
                         self.active = index;
                     }
-                    if ui.small_button("x").on_hover_text("Close").clicked() {
+                    if ui.small_button("x").on_hover_text(texts.close).clicked() {
                         close = Some(index);
                     }
                     ui.separator();
@@ -169,7 +239,7 @@ impl Workspace {
         }
         if self.tabs.get(self.active).is_some_and(|tab| tab.production) {
             Panel::top("production").show_inside(ui, |ui| {
-                let text = format!("PRODUCTION: {}", self.tabs[self.active].title);
+                let text = fill(texts.production, &[&self.tabs[self.active].title]);
                 ui.label(
                     RichText::new(text)
                         .color(Color32::WHITE)

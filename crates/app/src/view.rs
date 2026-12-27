@@ -4,10 +4,7 @@ use egui::{Align2, Color32, FontId, Pos2, Rect, Stroke, StrokeKind, Ui, Vec2};
 use term::{Rgb, Terminal};
 
 const FONT_SIZE: f32 = 14.0;
-pub const BACKGROUND: Color32 = Color32::from_rgb(0x14, 0x14, 0x14);
-const CURSOR: Color32 = Color32::from_rgb(0xd0, 0xd0, 0xd0);
-
-fn color(rgb: Rgb) -> Color32 {
+pub fn color(rgb: Rgb) -> Color32 {
     Color32::from_rgb(rgb.0, rgb.1, rgb.2)
 }
 
@@ -48,7 +45,7 @@ pub fn draw(ui: &Ui, terminal: &Terminal) {
             } else {
                 (run.foreground, run.background)
             };
-            if background != term::BACKGROUND {
+            if background != terminal.theme().background {
                 painter.rect_filled(area, 0.0, color(background));
             }
             let foreground = color(foreground);
@@ -72,6 +69,11 @@ pub fn draw(ui: &Ui, terminal: &Terminal) {
     }
     if let Some((column, row)) = terminal.cursor() {
         let area = Rect::from_min_size(at(column, row), size);
-        painter.rect_stroke(area, 0.0, Stroke::new(1.0_f32, CURSOR), StrokeKind::Inside);
+        painter.rect_stroke(
+            area,
+            0.0,
+            Stroke::new(1.0_f32, color(terminal.theme().foreground)),
+            StrokeKind::Inside,
+        );
     }
 }

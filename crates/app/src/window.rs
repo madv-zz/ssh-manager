@@ -7,7 +7,9 @@ use egui::{
 use term::Terminal;
 use tokio::sync::oneshot;
 
+use crate::lang::{Texts, fill};
 use crate::line_panel::LinePanel;
+use crate::prefs::Prefs;
 use crate::session::{Event, Session};
 use crate::{input, mouse, view};
 
@@ -54,6 +56,7 @@ pub struct View {
     /// The session ended; Enter may start a new one.
     pub ended: bool,
     pub lines: LinePanel,
+    pub prefs: Prefs,
 }
 
 /// What the mouse handling remembers between frames.
@@ -79,6 +82,7 @@ impl Default for View {
             pointer: Pointer::default(),
             ended: false,
             lines: LinePanel::default(),
+            prefs: Prefs::default(),
         }
     }
 }
@@ -103,24 +107,30 @@ impl View {
 
     pub fn ui(&mut self, ui: &mut Ui) {
         self.receive(ui);
+        let texts = self.prefs.texts();
+        self.terminal.set_theme(if ui.visuals().dark_mode {
+            &term::DARK
+        } else {
+            &term::LIGHT
+        });
         if !self.status.is_empty() {
             Panel::bottom("status").show_inside(ui, |ui| ui.label(&self.status));
         }
         if self.search.is_some() {
-            Panel::bottom("search").show_inside(ui, |ui| self.search_bar(ui));
+            Panel::bottom("search").show_inside(ui, |ui| self.search_bar(ui, texts));
         }
         if self.lines.open {
             let live = self.session.is_some() && !self.ended;
             let line = Panel::bottom("lines")
                 .resizable(true)
                 .default_size(180.0)
-                .show_inside(ui, |ui| self.lines.ui(ui, live))
+                .show_inside(ui, |ui| self.lines.ui(ui, live, texts))
                 .inner;
             if let Some(bytes) = line {
                 self.send(bytes);
             }
         }
-        let frame = Frame::NONE.fill(view::BACKGROUND);
+        let frame = Frame::NONE.fill(view::color(self.terminal.theme().background));
         CentralPanel::default().frame(frame).show_inside(ui, |ui| {
             self.fit(ui);
             let cell = view::cell(ui);
@@ -146,6 +156,7 @@ impl View {
                     &mut self.terminal,
                     cell,
                     &mut self.pointer.wheel,
+                    self.prefs,
                 );
             }
             view::draw(ui, &self.terminal);
@@ -246,25 +257,26 @@ impl View {
         };
         let mut decision = ui.input(|i| i.key_pressed(Key::Escape)).then_some(false);
         let lines = text.lines().count();
-        dialog(ui, "Paste several lines?", |ui| {
-            ui.label(format!("{lines} lines will be sent to the session:"));
+        let texts = self.prefs.texts();
+        dialog(ui, texts.paste_title, |ui| {
+            ui.label(fill(texts.paste_count, &[&lines.to_string()]));
             ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
                 // Show what would be sent, including what Enter would run.
                 for line in text.lines().take(500) {
                     ui.monospace(line);
                 }
                 if lines > 500 {
-                    ui.label(format!("and {} more", lines - 500));
+                    ui.label(fill(texts.paste_more, &[&(lines - 500).to_string()]));
                 }
             });
             ui.horizontal(|ui| {
-                if ui.button("Cancel").clicked() {
+                if ui.button(texts.cancel).clicked() {
                     decision = Some(false);
                 }
-                if ui.button("Paste").clicked() {
+                if ui.button(texts.paste).clicked() {
                     decision = Some(true);
                 }
-                if ui.button("Line by line").clicked() {
+                if ui.button(texts.line_by_line).clicked() {
                     self.lines.load(&text);
                     decision = Some(false);
                 }
@@ -280,14 +292,14 @@ impl View {
         }
     }
 
-    fn search_bar(&mut self, ui: &mut Ui) {
+    fn search_bar(&mut self, ui: &mut Ui, texts: &Texts) {
         let Some(search) = &mut self.search else {
             return;
         };
         let mut close = ui.input(|i| i.key_pressed(Key::Escape));
         let mut direction = None;
         ui.horizontal(|ui| {
-            ui.label("Search:");
+            ui.label(texts.search);
             let field = ui.text_edit_singleline(&mut search.wanted);
             if field.changed() {
                 search.nothing = false;
@@ -299,15 +311,15 @@ impl View {
             if !close {
                 field.request_focus();
             }
-            if ui.button("Older").clicked() {
+            if ui.button(texts.older).clicked() {
                 direction = Some(true);
             }
-            if ui.button("Newer").clicked() {
+            if ui.button(texts.newer).clicked() {
                 direction = Some(false);
             }
-            close |= ui.button("Close").clicked();
+            close |= ui.button(texts.close).clicked();
             if search.nothing {
-                ui.label("Not found");
+                ui.label(texts.not_found);
             }
         });
         if let Some(older) = direction {
@@ -358,7 +370,7 @@ impl View {
                     });
                 }
                 Event::Closed(reason) => {
-                    self.status = format!("{reason} Press Enter to connect again.");
+                    self.status = fill(self.prefs.texts().press_enter, &[&reason]);
                     self.question = None;
                     self.ended = true;
                     self.lines.disconnected();
@@ -396,6 +408,7 @@ impl View {
             return;
         };
         let cancelled = ui.input(|i| i.key_pressed(Key::Escape));
+        let texts = self.prefs.texts();
         self.question = match question {
             Question::HostKey {
                 host,
@@ -403,18 +416,16 @@ impl View {
                 answer,
             } => {
                 let mut decision = cancelled.then_some(false);
-                dialog(ui, "Unknown host key", |ui| {
-                    ui.label(format!(
-                        "{host} is not in known_hosts. Its key fingerprint is:"
-                    ));
+                dialog(ui, texts.host_key_title, |ui| {
+                    ui.label(fill(texts.host_key_is, &[&host]));
                     ui.monospace(&fingerprint);
-                    ui.label("Compare it with a trusted source before going on.");
+                    ui.label(texts.host_key_compare);
                     ui.horizontal(|ui| {
                         // Refusing comes first; Enter does not accept.
-                        if ui.button("Do not connect").clicked() {
+                        if ui.button(texts.do_not_connect).clicked() {
                             decision = Some(false);
                         }
-                        if ui.button("Trust this once").clicked() {
+                        if ui.button(texts.trust_once).clicked() {
                             decision = Some(true);
                         }
                     });
@@ -433,14 +444,14 @@ impl View {
             }
             Question::Command { command, answer } => {
                 let mut decision = cancelled.then_some(false);
-                dialog(ui, "Run a command on this computer?", |ui| {
-                    ui.label("Your SSH configuration wants to run:");
+                dialog(ui, texts.command_title, |ui| {
+                    ui.label(texts.command_wants);
                     ui.monospace(&command);
                     ui.horizontal(|ui| {
-                        if ui.button("Do not run").clicked() {
+                        if ui.button(texts.do_not_run).clicked() {
                             decision = Some(false);
                         }
-                        if ui.button("Run").clicked() {
+                        if ui.button(texts.run).clicked() {
                             decision = Some(true);
                         }
                     });
@@ -459,7 +470,7 @@ impl View {
                 answer,
             } => {
                 let mut done = false;
-                dialog(ui, "Passphrase for the key file", |ui| {
+                dialog(ui, texts.passphrase_title, |ui| {
                     ui.label(&file);
                     let field = ui.add(TextEdit::singleline(&mut typed).password(true));
                     if field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
@@ -467,7 +478,7 @@ impl View {
                     } else {
                         field.request_focus();
                     }
-                    done |= ui.button("Open").clicked();
+                    done |= ui.button(texts.open).clicked();
                 });
                 if cancelled {
                     None
@@ -486,7 +497,7 @@ impl View {
     }
 }
 
-fn dialog(ui: &Ui, title: &str, contents: impl FnOnce(&mut Ui)) {
+pub(crate) fn dialog(ui: &Ui, title: &str, contents: impl FnOnce(&mut Ui)) {
     Window::new(title)
         .collapsible(false)
         .resizable(false)

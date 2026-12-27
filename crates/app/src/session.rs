@@ -13,6 +13,7 @@ use ssh::{Connection, HostCheck};
 use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::cli::Target;
+use crate::lang::{Texts, fill};
 use crate::resolve::{self, Environment, Hop, Plan, Problem};
 
 /// What the session tells the window.
@@ -66,6 +67,7 @@ impl Session {
             let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build();
+            let texts = environment.language.texts();
             let reason = match runtime {
                 Ok(runtime) => runtime.block_on(run(
                     target,
@@ -76,7 +78,9 @@ impl Session {
                 )),
                 Err(error) => Err(error.to_string()),
             };
-            let reason = reason.err().unwrap_or_else(|| "Session ended.".to_owned());
+            let reason = reason
+                .err()
+                .unwrap_or_else(|| texts.session_ended.to_owned());
             let _ = report.events.blocking_send(Event::Closed(reason));
             (report.wake)();
         });
@@ -110,6 +114,7 @@ async fn run(
     mut input: mpsc::UnboundedReceiver<Vec<u8>>,
     report: Report,
 ) -> Result<(), String> {
+    let texts = environment.language.texts();
     let plan = approved_plan(&target, environment, &report).await?;
     if !plan.unused.is_empty() {
         let names: String = plan
@@ -118,33 +123,33 @@ async fn run(
             .chars()
             .filter(|c| !c.is_control())
             .collect();
-        let text = format!("\x1b[2mNot used from your SSH configuration: {names}\x1b[0m\r\n");
+        let text = format!("\x1b[2m{}\x1b[0m\r\n", fill(texts.not_used, &[&names]));
         report.send(Event::Output(text.into_bytes())).await;
     }
     // The earlier connections carry the later ones and have to stay.
     let mut chain: Vec<Connection> = Vec::new();
     for (index, hop) in plan.hops.iter().enumerate() {
-        let (check, refusal) = host_check(hop, &report);
+        let (check, refusal) = host_check(hop, &report, texts);
         let security = hop.security.clone();
         let opened = match (chain.last(), &plan.proxy_command) {
             (Some(previous), _) => previous.jump(&hop.host, hop.port, security, check).await,
             (None, Some(command)) if index == 0 => {
-                Connection::over(proxy(command)?, security, check).await
+                Connection::over(proxy(command, texts)?, security, check).await
             }
             (None, _) => Connection::open(&hop.host, hop.port, security, check).await,
         };
-        let mut connection = opened.map_err(|error| explain(&hop.name, error, &refusal))?;
-        login(&mut connection, hop, &report).await?;
+        let mut connection = opened.map_err(|error| explain(&hop.name, error, &refusal, texts))?;
+        login(&mut connection, hop, &report, texts).await?;
         chain.push(connection);
     }
     let Some(connection) = chain.last() else {
-        return Err("Nothing to connect to.".to_owned());
+        return Err(texts.nothing_to_connect.to_owned());
     };
     let (columns, rows) = *size.borrow_and_update();
     let (mut reader, writer) = connection
         .shell(columns, rows)
         .await
-        .map_err(|error| explain(&target.host, error, &Refusal::default()))?;
+        .map_err(|error| explain(&target.host, error, &Refusal::default(), texts))?;
 
     // Sending runs beside receiving, so that a busy screen does not hold back
     // a key press such as Ctrl+C.
@@ -218,7 +223,8 @@ async fn approved_plan(
                 // Everything was asked and something was refused. A refused
                 // `Match exec` block is left out; a refused proxy ends here.
                 if !new {
-                    return Err("A command from the SSH configuration was not allowed.".to_owned());
+                    let texts = environment.language.texts();
+                    return Err(texts.command_refused.to_owned());
                 }
             }
         }
@@ -227,7 +233,7 @@ async fn approved_plan(
 
 type Refusal = Arc<Mutex<Option<&'static str>>>;
 
-fn host_check(hop: &Hop, report: &Report) -> (HostCheck, Refusal) {
+fn host_check(hop: &Hop, report: &Report, texts: &'static Texts) -> (HostCheck, Refusal) {
     let (name, port) = &hop.known_as;
     let recorded = Recorded::find(&hop.known_hosts, name, *port);
     let prefer = recorded.algorithms();
@@ -239,10 +245,8 @@ fn host_check(hop: &Hop, report: &Report) -> (HostCheck, Refusal) {
         async move {
             let message = match verdict {
                 Verdict::Trusted => return true,
-                Verdict::Changed => {
-                    "The host key differs from the one in known_hosts. Not connecting."
-                }
-                Verdict::Revoked => "The host key is revoked in known_hosts. Not connecting.",
+                Verdict::Changed => texts.key_changed,
+                Verdict::Revoked => texts.key_revoked,
                 Verdict::Unknown => {
                     let (answer, decision) = oneshot::channel();
                     let fingerprint = presented.fingerprint(keys::HashAlg::Sha256).to_string();
@@ -254,7 +258,7 @@ fn host_check(hop: &Hop, report: &Report) -> (HostCheck, Refusal) {
                     if asker.send(question).await && decision.await == Ok(true) {
                         return true;
                     }
-                    "The host key was not trusted."
+                    texts.key_not_trusted
                 }
             };
             if let Ok(mut why) = why.lock() {
@@ -267,18 +271,18 @@ fn host_check(hop: &Hop, report: &Report) -> (HostCheck, Refusal) {
     (check, refusal)
 }
 
-fn explain(host: &str, error: ssh::Error, refusal: &Refusal) -> String {
+fn explain(host: &str, error: ssh::Error, refusal: &Refusal, texts: &Texts) -> String {
     let what = match error {
         ssh::Error::HostKeyRefused => refusal
             .lock()
             .ok()
             .and_then(|why| *why)
-            .unwrap_or("The host key was refused.")
+            .unwrap_or(texts.key_refused)
             .to_owned(),
-        ssh::Error::AuthRefused => "The server did not accept the key.".to_owned(),
-        ssh::Error::WeakKey => "This key is too short to use.".to_owned(),
-        ssh::Error::Timeout => "The server did not answer in time.".to_owned(),
-        ssh::Error::Protocol(error) => format!("Connection failed: {error}"),
+        ssh::Error::AuthRefused => texts.auth_refused.to_owned(),
+        ssh::Error::WeakKey => texts.weak_key.to_owned(),
+        ssh::Error::Timeout => texts.timeout.to_owned(),
+        ssh::Error::Protocol(error) => fill(texts.connection_failed, &[&error.to_string()]),
     };
     format!("{host}: {what}")
 }
@@ -286,6 +290,7 @@ fn explain(host: &str, error: ssh::Error, refusal: &Refusal) -> String {
 /// The standard input and output of an approved command, as one stream.
 fn proxy(
     command: &str,
+    texts: &Texts,
 ) -> Result<tokio::io::Join<tokio::process::ChildStdout, tokio::process::ChildStdin>, String> {
     let (program, args) = resolve::shell(command);
     let mut child = tokio::process::Command::new(program)
@@ -295,10 +300,10 @@ fn proxy(
         .stderr(Stdio::null())
         .kill_on_drop(false)
         .spawn()
-        .map_err(|error| format!("The proxy command did not start: {error}"))?;
+        .map_err(|error| fill(texts.proxy_not_started, &[&error.to_string()]))?;
     match (child.stdout.take(), child.stdin.take()) {
         (Some(out), Some(into)) => Ok(tokio::io::join(out, into)),
-        _ => Err("The proxy command has no input or output.".to_owned()),
+        _ => Err(texts.proxy_no_pipes.to_owned()),
     }
 }
 
@@ -325,7 +330,12 @@ fn public_of(file: &Path) -> Option<PublicKey> {
 
 /// Try the configured keys first, in their order, then other keys of the
 /// agent. Some equipment allows only one attempt.
-async fn login(connection: &mut Connection, hop: &Hop, report: &Report) -> Result<(), String> {
+async fn login(
+    connection: &mut Connection,
+    hop: &Hop,
+    report: &Report,
+    texts: &Texts,
+) -> Result<(), String> {
     let mut agent = match &hop.agent {
         Some(socket) => agent(socket).await,
         None => None,
@@ -355,7 +365,7 @@ async fn login(connection: &mut Connection, hop: &Hop, report: &Report) -> Resul
                 if !file.is_file() {
                     continue;
                 }
-                let key = load_key(file, report).await?;
+                let key = load_key(file, report, texts).await?;
                 tried.push(key.public_key().clone());
                 connection.login_with_key(&hop.user, key).await
             }
@@ -363,7 +373,7 @@ async fn login(connection: &mut Connection, hop: &Hop, report: &Report) -> Resul
         match attempt {
             Ok(()) => return Ok(()),
             Err(error @ (ssh::Error::AuthRefused | ssh::Error::WeakKey)) => last = Some(error),
-            Err(error) => return Err(explain(&hop.name, error, &Refusal::default())),
+            Err(error) => return Err(explain(&hop.name, error, &Refusal::default(), texts)),
         }
     }
     if !hop.identities_only
@@ -383,12 +393,12 @@ async fn login(connection: &mut Connection, hop: &Hop, report: &Report) -> Resul
         }
     }
     Err(match last {
-        Some(error) => explain(&hop.name, error, &Refusal::default()),
-        None => format!("{}: No key to log in with.", hop.name),
+        Some(error) => explain(&hop.name, error, &Refusal::default(), texts),
+        None => fill(texts.no_key, &[&hop.name]),
     })
 }
 
-async fn load_key(path: &Path, report: &Report) -> Result<PrivateKey, String> {
+async fn load_key(path: &Path, report: &Report, texts: &Texts) -> Result<PrivateKey, String> {
     match keys::load_secret_key(path, None) {
         Ok(key) => Ok(key),
         Err(keys::Error::KeyIsEncrypted) => {
@@ -397,10 +407,10 @@ async fn load_key(path: &Path, report: &Report) -> Result<PrivateKey, String> {
             report.send(Event::Passphrase { file, answer }).await;
             let passphrase = passphrase
                 .await
-                .map_err(|_| "No passphrase given.".to_owned())?;
+                .map_err(|_| texts.no_passphrase.to_owned())?;
             keys::load_secret_key(path, Some(&passphrase))
-                .map_err(|_| "The key file could not be opened with that passphrase.".to_owned())
+                .map_err(|_| texts.wrong_passphrase.to_owned())
         }
-        Err(error) => Err(format!("The key file could not be read: {error}")),
+        Err(error) => Err(fill(texts.key_unreadable, &[&error.to_string()])),
     }
 }

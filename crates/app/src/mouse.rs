@@ -3,6 +3,8 @@
 use egui::{PointerButton, Pos2, Response, Ui, Vec2, ViewportCommand};
 use term::{Selecting, Terminal};
 
+use crate::prefs::Prefs;
+
 /// The cell under a point, and whether it is on the right half of that cell.
 pub fn cell_at(position: Pos2, origin: Pos2, cell: Vec2) -> (usize, usize, bool) {
     let offset = (position - origin).max(Vec2::ZERO);
@@ -24,6 +26,7 @@ pub fn handle(
     terminal: &mut Terminal,
     cell: Vec2,
     wheel: &mut f32,
+    prefs: Prefs,
 ) -> bool {
     let at = |position| cell_at(position, response.rect.min, cell);
     let mut finished = false;
@@ -59,8 +62,10 @@ pub fn handle(
             terminal.clear_selection();
         }
     }
-    // Selecting is copying, as in PuTTY and MobaXterm.
-    if finished && let Some(text) = terminal.selected_text() {
+    if finished
+        && prefs.profile.copy_on_select()
+        && let Some(text) = terminal.selected_text()
+    {
         ui.ctx().copy_text(text);
     }
 
@@ -76,7 +81,21 @@ pub fn handle(
         }
     }
 
-    let paste = response.secondary_clicked();
+    let mut paste = (prefs.profile.right_click_pastes() && response.secondary_clicked())
+        || (prefs.profile.middle_click_pastes() && response.middle_clicked());
+    if !prefs.profile.right_click_pastes() {
+        let texts = prefs.texts();
+        response.context_menu(|ui| {
+            let selected = terminal.selected_text();
+            let copy = egui::Button::new(texts.copy);
+            if ui.add_enabled(selected.is_some(), copy).clicked()
+                && let Some(text) = selected
+            {
+                ui.ctx().copy_text(text);
+            }
+            paste |= ui.button(texts.paste).clicked();
+        });
+    }
     if paste {
         ui.ctx().send_viewport_cmd(ViewportCommand::RequestPaste);
     }

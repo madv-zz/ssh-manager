@@ -8,6 +8,8 @@ use inventory::ssh_config::{Config, Context, Settings, expand_home};
 use ssh::{Policy, Security};
 
 use crate::cli::{Target, destination_of};
+use crate::lang::fill;
+use crate::prefs::Language;
 
 const MAX_JUMPS: usize = 8;
 
@@ -18,6 +20,8 @@ pub struct Environment {
     pub local_user: String,
     /// The value of `SSH_AUTH_SOCK`.
     pub agent: Option<String>,
+    /// For the messages of a connection.
+    pub language: Language,
 }
 
 impl Environment {
@@ -32,6 +36,7 @@ impl Environment {
             home: variable(home).unwrap_or_default().into(),
             local_user: variable(user).unwrap_or_default(),
             agent: variable("SSH_AUTH_SOCK"),
+            language: Language::of_this_system(),
         }
     }
 }
@@ -101,7 +106,7 @@ pub fn plan(
     let mut hops = Vec::new();
     let proxy = add(&config, environment, target, &mut hops, 0)?;
     let proxy = proxy
-        .map(|command| command_line(&command, &hops[0]))
+        .map(|command| command_line(&command, &hops[0], environment.language))
         .transpose()?;
 
     let notes = config
@@ -140,16 +145,17 @@ fn add(
     depth: usize,
 ) -> Result<Option<String>, Problem> {
     if depth > MAX_JUMPS {
-        return Err(Problem::Invalid(
-            "Too many jump hosts, or a loop.".to_owned(),
-        ));
+        let texts = environment.language.texts();
+        return Err(Problem::Invalid(texts.too_many_jumps.to_owned()));
     }
     let settings = config.lookup(&target.host, target.user.as_deref(), target.port);
     let mut proxy = settings.proxy_command.clone().filter(|c| c != "none");
     if let Some(jumps) = settings.proxy_jump.clone().filter(|j| j != "none") {
         for (index, jump) in jumps.split(',').enumerate() {
-            let jump = jump_target(jump)
-                .ok_or_else(|| Problem::Invalid(format!("Cannot read ProxyJump {jump:?}.")))?;
+            let jump = jump_target(jump).ok_or_else(|| {
+                let texts = environment.language.texts();
+                Problem::Invalid(fill(texts.bad_jump, &[&format!("{jump:?}")]))
+            })?;
             if index == 0 {
                 // The first one is reached the way its own settings say.
                 proxy = add(config, environment, &jump, hops, depth + 1)?;
@@ -286,7 +292,7 @@ fn known_hosts(files: &[PathBuf]) -> String {
 
 /// Fill in `%h`, `%p` and `%r`. Names that a shell would read as more than a
 /// name are refused.
-fn command_line(command: &str, hop: &Hop) -> Result<String, Problem> {
+fn command_line(command: &str, hop: &Hop, language: Language) -> Result<String, Problem> {
     let plain = |text: &str| {
         !text.starts_with('-')
             && text
@@ -294,9 +300,8 @@ fn command_line(command: &str, hop: &Hop) -> Result<String, Problem> {
                 .all(|c| c.is_alphanumeric() || "._-:@%+,".contains(c))
     };
     if !plain(&hop.host) || !plain(&hop.user) {
-        return Err(Problem::Invalid(
-            "The host or user name has characters that are not safe in a command.".to_owned(),
-        ));
+        let texts = language.texts();
+        return Err(Problem::Invalid(texts.unsafe_name.to_owned()));
     }
     let mut out = String::new();
     let mut chars = command.chars();

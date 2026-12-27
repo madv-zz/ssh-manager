@@ -5,6 +5,8 @@ use std::time::{Duration, Instant};
 use egui::{ComboBox, Key, Modifiers, ScrollArea, Slider, TextEdit, Ui};
 use linesender::{LineSender, Pace, State, Stopped, Vendor};
 
+use crate::lang::{Texts, fill};
+
 const PROMPT_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub struct LinePanel {
@@ -109,7 +111,7 @@ impl LinePanel {
     }
 
     /// Draw the panel. Returns a single line to send now.
-    pub fn ui(&mut self, ui: &mut Ui, live: bool) -> Option<Vec<u8>> {
+    pub fn ui(&mut self, ui: &mut Ui, live: bool, texts: &Texts) -> Option<Vec<u8>> {
         let mut single = None;
         let running = self.running();
         // Before the editor, which would otherwise add a new line.
@@ -118,31 +120,32 @@ impl LinePanel {
             single = self.step();
         }
         ui.horizontal_wrapped(|ui| {
-            if ui.button("Close").clicked() {
+            if ui.button(texts.close).clicked() {
                 if let Some(run) = &mut self.run {
                     run.cancel();
                 }
                 self.open = false;
             }
             ComboBox::from_id_salt("vendor")
-                .selected_text(self.vendor.name())
+                .selected_text(vendor_name(self.vendor, texts))
                 .show_ui(ui, |ui| {
                     for vendor in Vendor::ALL {
-                        ui.selectable_value(&mut self.vendor, vendor, vendor.name());
+                        let name = vendor_name(vendor, texts);
+                        ui.selectable_value(&mut self.vendor, vendor, name);
                     }
                 });
-            ui.checkbox(&mut self.fixed_delay, "Fixed delay");
+            ui.checkbox(&mut self.fixed_delay, texts.fixed_delay);
             if self.fixed_delay {
                 ui.add(Slider::new(&mut self.delay_ms, 50..=10_000).suffix(" ms"));
             }
             match self.state() {
                 Some(State::Ready | State::Waiting) => {
-                    if ui.button("Pause").clicked() {
+                    if ui.button(texts.pause).clicked() {
                         self.pause();
                     }
                 }
                 Some(State::Paused) => {
-                    if ui.button("Resume").clicked()
+                    if ui.button(texts.resume).clicked()
                         && let Some(run) = &mut self.run
                     {
                         run.resume(Instant::now());
@@ -151,7 +154,7 @@ impl LinePanel {
                 _ => {
                     let left = self.next < self.text.lines().count();
                     if ui
-                        .add_enabled(live && left, egui::Button::new("Send all"))
+                        .add_enabled(live && left, egui::Button::new(texts.send_all))
                         .clicked()
                     {
                         self.start(Instant::now());
@@ -159,18 +162,18 @@ impl LinePanel {
                 }
             }
             if self.running()
-                && ui.button("Stop").clicked()
+                && ui.button(texts.stop).clicked()
                 && let Some(run) = &mut self.run
             {
                 run.cancel();
             }
-            ui.label(self.summary());
+            ui.label(self.summary(texts));
         });
         ScrollArea::vertical().show(ui, |ui| {
             let editor = TextEdit::multiline(&mut self.text)
                 .code_editor()
                 .desired_width(f32::INFINITY)
-                .hint_text("Ctrl+Enter sends one line")
+                .hint_text(texts.line_hint)
                 // What is being sent cannot change underneath.
                 .interactive(!running);
             let output = editor.show(ui);
@@ -187,26 +190,37 @@ impl LinePanel {
     }
 
     /// Where things stand, in words.
-    pub fn summary(&self) -> String {
+    pub fn summary(&self, texts: &Texts) -> String {
         let total = self.text.lines().count();
         let Some(run) = &self.run else {
-            return format!("Next: line {} of {total}", (self.next + 1).min(total));
+            let next = (self.next + 1).min(total).to_string();
+            return fill(texts.next_line, &[&next, &total.to_string()]);
         };
-        let at = format!("{} of {} sent", run.sent(), run.total());
+        let at = fill(
+            texts.sent_of,
+            &[&run.sent().to_string(), &run.total().to_string()],
+        );
         match run.state() {
-            State::Ready | State::Waiting => format!("Sending: {at}"),
-            State::Paused => format!("Paused: {at}"),
-            State::Done => format!("Done: {at}"),
+            State::Ready | State::Waiting => fill(texts.sending, &[&at]),
+            State::Paused => fill(texts.paused, &[&at]),
+            State::Done => fill(texts.done, &[&at]),
             State::Stopped(why) => {
                 let why = match why {
-                    Stopped::Error(line) => format!("error: {line}"),
-                    Stopped::Question(line) => format!("the device asks: {line}"),
-                    Stopped::NoPrompt => "no prompt came back".to_owned(),
-                    Stopped::Disconnected => "connection lost".to_owned(),
-                    Stopped::Cancelled => "stopped by you".to_owned(),
+                    Stopped::Error(line) => fill(texts.device_error, &[line]),
+                    Stopped::Question(line) => fill(texts.device_asks, &[line]),
+                    Stopped::NoPrompt => texts.no_prompt.to_owned(),
+                    Stopped::Disconnected => texts.connection_lost.to_owned(),
+                    Stopped::Cancelled => texts.stopped_by_you.to_owned(),
                 };
-                format!("Stopped after {at}: {why}")
+                fill(texts.stopped, &[&at, &why])
             }
         }
+    }
+}
+
+fn vendor_name(vendor: Vendor, texts: &Texts) -> &'static str {
+    match vendor {
+        Vendor::Other => texts.other,
+        named => named.name(),
     }
 }

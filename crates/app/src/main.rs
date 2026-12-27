@@ -57,15 +57,21 @@ fn run(start: Start) -> ExitCode {
         .inner_size(Some(egui::vec2(1100.0, 640.0)))
         .title(Some("ssh-manager".to_owned()));
     let result = egui_software_backend::run_app_with_software_backend(config, move |context| {
-        context.set_visuals(egui::Visuals::dark());
         let environment = Environment::of_this_user();
         let (wake, surroundings) = (context.clone(), environment.clone());
-        let mut workspace = Workspace::new(Box::new(move |target| {
+        let mut workspace = Workspace::new(Box::new(move |target, language| {
             let wake = wake.clone();
-            Session::start(target.clone(), surroundings.clone(), (80, 24), move || {
+            let surroundings = Environment {
+                language,
+                ..surroundings.clone()
+            };
+            Session::start(target.clone(), surroundings, (80, 24), move || {
                 wake.request_repaint();
             })
         }));
+        workspace.prefs.language = environment.language;
+        // Until the choice can be stored it is asked at every start.
+        workspace.ask_profile = true;
         workspace.sidebar.hosts = sidebar::from_ssh_config(&environment);
         match start.clone() {
             Start::Nothing => {}

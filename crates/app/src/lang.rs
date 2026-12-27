@@ -1,0 +1,112 @@
+//! Every text of the interface, in each language. A text that is missing in
+//! one language does not compile.
+
+/// Put the values in the places marked `{}`, in order.
+pub fn fill(template: &str, values: &[&str]) -> String {
+    let mut parts = template.split("{}");
+    let mut out = parts.next().unwrap_or_default().to_owned();
+    let mut values = values.iter();
+    for part in parts {
+        out.push_str(values.next().copied().unwrap_or_default());
+        out.push_str(part);
+    }
+    out
+}
+
+macro_rules! texts {
+    ($($name:ident: $en:literal, $nl:literal;)*) => {
+        pub struct Texts {
+            $(pub $name: &'static str,)*
+        }
+
+        pub const ENGLISH: Texts = Texts { $($name: $en,)* };
+        pub const DUTCH: Texts = Texts { $($name: $nl,)* };
+
+        /// Each text by name, in both languages; for the tests.
+        pub const PAIRS: &[(&str, &str, &str)] = &[$((stringify!($name), $en, $nl),)*];
+    };
+}
+
+texts! {
+    paste_title: "Paste several lines?", "Meerdere regels plakken?";
+    paste_count: "{} lines will be sent to the session:", "{} regels gaan naar de sessie:";
+    paste_more: "and {} more", "en nog {}";
+    cancel: "Cancel", "Annuleren";
+    paste: "Paste", "Plakken";
+    copy: "Copy", "Kopiëren";
+    line_by_line: "Line by line", "Regel voor regel";
+    search: "Search:", "Zoeken:";
+    older: "Older", "Ouder";
+    newer: "Newer", "Nieuwer";
+    close: "Close", "Sluiten";
+    not_found: "Not found", "Niet gevonden";
+    press_enter: "{} Press Enter to connect again.", "{} Druk op Enter om opnieuw te verbinden.";
+    host_key_title: "Unknown host key", "Onbekende hostsleutel";
+    host_key_is: "{} is not in known_hosts. Its key fingerprint is:", "{} staat niet in known_hosts. De vingerafdruk van de sleutel is:";
+    host_key_compare: "Compare it with a trusted source before going on.", "Vergelijk deze met een vertrouwde bron voordat je verdergaat.";
+    do_not_connect: "Do not connect", "Niet verbinden";
+    trust_once: "Trust this once", "Deze keer vertrouwen";
+    command_title: "Run a command on this computer?", "Een commando op deze computer uitvoeren?";
+    command_wants: "Your SSH configuration wants to run:", "Je SSH-configuratie wil dit uitvoeren:";
+    do_not_run: "Do not run", "Niet uitvoeren";
+    run: "Run", "Uitvoeren";
+    passphrase_title: "Passphrase for the key file", "Wachtwoordzin van het sleutelbestand";
+    open: "Open", "Openen";
+    fixed_delay: "Fixed delay", "Vaste vertraging";
+    pause: "Pause", "Pauze";
+    resume: "Resume", "Hervatten";
+    send_all: "Send all", "Alles versturen";
+    stop: "Stop", "Stoppen";
+    line_hint: "Ctrl+Enter sends one line", "Ctrl+Enter verstuurt één regel";
+    next_line: "Next: line {} of {}", "Volgende: regel {} van {}";
+    sent_of: "{} of {} sent", "{} van {} verstuurd";
+    sending: "Sending: {}", "Bezig: {}";
+    paused: "Paused: {}", "Gepauzeerd: {}";
+    done: "Done: {}", "Klaar: {}";
+    stopped: "Stopped after {}: {}", "Gestopt na {}: {}";
+    device_error: "error: {}", "fout: {}";
+    device_asks: "the device asks: {}", "het apparaat vraagt: {}";
+    no_prompt: "no prompt came back", "er kwam geen prompt terug";
+    connection_lost: "connection lost", "verbinding verbroken";
+    stopped_by_you: "stopped by you", "door jou gestopt";
+    other: "Other", "Overig";
+    quick_hint: "user@host, then Enter", "gebruiker@host, dan Enter";
+    search_hosts: "Search hosts", "Hosts zoeken";
+    group_by: "Group by", "Groeperen op";
+    group_file: "File", "Bestand";
+    group_site: "Site", "Locatie";
+    group_tag: "Tag", "Tag";
+    pick_host: "Pick a host on the left, or type user@host.", "Kies links een host, of typ gebruiker@host.";
+    connecting_again: "connecting again", "opnieuw verbinden";
+    production: "PRODUCTION: {}", "PRODUCTIE: {}";
+    settings: "Settings", "Instellingen";
+    language: "Language", "Taal";
+    theme: "Theme", "Thema";
+    theme_system: "System", "Systeem";
+    theme_light: "Light", "Licht";
+    theme_dark: "Dark", "Donker";
+    keys_and_mouse: "Keys and mouse", "Toetsen en muis";
+    profile_title: "Which program are you used to?", "Welk programma ben je gewend?";
+    profile_explain: "This decides what selecting and the mouse buttons do. You can change it under Settings.", "Dit bepaalt wat selecteren en de muisknoppen doen. Je kunt het wijzigen bij Instellingen.";
+    session_ended: "Session ended.", "Sessie beëindigd.";
+    not_used: "Not used from your SSH configuration: {}", "Niet gebruikt uit je SSH-configuratie: {}";
+    nothing_to_connect: "Nothing to connect to.", "Niets om mee te verbinden.";
+    command_refused: "A command from the SSH configuration was not allowed.", "Een commando uit de SSH-configuratie is niet toegestaan.";
+    key_changed: "The host key differs from the one in known_hosts. Not connecting.", "De hostsleutel wijkt af van die in known_hosts. Er wordt niet verbonden.";
+    key_revoked: "The host key is revoked in known_hosts. Not connecting.", "De hostsleutel is ingetrokken in known_hosts. Er wordt niet verbonden.";
+    key_not_trusted: "The host key was not trusted.", "De hostsleutel is niet vertrouwd.";
+    key_refused: "The host key was refused.", "De hostsleutel is geweigerd.";
+    auth_refused: "The server did not accept the key.", "De server accepteerde de sleutel niet.";
+    weak_key: "This key is too short to use.", "Deze sleutel is te kort om te gebruiken.";
+    timeout: "The server did not answer in time.", "De server antwoordde niet op tijd.";
+    connection_failed: "Connection failed: {}", "Verbinden mislukt: {}";
+    proxy_not_started: "The proxy command did not start: {}", "Het proxycommando startte niet: {}";
+    proxy_no_pipes: "The proxy command has no input or output.", "Het proxycommando heeft geen in- of uitvoer.";
+    no_key: "{}: No key to log in with.", "{}: Geen sleutel om mee in te loggen.";
+    no_passphrase: "No passphrase given.", "Geen wachtwoordzin gegeven.";
+    wrong_passphrase: "The key file could not be opened with that passphrase.", "Het sleutelbestand kon niet worden geopend met die wachtwoordzin.";
+    key_unreadable: "The key file could not be read: {}", "Het sleutelbestand kon niet worden gelezen: {}";
+    too_many_jumps: "Too many jump hosts, or a loop.", "Te veel tussenstations, of een lus.";
+    bad_jump: "Cannot read ProxyJump {}.", "ProxyJump {} is niet te lezen.";
+    unsafe_name: "The host or user name has characters that are not safe in a command.", "De host- of gebruikersnaam bevat tekens die niet veilig zijn in een commando.";
+}

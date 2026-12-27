@@ -24,7 +24,7 @@ type Remotes = Rc<RefCell<Vec<Remote>>>;
 fn workspace() -> (Harness<'static, Workspace>, Remotes) {
     let remotes = Remotes::default();
     let made = remotes.clone();
-    let workspace = Workspace::new(Box::new(move |target: &Target| {
+    let workspace = Workspace::new(Box::new(move |target: &Target, _| {
         let (events_in, events) = mpsc::channel(8);
         let (input, typed) = mpsc::unbounded_channel();
         let (size, _) = watch::channel((80, 24));

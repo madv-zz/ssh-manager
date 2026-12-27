@@ -4,6 +4,7 @@ use egui::{Key, ScrollArea, TextEdit, Ui};
 use inventory::ssh_config::{Config, Context};
 
 use crate::cli::{Target, destination_of};
+use crate::lang::Texts;
 use crate::resolve::Environment;
 
 /// A host that can be picked.
@@ -122,10 +123,9 @@ pub struct Sidebar {
 
 impl Sidebar {
     /// Draw the list; returns what was asked to be opened.
-    pub fn ui(&mut self, ui: &mut Ui) -> Option<(Target, String)> {
+    pub fn ui(&mut self, ui: &mut Ui, texts: &Texts) -> Option<(Target, String)> {
         let mut chosen = None;
-        let field =
-            ui.add(TextEdit::singleline(&mut self.quick).hint_text("user@host, then Enter"));
+        let field = ui.add(TextEdit::singleline(&mut self.quick).hint_text(texts.quick_hint));
         if field.lost_focus()
             && ui.input(|i| i.key_pressed(Key::Enter))
             && let Some(target) = destination_of(self.quick.trim())
@@ -133,12 +133,12 @@ impl Sidebar {
             chosen = Some((target, String::new()));
             self.quick.clear();
         }
-        ui.add(TextEdit::singleline(&mut self.search).hint_text("Search hosts"));
+        ui.add(TextEdit::singleline(&mut self.search).hint_text(texts.search_hosts));
         ui.horizontal(|ui| {
-            ui.label("Group by");
-            ui.selectable_value(&mut self.grouping, Grouping::Folder, "File");
-            ui.selectable_value(&mut self.grouping, Grouping::Site, "Site");
-            ui.selectable_value(&mut self.grouping, Grouping::Tag, "Tag");
+            ui.label(texts.group_by);
+            ui.selectable_value(&mut self.grouping, Grouping::Folder, texts.group_file);
+            ui.selectable_value(&mut self.grouping, Grouping::Site, texts.group_site);
+            ui.selectable_value(&mut self.grouping, Grouping::Tag, texts.group_tag);
         });
         ui.separator();
         let lines = lines(&self.hosts, &self.search, self.grouping);
@@ -152,6 +152,7 @@ impl Sidebar {
                 for line in &lines[visible] {
                     match line {
                         Line::Group(name) => {
+                            let name = if name == "other" { texts.other } else { name };
                             ui.strong(name);
                         }
                         Line::Host(index) => {
