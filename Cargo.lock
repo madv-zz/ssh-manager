@@ -4735,6 +4735,7 @@ dependencies = [
 name = "ssh-manager"
 version = "0.0.1"
 dependencies = [
+ "aws-lc-rs",
  "console",
  "egui",
  "egui-winit",
@@ -4744,8 +4745,10 @@ dependencies = [
  "hostlist",
  "import",
  "linesender",
+ "netbox",
  "rdp",
  "russh",
+ "rustls",
  "serde",
  "serial2",
  "sessionlog",

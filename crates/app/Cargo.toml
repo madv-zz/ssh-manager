@@ -29,6 +29,8 @@ linesender = { path = "../linesender" }
 # Reading the session lists of other programs.
 import = { path = "../import" }
 transfer = { path = "../transfer" }
+# NetBox as a source of hosts.
+netbox = { path = "../netbox" }
 # Shared host lists and the changes in them.
 sync = { path = "../sync" }
 # Remote Desktop, left out unless asked for: `--features rdp`.
@@ -45,6 +47,9 @@ egui-winit = { version = "0.34", default-features = false, features = ["clipboar
 tokio = { version = "1", default-features = false, features = ["rt", "macros", "sync", "process", "io-util", "net", "time"] }
 
 [dev-dependencies]
+# Certificates and TLS for the fake NetBox; both are part of the program.
+rustls = { version = "0.23", default-features = false, features = ["std", "tls12", "fips"] }
+aws-lc-rs = { version = "1.20", default-features = false, features = ["fips"] }
 serial2 = { version = "0.2", default-features = false, features = ["unix"] }
 russh = { version = "0.67.1", default-features = false, features = ["aws-lc-rs"] }
 egui_kittest = { version = "0.34", default-features = false }

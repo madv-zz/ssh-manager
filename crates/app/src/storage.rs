@@ -12,6 +12,7 @@ use zeroize::Zeroizing;
 
 use crate::date;
 use crate::imported::SavedHost;
+use crate::netbox_source::NetboxData;
 use crate::prefs::{Language, Prefs, Profile, theme_from_name, theme_name};
 
 const VAULT: &str = "vault";
@@ -157,6 +158,8 @@ pub struct Data {
     pub imported: Vec<SavedHost>,
     /// What was accepted and rejected of each shared list.
     pub shared: Vec<SharedList>,
+    /// NetBox: address, token and the accepted list.
+    pub netbox: NetboxData,
 }
 
 /// One shared list: where it is and what the user decided about it.
