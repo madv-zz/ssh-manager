@@ -81,6 +81,7 @@ fn workspace(data: &Path) -> (Harness<'static, Workspace>, Opened) {
             input,
             size,
             breaks: None,
+            files: None,
         }
     }));
     workspace.use_data(data.to_owned());
