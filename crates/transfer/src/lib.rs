@@ -1,0 +1,120 @@
+//! Looking at and fetching files over SFTP.
+//!
+//! Everything the server sends is treated as hostile: names, sizes, the length
+//! of a directory and the text of its error messages.
+
+mod list;
+mod name;
+
+use std::sync::Arc;
+
+use russh_sftp::client::RawSftpSession;
+use russh_sftp::client::error::Error as SftpError;
+use russh_sftp::protocol::{SftpHandle, StatusCode};
+use tokio::io::{AsyncRead, AsyncWrite};
+
+pub use list::{Entry, Kind, Listing};
+pub use name::printable;
+
+/// The version of the protocol spoken here, which is what OpenSSH speaks.
+const VERSION: u32 = 3;
+/// How long a single request may go unanswered.
+const REQUEST_SECONDS: u64 = 30;
+/// Longest error text of a server that is passed on.
+const MAX_MESSAGE: usize = 200;
+
+#[derive(Debug)]
+pub enum Error {
+    /// The connection or the server refused the SFTP subsystem.
+    Open(ssh::Error),
+    NotFound,
+    Denied,
+    /// Another error of the server, with its text made safe to show.
+    Server(String),
+    /// The connection ended or the server's answer could not be read.
+    Lost,
+    Timeout,
+    /// The server broke the rules of the protocol.
+    Protocol,
+}
+
+impl From<SftpError> for Error {
+    fn from(error: SftpError) -> Self {
+        match error {
+            SftpError::Status(status) => match status.status_code {
+                StatusCode::NoSuchFile => Self::NotFound,
+                StatusCode::PermissionDenied => Self::Denied,
+                StatusCode::NoConnection | StatusCode::ConnectionLost => Self::Lost,
+                _ => Self::Server(printable(
+                    &status
+                        .error_message
+                        .chars()
+                        .take(MAX_MESSAGE)
+                        .collect::<String>(),
+                )),
+            },
+            SftpError::Timeout => Self::Timeout,
+            // The library reports a stopped session in these two ways.
+            SftpError::IO(_) | SftpError::UnexpectedBehavior(_) => Self::Lost,
+            SftpError::UnexpectedPacket | SftpError::Limited(_) => Self::Protocol,
+        }
+    }
+}
+
+/// An SFTP session. It lives as long as the value does.
+pub struct Sftp {
+    raw: Arc<RawSftpSession>,
+}
+
+impl Sftp {
+    /// Start SFTP on a logged-in connection.
+    pub async fn open(connection: &ssh::Connection) -> Result<Self, Error> {
+        let stream = connection.subsystem("sftp").await.map_err(Error::Open)?;
+        Self::over(stream).await
+    }
+
+    /// Speak SFTP over an existing stream.
+    pub async fn over<S>(stream: S) -> Result<Self, Error>
+    where
+        S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    {
+        let raw = RawSftpSession::new(stream);
+        raw.set_timeout(REQUEST_SECONDS);
+        if raw.init().await?.version != VERSION {
+            return Err(Error::Protocol);
+        }
+        Ok(Self { raw: Arc::new(raw) })
+    }
+
+    /// The directory the server starts in.
+    pub async fn home(&self) -> Result<Vec<u8>, Error> {
+        let names = self.raw.realpath(".").await?;
+        let first = names.files.into_iter().next().ok_or(Error::Protocol)?;
+        Ok(first.filename.into_bytes())
+    }
+
+    fn close_later(&self, handle: SftpHandle) -> OpenHandle {
+        OpenHandle {
+            raw: self.raw.clone(),
+            handle,
+        }
+    }
+}
+
+/// Closes a handle on the server however the work with it ends, without
+/// making the caller wait for a server that may no longer answer.
+struct OpenHandle {
+    raw: Arc<RawSftpSession>,
+    handle: SftpHandle,
+}
+
+impl Drop for OpenHandle {
+    fn drop(&mut self) {
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            let (raw, handle) = (self.raw.clone(), self.handle.clone());
+            runtime.spawn(async move {
+                let _ = raw.close(handle).await;
+            });
+        }
+    }
+}

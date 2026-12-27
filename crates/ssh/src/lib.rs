@@ -4,6 +4,7 @@ mod algorithms;
 pub mod keygen;
 pub mod known_hosts;
 mod shell;
+mod subsystem;
 
 use std::future::Future;
 use std::pin::Pin;
