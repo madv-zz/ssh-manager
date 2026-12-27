@@ -1,4 +1,4 @@
-//! Sending with an SFTP server that lies, stalls,
+//! Sending, renaming and removing with an SFTP server that lies, stalls,
 //! breaks off and lacks things. It keeps a note of everything asked of it.
 
 use std::fs;
@@ -12,7 +12,7 @@ use russh_sftp::protocol::{
     Attrs, FileAttributes, Handle, OpenFlags, Packet, SftpHandle, SftpString, Status, StatusCode,
 };
 use russh_sftp::server::StatusReply;
-use transfer::{Cancel, Error, Existing, Sftp};
+use transfer::{Cancel, Error, Existing, Kind, Sftp};
 
 const SIZE: usize = 2_000_000;
 
@@ -34,6 +34,8 @@ enum Lie {
     RenameFails,
     /// The exclusive create fails.
     PartTaken,
+    /// What was a file is a directory the second time.
+    Swaps,
 }
 
 #[derive(Clone, Default)]
@@ -58,6 +60,7 @@ struct Files {
     log: Log,
     /// Whether something has the name `/d/file`.
     there: bool,
+    looked: u32,
     written: u64,
 }
 
@@ -86,11 +89,17 @@ impl russh_sftp::server::Handler for Files {
     }
 
     async fn lstat(&mut self, id: u32, path: SftpString) -> Result<Attrs, Self::Error> {
+        self.looked += 1;
         if !self.there || text(&path) != "/d/file" {
             return Err(refuse(StatusCode::NoSuchFile));
         }
+        let mode = if self.lie == Lie::Swaps && self.looked > 1 {
+            0o040_755
+        } else {
+            0o100_640
+        };
         let attrs = FileAttributes {
-            permissions: Some(0o100_640),
+            permissions: Some(mode),
             ..FileAttributes::empty()
         };
         Ok(Attrs { id, attrs })
@@ -194,6 +203,11 @@ impl russh_sftp::server::Handler for Files {
         self.log.add(format!("remove {}", text(&filename)));
         Ok(ok(id))
     }
+
+    async fn rmdir(&mut self, id: u32, path: SftpString) -> Result<Status, Self::Error> {
+        self.log.add(format!("rmdir {}", text(&path)));
+        Ok(ok(id))
+    }
 }
 
 async fn start(lie: Lie, there: bool) -> (Sftp, Log) {
@@ -203,6 +217,7 @@ async fn start(lie: Lie, there: bool) -> (Sftp, Log) {
         lie,
         log: log.clone(),
         there,
+        looked: 0,
         written: 0,
     };
     russh_sftp::server::run(far, files).await;
@@ -353,4 +368,14 @@ async fn a_failed_rename_removes_the_part() {
     let out = send(&sftp, Existing::Refuse, &Cancel::default()).await;
     assert!(matches!(out, Err(Error::Server(_))), "{out:?}");
     part_is_removed(&log).await;
+}
+
+#[tokio::test]
+async fn what_changed_since_it_was_shown_is_not_removed() {
+    let (sftp, log) = start(Lie::Swaps, true).await;
+    let removal = sftp.removal(b"/d/file").await.expect("found");
+    assert_eq!(removal.kind(), Kind::File);
+    let out = sftp.remove(removal).await;
+    assert!(matches!(out, Err(Error::Replaced)), "{out:?}");
+    assert!(log.all().is_empty(), "{:?}", log.all());
 }

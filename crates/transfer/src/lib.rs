@@ -1,4 +1,4 @@
-//! Looking at, fetching, and sending files over SFTP.
+//! Looking at, fetching, sending, renaming and removing files over SFTP.
 //!
 //! Everything the server sends is treated as hostile: names, sizes, the length
 //! of a directory and the text of its error messages.
@@ -20,7 +20,7 @@ use tokio::sync::watch;
 pub use download::{Existing, Progress};
 pub use list::{Entry, Kind, Listing};
 pub use name::{destination_in, printable};
-pub use remote::remote_path;
+pub use remote::{Removal, remote_path};
 
 /// The version of the protocol spoken here, which is what OpenSSH speaks.
 const VERSION: u32 = 3;
@@ -63,6 +63,10 @@ pub enum Error {
     /// The server cannot replace a file in one step, and removing the old one
     /// first could lose it.
     CannotReplace,
+    /// A directory is only removed when it is empty.
+    NotEmpty,
+    /// What is there now is another kind of thing than what was agreed to.
+    Replaced,
     /// Reading or writing on this computer failed.
     Local(std::io::Error),
 }

@@ -381,3 +381,70 @@ async fn only_the_picked_ordinary_file_is_sent() {
     }
     assert_eq!(names(&there), [""; 0]);
 }
+
+/// #140: a new name in the same directory, never over something else.
+#[tokio::test]
+async fn renames_without_overwriting() {
+    let (_server, _connection, sftp, there, _here) = sftp().await;
+    fs::write(there.join("a"), b"a").expect("write");
+    fs::write(there.join("b"), b"b").expect("write");
+    fs::create_dir(there.join("empty")).expect("dir");
+    symlink("nowhere", there.join("dangling")).expect("link");
+    let a = there.join("a");
+    for taken in ["b", "empty", "dangling", "a"] {
+        let out = sftp.rename(bytes(&a), taken.as_bytes()).await;
+        assert!(matches!(out, Err(Error::Exists)), "{taken}: {out:?}");
+    }
+    for bad in ["../up", "x/y", "..", ""] {
+        let out = sftp.rename(bytes(&a), bad.as_bytes()).await;
+        assert!(matches!(out, Err(Error::UnsafeName)), "{bad}: {out:?}");
+    }
+    let new = sftp.rename(bytes(&a), b"c").await.expect("rename");
+    assert_eq!(new, bytes(&there.join("c")));
+    // The link itself moves, not what it points to.
+    let link = there.join("dangling");
+    sftp.rename(bytes(&link), b"moved").await.expect("rename");
+    assert!(there.join("moved").is_symlink());
+    assert_eq!(names(&there), ["b", "c", "empty", "moved"]);
+    assert_eq!(fs::read(there.join("b")).expect("read"), b"b");
+}
+
+/// #140: one thing at a time, and never through a link.
+#[tokio::test]
+async fn removes_only_what_was_named() {
+    let (_server, _connection, sftp, there, _here) = sftp().await;
+    fs::create_dir(there.join("full")).expect("dir");
+    fs::write(there.join("full/keep"), b"x").expect("write");
+    fs::create_dir(there.join("empty")).expect("dir");
+    fs::write(there.join("file"), b"x").expect("write");
+    symlink("full", there.join("link")).expect("link");
+
+    let full = sftp
+        .removal(bytes(&there.join("full")))
+        .await
+        .expect("full");
+    assert_eq!(full.kind(), Kind::Directory);
+    let out = sftp.remove(full).await;
+    assert!(matches!(out, Err(Error::NotEmpty)), "{out:?}");
+
+    let mut through = bytes(&there.join("link")).to_vec();
+    through.push(b'/');
+    let out = sftp.removal(&through).await;
+    assert!(matches!(out, Err(Error::UnsafeName)), "{out:?}");
+
+    for (name, kind) in [
+        ("link", Kind::Link),
+        ("file", Kind::File),
+        ("empty", Kind::Directory),
+    ] {
+        let removal = sftp.removal(bytes(&there.join(name))).await.expect(name);
+        assert_eq!(removal.kind(), kind);
+        assert!(removal.label().ends_with(name));
+        assert!(there.join(name).symlink_metadata().is_ok(), "not yet");
+        sftp.remove(removal).await.expect(name);
+    }
+    assert_eq!(names(&there), ["full"]);
+    assert_eq!(names(&there.join("full")), ["keep"]);
+    let missing = sftp.removal(bytes(&there.join("file"))).await;
+    assert!(matches!(missing, Err(Error::NotFound)), "{missing:?}");
+}
