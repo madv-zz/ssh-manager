@@ -12,3 +12,10 @@ updates:
     directory: /dev
     schedule:
       interval: weekly
+    # The oldest supported systems that releases are built and started on
+    # (dev/release.Dockerfile): moving them is a decision, not an update.
+    ignore:
+      - dependency-name: ubuntu
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: debian
+        update-types: ["version-update:semver-major"]

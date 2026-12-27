@@ -91,6 +91,28 @@ jobs:
       - shell: bash
         run: scripts/check-budgets.sh target/dist/*
 
+  # Releases are built on the oldest supported system; prove it still builds
+  # there, that the result starts there, and that the release scripts work.
+  old-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          # The variables are meant for the shell in the container.
+          # shellcheck disable=SC2016
+          dev/release.sh sh -ec '
+            scripts/test-release.sh
+            scripts/build-release.sh
+            mkdir -p target/dist-linux
+            cp "$CARGO_TARGET_DIR"/dist/* target/dist-linux/
+            scripts/notices.sh x86_64-unknown-linux-gnu >/dev/null
+            scripts/notices.sh x86_64-pc-windows-msvc >/dev/null
+            scripts/sbom.sh x86_64-unknown-linux-gnu target/dist-linux.cdx.json'
+      - run: dev/start-old-linux.sh target/dist-linux/ssh-manager
+
   supply-chain:
     runs-on: ubuntu-24.04
     steps:
