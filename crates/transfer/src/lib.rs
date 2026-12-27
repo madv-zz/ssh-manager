@@ -3,6 +3,7 @@
 //! Everything the server sends is treated as hostile: names, sizes, the length
 //! of a directory and the text of its error messages.
 
+mod download;
 mod list;
 mod name;
 
@@ -13,8 +14,9 @@ use russh_sftp::client::error::Error as SftpError;
 use russh_sftp::protocol::{SftpHandle, StatusCode};
 use tokio::io::{AsyncRead, AsyncWrite};
 
+pub use download::{Existing, Progress};
 pub use list::{Entry, Kind, Listing};
-pub use name::printable;
+pub use name::{destination_in, printable};
 
 /// The version of the protocol spoken here, which is what OpenSSH speaks.
 const VERSION: u32 = 3;
@@ -36,6 +38,25 @@ pub enum Error {
     Timeout,
     /// The server broke the rules of the protocol.
     Protocol,
+    /// Only regular files are fetched.
+    NotAFile,
+    /// The server does not say how large the file is, so it cannot be checked.
+    NoSize,
+    /// The name cannot safely be used for a local file.
+    UnsafeName,
+    /// The local file exists and replacing it was not asked for.
+    Exists,
+    /// The file ended before the size the server had given.
+    Incomplete {
+        expected: u64,
+        received: u64,
+    },
+    /// The file turned out longer than the size the server had given.
+    Changed {
+        expected: u64,
+    },
+    /// Reading or writing on this computer failed.
+    Local(std::io::Error),
 }
 
 impl From<SftpError> for Error {
@@ -58,6 +79,12 @@ impl From<SftpError> for Error {
             SftpError::IO(_) | SftpError::UnexpectedBehavior(_) => Self::Lost,
             SftpError::UnexpectedPacket | SftpError::Limited(_) => Self::Protocol,
         }
+    }
+}
+
+impl From<std::io::Error> for Error {
+    fn from(error: std::io::Error) -> Self {
+        Self::Local(error)
     }
 }
 

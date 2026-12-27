@@ -7,12 +7,14 @@ mod support;
 use std::ffi::OsStr;
 use std::fs;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
+use aws_lc_rs::digest::{SHA256, digest};
 use ssh::{Connection, Policy};
 use support::{Server, user};
-use transfer::{Error, Kind, Sftp};
+use transfer::{Error, Existing, Kind, Progress, Sftp, destination_in};
 
 async fn session(options: &str) -> (Server, Connection) {
     let server = Server::start(options, ("ed25519", 0));
@@ -26,23 +28,52 @@ async fn session(options: &str) -> (Server, Connection) {
     (server, connection)
 }
 
-/// A server with SFTP, and an empty directory on it.
-async fn sftp() -> (Server, Connection, Sftp, PathBuf) {
+/// A server with SFTP, and an empty directory on it and one here.
+async fn sftp() -> (Server, Connection, Sftp, PathBuf, PathBuf) {
     let (server, connection) = session("Subsystem sftp internal-sftp").await;
     let sftp = Sftp::open(&connection).await.expect("sftp");
-    let there = server.dir.join("there");
+    let (there, here) = (server.dir.join("there"), server.dir.join("here"));
     fs::create_dir(&there).expect("there");
-    (server, connection, sftp, there)
+    fs::create_dir(&here).expect("here");
+    (server, connection, sftp, there, here)
 }
 
 fn bytes(path: &Path) -> &[u8] {
     path.as_os_str().as_bytes()
 }
 
+/// Content in which a piece out of place is noticed.
+fn content(length: usize) -> Vec<u8> {
+    let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+    (0..length)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state.to_le_bytes()[0]
+        })
+        .collect()
+}
+
+fn names(directory: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(directory)
+        .expect("read")
+        .map(|entry| {
+            entry
+                .expect("entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    names.sort();
+    names
+}
+
 /// #135: connect and show a directory.
 #[tokio::test]
 async fn shows_a_directory() {
-    let (_server, _connection, sftp, there) = sftp().await;
+    let (_server, _connection, sftp, there, _here) = sftp().await;
     fs::create_dir(there.join("zdir")).expect("dir");
     fs::write(there.join("b.txt"), b"hello").expect("file");
     fs::write(there.join(OsStr::from_bytes(b"caf\xe9")), b"").expect("not UTF-8");
@@ -84,4 +115,121 @@ async fn a_server_without_sftp_says_so() {
     let (_server, connection) = session("").await;
     let out = Sftp::open(&connection).await;
     assert!(matches!(out, Err(Error::Open(_))), "{:?}", out.err());
+}
+
+/// #136: the same bytes arrive, with progress on the way. The sizes are around
+/// the length of one request and of all requests that are on their way at once.
+#[tokio::test]
+async fn downloads_with_an_equal_checksum() {
+    let (_server, _connection, sftp, there, here) = sftp().await;
+    let chunk = 32 * 1024;
+    for length in [0, 1, chunk - 1, chunk, chunk + 1, 16 * chunk, 3_000_001] {
+        let name = format!("file-{length}");
+        let data = content(length);
+        fs::write(there.join(&name), &data).expect("write");
+        let to = destination_in(&here, name.as_bytes()).expect("name");
+        let mut seen = Vec::new();
+        let size = sftp
+            .download(
+                bytes(&there.join(&name)),
+                &to,
+                Existing::Refuse,
+                |progress| seen.push(progress),
+            )
+            .await
+            .expect("download");
+        let got = fs::read(&to).expect("read");
+        assert_eq!(size, length as u64);
+        assert_eq!(
+            digest(&SHA256, &got).as_ref(),
+            digest(&SHA256, &data).as_ref()
+        );
+        let total = length as u64;
+        assert_eq!(seen.first(), Some(&Progress { received: 0, total }));
+        assert_eq!(
+            seen.last(),
+            Some(&Progress {
+                received: total,
+                total
+            })
+        );
+        assert!(seen.is_sorted_by_key(|progress| progress.received));
+        fs::remove_file(to).expect("remove");
+    }
+    assert_eq!(names(&here), [""; 0], "no .part files stay behind");
+}
+
+#[tokio::test]
+async fn replaces_a_file_only_when_asked() {
+    let (_server, _connection, sftp, there, here) = sftp().await;
+    fs::write(there.join("f"), b"new").expect("write");
+    fs::write(here.join("f"), b"old").expect("write");
+    let fetch = |existing| {
+        let (sftp, remote, to) = (&sftp, there.join("f"), here.join("f"));
+        async move { sftp.download(bytes(&remote), &to, existing, |_| {}).await }
+    };
+    let refused = fetch(Existing::Refuse).await;
+    assert!(matches!(refused, Err(Error::Exists)), "{refused:?}");
+    assert_eq!(fs::read(here.join("f")).expect("read"), b"old");
+    fetch(Existing::Replace).await.expect("replace");
+    assert_eq!(fs::read(here.join("f")).expect("read"), b"new");
+    assert_eq!(names(&here), ["f"]);
+
+    // A link in the way is not written through.
+    symlink(here.join("elsewhere"), here.join("g")).expect("link");
+    let out = sftp
+        .download(
+            bytes(&there.join("f")),
+            &here.join("g"),
+            Existing::Refuse,
+            |_| {},
+        )
+        .await;
+    assert!(matches!(out, Err(Error::Exists)), "{out:?}");
+    assert_eq!(names(&here), ["f", "g"]);
+}
+
+#[tokio::test]
+async fn says_why_a_file_cannot_be_fetched() {
+    let (_server, _connection, sftp, there, here) = sftp().await;
+    fs::write(there.join("secret"), b"x").expect("write");
+    fs::set_permissions(there.join("secret"), fs::Permissions::from_mode(0o0)).expect("chmod");
+    fs::create_dir(there.join("dir")).expect("dir");
+    let pipe = Command::new("mkfifo").arg(there.join("pipe")).status();
+    assert!(pipe.expect("mkfifo").success());
+
+    let mut outcomes = Vec::new();
+    for name in ["none", "secret", "dir", "pipe"] {
+        let out = sftp
+            .download(
+                bytes(&there.join(name)),
+                &here.join(name),
+                Existing::Refuse,
+                |_| {},
+            )
+            .await;
+        outcomes.push(out.expect_err(name));
+    }
+    assert!(
+        matches!(
+            outcomes.as_slice(),
+            [
+                Error::NotFound,
+                Error::Denied,
+                Error::NotAFile,
+                Error::NotAFile
+            ]
+        ),
+        "{outcomes:?}"
+    );
+    let nowhere = sftp
+        .download(
+            bytes(&there.join("secret")),
+            &here.join("no/such/dir"),
+            Existing::Refuse,
+            |_| {},
+        )
+        .await;
+    assert!(nowhere.is_err());
+    assert_eq!(names(&here), [""; 0]);
 }
