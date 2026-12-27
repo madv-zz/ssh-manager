@@ -15,7 +15,7 @@ use ssh_manager::workspace::Workspace;
 use tokio::sync::{mpsc, watch};
 
 /// Made for this run, so that no password is written in the source.
-static PASSWORD: LazyLock<String> = LazyLock::new(|| secret());
+static PASSWORD: LazyLock<String> = LazyLock::new(secret);
 
 /// A new random text every time.
 fn secret() -> String {
