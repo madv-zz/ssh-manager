@@ -13,7 +13,17 @@ use ssh::keys::{PrivateKey, PublicKey, load_secret_key};
 pub struct Server {
     pub dir: PathBuf,
     pub port: u16,
-    child: Child,
+    _process: Running,
+}
+
+/// Kills and reaps the server however a test ends.
+struct Running(Child);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
 }
 
 impl Server {
@@ -34,6 +44,17 @@ impl Server {
         keygen(&dir.join("host2"), "ecdsa", 256);
         let options = options.replace("{dir}", &dir.display().to_string());
 
+        // Another test can take the port between choosing and binding it.
+        for _ in 0..5 {
+            if let Some(server) = Self::launch(&dir, &options) {
+                return server;
+            }
+        }
+        panic!("sshd found no free port");
+    }
+
+    /// `None` when the chosen port was taken in the meantime.
+    fn launch(dir: &Path, options: &str) -> Option<Self> {
         let port = free_port();
         let base = dir.display();
         fs::write(
@@ -53,19 +74,29 @@ impl Server {
             .stderr(fs::File::create(dir.join("log")).expect("log"))
             .spawn()
             .expect("start sshd (install openssh-server)");
+        let process = Running(child);
 
-        let server = Self { dir, port, child };
         let started = Instant::now();
         // Watch the log rather than connecting, so the log holds only the test.
-        while !server.log().contains("Server listening on") {
+        loop {
+            let log = fs::read_to_string(dir.join("log")).unwrap_or_default();
+            if log.contains("Address already in use") {
+                return None;
+            }
+            if log.contains("Server listening on") {
+                let dir = dir.to_path_buf();
+                return Some(Self {
+                    dir,
+                    port,
+                    _process: process,
+                });
+            }
             assert!(
                 started.elapsed() < Duration::from_secs(10),
-                "sshd did not start:\n{}",
-                server.log()
+                "sshd did not start:\n{log}"
             );
             std::thread::sleep(Duration::from_millis(20));
         }
-        server
     }
 
     /// Create a user key and allow it to log in.
@@ -96,8 +127,6 @@ impl Server {
 
 impl Drop for Server {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
         let _ = fs::remove_dir_all(&self.dir);
     }
 }

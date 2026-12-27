@@ -1,0 +1,173 @@
+//! The list of known hosts: search, grouping and quick connect.
+
+use egui::{Key, ScrollArea, TextEdit, Ui};
+use inventory::ssh_config::{Config, Context};
+
+use crate::cli::{Target, destination_of};
+use crate::resolve::Environment;
+
+/// A host that can be picked.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct HostEntry {
+    pub name: String,
+    pub address: String,
+    /// The file that names it.
+    pub folder: String,
+    pub tag: String,
+    /// Filled by sources that know sites.
+    pub site: String,
+}
+
+impl HostEntry {
+    /// Production hosts are marked: the tag is `production` or ends in `-prod`.
+    pub fn is_production(&self) -> bool {
+        is_production(&self.tag)
+    }
+}
+
+pub fn is_production(tag: &str) -> bool {
+    let tag = tag.to_ascii_lowercase();
+    tag == "production" || tag == "prod" || tag.ends_with("-prod")
+}
+
+/// The hosts named in the user's SSH configuration. No command in it is run.
+pub fn from_ssh_config(environment: &Environment) -> Vec<HostEntry> {
+    let config = Config {
+        file: environment.home.join(".ssh").join("config"),
+        context: Context {
+            home: environment.home.clone(),
+            local_user: environment.local_user.clone(),
+        },
+        exec: &|_| None,
+    };
+    config
+        .hosts()
+        .into_iter()
+        .map(|(name, file, settings)| HostEntry {
+            address: settings.host_name.unwrap_or_else(|| name.clone()),
+            folder: file
+                .file_name()
+                .map(|f| f.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            tag: settings.tag.unwrap_or_default(),
+            site: String::new(),
+            name,
+        })
+        .collect()
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Grouping {
+    #[default]
+    Folder,
+    Site,
+    Tag,
+}
+
+/// One line of the list.
+#[derive(Debug, Eq, PartialEq)]
+pub enum Line {
+    Group(String),
+    /// An index into the hosts.
+    Host(usize),
+}
+
+/// The lines to show: the hosts matching `wanted`, under their group names.
+pub fn lines(hosts: &[HostEntry], wanted: &str, grouping: Grouping) -> Vec<Line> {
+    let wanted = wanted.trim().to_lowercase();
+    let group = |host: &HostEntry| -> String {
+        let name = match grouping {
+            Grouping::Folder => &host.folder,
+            Grouping::Site => &host.site,
+            Grouping::Tag => &host.tag,
+        };
+        if name.is_empty() {
+            "other".to_owned()
+        } else {
+            name.clone()
+        }
+    };
+    let mut found: Vec<(String, usize)> = hosts
+        .iter()
+        .enumerate()
+        // Every word has to occur somewhere.
+        .filter(|(_, host)| {
+            let text =
+                format!("{} {} {} {}", host.name, host.address, host.tag, host.site).to_lowercase();
+            wanted.split_whitespace().all(|word| text.contains(word))
+        })
+        .map(|(index, host)| (group(host), index))
+        .collect();
+    // Stable: inside a group the order of the source stays.
+    found.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut out = Vec::with_capacity(found.len());
+    let mut current = None;
+    for (name, index) in found {
+        if current.as_ref() != Some(&name) {
+            out.push(Line::Group(name.clone()));
+            current = Some(name);
+        }
+        out.push(Line::Host(index));
+    }
+    out
+}
+
+#[derive(Default)]
+pub struct Sidebar {
+    pub hosts: Vec<HostEntry>,
+    pub search: String,
+    pub quick: String,
+    pub grouping: Grouping,
+}
+
+impl Sidebar {
+    /// Draw the list; returns what was asked to be opened.
+    pub fn ui(&mut self, ui: &mut Ui) -> Option<(Target, String)> {
+        let mut chosen = None;
+        let field =
+            ui.add(TextEdit::singleline(&mut self.quick).hint_text("user@host, then Enter"));
+        if field.lost_focus()
+            && ui.input(|i| i.key_pressed(Key::Enter))
+            && let Some(target) = destination_of(self.quick.trim())
+        {
+            chosen = Some((target, String::new()));
+            self.quick.clear();
+        }
+        ui.add(TextEdit::singleline(&mut self.search).hint_text("Search hosts"));
+        ui.horizontal(|ui| {
+            ui.label("Group by");
+            ui.selectable_value(&mut self.grouping, Grouping::Folder, "File");
+            ui.selectable_value(&mut self.grouping, Grouping::Site, "Site");
+            ui.selectable_value(&mut self.grouping, Grouping::Tag, "Tag");
+        });
+        ui.separator();
+        let lines = lines(&self.hosts, &self.search, self.grouping);
+        let height = ui.spacing().interact_size.y;
+        // Only the visible lines are built, so a long list costs little.
+        ScrollArea::vertical().auto_shrink(false).show_rows(
+            ui,
+            height,
+            lines.len(),
+            |ui, visible| {
+                for line in &lines[visible] {
+                    match line {
+                        Line::Group(name) => {
+                            ui.strong(name);
+                        }
+                        Line::Host(index) => {
+                            let host = &self.hosts[*index];
+                            if ui.button(&host.name).on_hover_text(&host.address).clicked() {
+                                let target = Target {
+                                    host: host.name.clone(),
+                                    ..Target::default()
+                                };
+                                chosen = Some((target, host.tag.clone()));
+                            }
+                        }
+                    }
+                }
+            },
+        );
+        chosen
+    }
+}

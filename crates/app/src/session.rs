@@ -111,6 +111,16 @@ async fn run(
     report: Report,
 ) -> Result<(), String> {
     let plan = approved_plan(&target, environment, &report).await?;
+    if !plan.unused.is_empty() {
+        let names: String = plan
+            .unused
+            .join(", ")
+            .chars()
+            .filter(|c| !c.is_control())
+            .collect();
+        let text = format!("\x1b[2mNot used from your SSH configuration: {names}\x1b[0m\r\n");
+        report.send(Event::Output(text.into_bytes())).await;
+    }
     // The earlier connections carry the later ones and have to stay.
     let mut chain: Vec<Connection> = Vec::new();
     for (index, hop) in plan.hops.iter().enumerate() {
@@ -158,12 +168,22 @@ async fn run(
             }
         }
     });
-    while let Some(output) = reader.read().await {
+    loop {
+        let output = tokio::select! {
+            output = reader.read() => output,
+            // The window closed this session: hang up, do not wait for output.
+            () = report.events.closed() => break,
+        };
+        let Some(output) = output else { break };
         if !report.send(Event::Output(output)).await {
             break;
         }
     }
     sending.abort();
+    // Tell each server, the destination first.
+    while let Some(connection) = chain.pop() {
+        let _ = connection.close().await;
+    }
     Ok(())
 }
 

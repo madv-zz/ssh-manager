@@ -1,0 +1,206 @@
+//! Tabs and the host list, without a screen or a server.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use egui::{Event, Key, Modifiers};
+use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
+use ssh_manager::cli::Target;
+use ssh_manager::session::{Event as FromSession, Session};
+use ssh_manager::sidebar::{Grouping, HostEntry, Line, is_production, lines};
+use ssh_manager::workspace::Workspace;
+use tokio::sync::{mpsc, watch};
+
+/// The test's end of each started session.
+struct Remote {
+    host: String,
+    events: mpsc::Sender<FromSession>,
+    typed: mpsc::UnboundedReceiver<Vec<u8>>,
+}
+
+type Remotes = Rc<RefCell<Vec<Remote>>>;
+
+fn workspace() -> (Harness<'static, Workspace>, Remotes) {
+    let remotes = Remotes::default();
+    let made = remotes.clone();
+    let workspace = Workspace::new(Box::new(move |target: &Target| {
+        let (events_in, events) = mpsc::channel(8);
+        let (input, typed) = mpsc::unbounded_channel();
+        let (size, _) = watch::channel((80, 24));
+        made.borrow_mut().push(Remote {
+            host: target.host.clone(),
+            events: events_in,
+            typed,
+        });
+        Session {
+            events,
+            input,
+            size,
+        }
+    }));
+    let harness = Harness::builder()
+        .with_size(egui::vec2(900.0, 500.0))
+        .build_ui_state(|ui, w: &mut Workspace| w.ui(ui), workspace);
+    (harness, remotes)
+}
+
+fn target(host: &str) -> Target {
+    Target {
+        host: host.to_owned(),
+        ..Target::default()
+    }
+}
+
+fn host(name: &str, folder: &str, tag: &str, site: &str) -> HostEntry {
+    HostEntry {
+        name: name.to_owned(),
+        address: format!("{name}.example.com"),
+        folder: folder.to_owned(),
+        tag: tag.to_owned(),
+        site: site.to_owned(),
+    }
+}
+
+/// 1D.2 and 1D.3
+#[test]
+fn searches_and_groups_a_thousand_hosts() {
+    let hosts: Vec<HostEntry> = (0..1000)
+        .map(|n| {
+            let tag = if n % 2 == 0 { "vrp" } else { "junos" };
+            host(
+                &format!("sw-{n:04}"),
+                "config",
+                tag,
+                &format!("site{}", n % 5),
+            )
+        })
+        .collect();
+    let count = |wanted: &str, grouping| {
+        let shown = lines(&hosts, wanted, grouping);
+        let groups = shown.iter().filter(|l| matches!(l, Line::Group(_))).count();
+        (groups, shown.len() - groups)
+    };
+    assert_eq!(count("", Grouping::Folder), (1, 1000));
+    assert_eq!(count("", Grouping::Tag), (2, 1000));
+    assert_eq!(count("", Grouping::Site), (5, 1000));
+    assert_eq!(count("SW-0042", Grouping::Tag), (1, 1));
+    // All words, in any field.
+    assert_eq!(count("junos site1", Grouping::Folder), (1, 100));
+    assert_eq!(count("absent", Grouping::Tag), (0, 0));
+}
+
+/// 1D.1
+#[test]
+fn opens_switches_and_closes_tabs() {
+    let (mut harness, remotes) = workspace();
+    for name in ["a", "b", "c"] {
+        harness.state_mut().open(target(name), false);
+    }
+    harness.run();
+    assert_eq!(harness.state().active, 2);
+    harness.key_press_modifiers(Modifiers::CTRL, Key::Tab);
+    harness.run();
+    assert_eq!(harness.state().active, 0);
+    harness.key_press_modifiers(Modifiers::CTRL | Modifiers::SHIFT, Key::W);
+    harness.run();
+    assert_eq!(harness.state().tabs.len(), 2);
+    assert_eq!(harness.state().tabs[0].title, "b");
+    // The closed session is gone: its channels are closed.
+    assert!(remotes.borrow()[0].events.is_closed());
+    assert!(!remotes.borrow()[1].events.is_closed());
+    harness.state_mut().close(99);
+    assert_eq!(harness.state().tabs.len(), 2);
+}
+
+/// Keys reach only the open tab, and not while a text field is used.
+#[test]
+fn typing_goes_where_it_should() {
+    let (mut harness, remotes) = workspace();
+    harness.state_mut().open(target("a"), false);
+    harness.state_mut().open(target("b"), false);
+    harness.run();
+    harness.run();
+    harness.event(Event::Text("x".into()));
+    harness.key_press(Key::Tab);
+    harness.key_press(Key::Escape);
+    harness.run();
+    let typed: Vec<u8> = std::iter::from_fn(|| remotes.borrow_mut()[1].typed.try_recv().ok())
+        .flatten()
+        .collect();
+    assert_eq!(typed, b"x\t\x1b");
+    assert!(remotes.borrow_mut()[0].typed.try_recv().is_err());
+}
+
+/// 1D.4
+#[test]
+fn quick_connect_opens_a_tab_and_keeps_its_keys() {
+    let (mut harness, remotes) = workspace();
+    harness.state_mut().open(target("a"), false);
+    harness.run();
+    harness.state_mut().sidebar.quick = "admin@new.example.com".to_owned();
+    harness.run();
+    // The text appears more than once in the accessibility tree; the field
+    // is the node that can take the keyboard.
+    harness
+        .get_all_by_value("admin@new.example.com")
+        .next()
+        .expect("field")
+        .focus();
+    harness.run();
+    harness.event(Event::Text("!".into()));
+    harness.run();
+    assert!(
+        remotes.borrow_mut()[0].typed.try_recv().is_err(),
+        "typing in the field must not reach the session"
+    );
+    harness.state_mut().sidebar.quick = "admin@new.example.com".to_owned();
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().tabs.len(), 2);
+    assert_eq!(harness.state().tabs[1].title, "admin@new.example.com");
+    assert_eq!(remotes.borrow()[1].host, "new.example.com");
+}
+
+/// 1D.5: Enter starts a new session, and sends nothing of its own.
+#[test]
+fn enter_reconnects_an_ended_tab() {
+    let (mut harness, remotes) = workspace();
+    harness.state_mut().open(target("a"), false);
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(remotes.borrow().len(), 1, "a live session is not restarted");
+    assert_eq!(
+        remotes.borrow_mut()[0].typed.try_recv().ok(),
+        Some(b"\r".to_vec())
+    );
+
+    let closed = FromSession::Closed("Session ended.".to_owned());
+    remotes.borrow()[0].events.try_send(closed).expect("room");
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(remotes.borrow().len(), 2);
+    assert!(remotes.borrow_mut()[1].typed.try_recv().is_err());
+    assert!(harness.state().tabs[0].view.status.is_empty());
+}
+
+/// 1D.6
+#[test]
+fn production_hosts_are_marked() {
+    for (tag, production) in [
+        ("production", true),
+        ("vrp-PROD", true),
+        ("prod", true),
+        ("vrp", false),
+        ("nonprod", false),
+        ("product", false),
+    ] {
+        assert_eq!(is_production(tag), production, "{tag}");
+    }
+    let (mut harness, _remotes) = workspace();
+    harness.state_mut().open(target("core"), true);
+    harness.run();
+    harness.get_by_label("PRODUCTION: core");
+}

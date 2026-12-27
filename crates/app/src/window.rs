@@ -1,7 +1,8 @@
 //! The window: a terminal, the questions a session asks, and a status line.
 
 use egui::{
-    CentralPanel, Event as UiEvent, Frame, Key, Panel, ScrollArea, Sense, TextEdit, Ui, Window,
+    CentralPanel, Event as UiEvent, EventFilter, Frame, Key, Panel, ScrollArea, Sense, TextEdit,
+    Ui, Window,
 };
 use term::Terminal;
 use tokio::sync::oneshot;
@@ -49,6 +50,8 @@ pub struct View {
     /// Pasted text of several lines, waiting for a yes.
     pub to_paste: Option<String>,
     pub pointer: Pointer,
+    /// The session ended; Enter may start a new one.
+    pub ended: bool,
 }
 
 /// What the mouse handling remembers between frames.
@@ -58,6 +61,8 @@ pub struct Pointer {
     paste_asked: bool,
     /// Scrolling not yet turned into whole lines.
     wheel: f32,
+    /// No text field elsewhere is taking the keyboard.
+    has_keys: bool,
 }
 
 impl Default for View {
@@ -70,11 +75,17 @@ impl Default for View {
             search: None,
             to_paste: None,
             pointer: Pointer::default(),
+            ended: false,
         }
     }
 }
 
 impl View {
+    /// Handle what the session sent. Also for tabs that are not shown.
+    pub fn receive(&mut self, ui: &Ui) {
+        self.receive_events(ui);
+    }
+
     pub fn ui(&mut self, ui: &mut Ui) {
         self.receive(ui);
         if !self.status.is_empty() {
@@ -88,6 +99,20 @@ impl View {
             self.fit(ui);
             let cell = view::cell(ui);
             let response = ui.allocate_rect(ui.max_rect(), Sense::click_and_drag());
+            let free = ui.memory(|m| m.focused().is_none());
+            if response.clicked() || response.drag_started() || free {
+                response.request_focus();
+            }
+            ui.memory_mut(|m| {
+                let keys = EventFilter {
+                    tab: true,
+                    horizontal_arrows: true,
+                    vertical_arrows: true,
+                    escape: true,
+                };
+                m.set_focus_lock_filter(response.id, keys);
+            });
+            self.pointer.has_keys = response.has_focus();
             if self.question.is_none() && self.to_paste.is_none() {
                 self.pointer.paste_asked |= mouse::handle(
                     ui,
@@ -103,7 +128,7 @@ impl View {
             self.ask(ui);
         } else if self.to_paste.is_some() {
             self.confirm_paste(ui);
-        } else {
+        } else if self.pointer.has_keys || self.search.is_some() {
             self.keyboard(ui);
         }
     }
@@ -253,7 +278,7 @@ impl View {
         }
     }
 
-    fn receive(&mut self, ui: &Ui) {
+    fn receive_events(&mut self, ui: &Ui) {
         let Some(session) = &mut self.session else {
             return;
         };
@@ -292,8 +317,9 @@ impl View {
                     });
                 }
                 Event::Closed(reason) => {
-                    self.status = reason;
+                    self.status = format!("{reason} Press Enter to connect again.");
                     self.question = None;
+                    self.ended = true;
                 }
             }
         }

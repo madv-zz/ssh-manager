@@ -1,7 +1,9 @@
 //! Reading OpenSSH client configuration. Nothing is ever written, and no
 //! command from the file runs without the caller's approval.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use crate::glob;
 
@@ -59,7 +61,11 @@ pub struct Config<'a> {
     pub exec: &'a dyn Fn(&str) -> Option<bool>,
 }
 
+/// File contents already read.
+type Cache = HashMap<PathBuf, Option<Rc<str>>>;
+
 struct Lookup<'a, 'b> {
+    cache: &'a mut Cache,
     config: &'a Config<'b>,
     /// The name as typed.
     original: &'a str,
@@ -73,7 +79,30 @@ impl Config<'_> {
     /// The settings for `host`. Values given by the caller come first, like
     /// options on the `ssh` command line.
     pub fn lookup(&self, host: &str, user: Option<&str>, port: Option<u16>) -> Settings {
+        self.cached_lookup(host, user, port, &mut Cache::new())
+    }
+
+    /// Every named host with its settings and the file that names it.
+    pub fn hosts(&self) -> Vec<(String, PathBuf, Settings)> {
+        let mut cache = Cache::new();
+        self.host_names()
+            .into_iter()
+            .map(|(name, file)| {
+                let settings = self.cached_lookup(&name, None, None, &mut cache);
+                (name, file, settings)
+            })
+            .collect()
+    }
+
+    fn cached_lookup(
+        &self,
+        host: &str,
+        user: Option<&str>,
+        port: Option<u16>,
+        cache: &mut Cache,
+    ) -> Settings {
         let mut lookup = Lookup {
+            cache,
             config: self,
             original: host,
             given_user: user,
@@ -146,7 +175,11 @@ impl Lookup<'_, '_> {
     /// Read one file. `active` says whether lines apply at its start; `never`
     /// that it was included from a block that does not apply.
     fn file(&mut self, path: &Path, mut active: bool, never: bool, depth: usize) {
-        let Some(text) = read(path) else { return };
+        let cached = self
+            .cache
+            .entry(path.to_path_buf())
+            .or_insert_with(|| read(path).map(Rc::from));
+        let Some(text) = cached.clone() else { return };
         for (index, line) in text.lines().enumerate() {
             let Some((keyword, args)) = split(line) else {
                 continue;

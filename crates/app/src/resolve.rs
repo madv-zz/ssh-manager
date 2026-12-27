@@ -60,6 +60,8 @@ pub struct Plan {
     pub hops: Vec<Hop>,
     /// Reaches the first hop instead of a TCP connection.
     pub proxy_command: Option<String>,
+    /// Options in the configuration that this program does not apply.
+    pub unused: Vec<String>,
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -102,6 +104,9 @@ pub fn plan(
         .map(|command| command_line(&command, &hops[0]))
         .transpose()?;
 
+    let notes = config
+        .lookup(&target.host, target.user.as_deref(), target.port)
+        .notes;
     let mut pending = pending.into_inner();
     if let Some(command) = &proxy
         && !approved.contains(command)
@@ -111,7 +116,15 @@ pub fn plan(
     if !pending.is_empty() {
         return Err(Problem::Approval(pending));
     }
+    let mut unused: Vec<String> = Vec::new();
+    for note in notes {
+        let name = note.text.split([' ', '\t', '=']).next().unwrap_or_default();
+        if !unused.iter().any(|u| u.eq_ignore_ascii_case(name)) {
+            unused.push(name.to_owned());
+        }
+    }
     Ok(Plan {
+        unused,
         hops,
         proxy_command: proxy,
     })

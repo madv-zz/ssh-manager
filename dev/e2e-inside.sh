@@ -18,14 +18,17 @@ C
 export DISPLAY=:9
 Xvfb :9 -screen 0 1280x800x24 >/dev/null 2>&1 & screen=$!
 sleep 1
+# A few hosts for the list on the left.
+mkdir -p ~/.ssh
+printf 'Host core-router\n  Tag production\nHost lab-switch\n  Tag vrp\n' >~/.ssh/config
 "$@" "$program" connect "$(id -un)@127.0.0.1" -p 2222 -i "$tmp/user" & app=$!
 trap 'kill $app $screen $sshd 2>/dev/null || true' EXIT
-shot() { xwd -root -silent | convert xwd:- -crop 900x560+0+0 "target/e2e/$1.png"; }
+shot() { xwd -root -silent | convert xwd:- -crop 1100x640+0+0 "target/e2e/$1.png"; }
 type_line() { xdotool type --delay 30 "$1"; xdotool key Return; sleep 1; }
 
 sleep 4
 shot 1-host-key
-xdotool mousemove 433 331 click 1 # "Trust this once"
+xdotool mousemove 533 371 click 1 # "Trust this once"
 sleep 3
 xdotool windowfocus "$(xdotool search --name ssh-manager | head -1)"
 type_line 'printf "\e[32mgreen\e[0m \e[7minverse\e[0m\n"; stty size'
@@ -35,12 +38,12 @@ type_line 'echo after-interrupt'
 shot 2-shell
 
 # Triple click the output line, then read the clipboard from outside.
-xdotool mousemove 40 220 click --repeat 3 --delay 80 1
+xdotool mousemove 248 245 click --repeat 3 --delay 80 1
 sleep 1
 echo "clipboard after triple click: $(timeout 5 xclip -o -selection clipboard | head -1)"
 # Right click pastes what another program put there; one line runs at once.
 printf 'echo from-outside\n' | xclip -i -selection clipboard
-xdotool mousemove 500 400 click 3
+xdotool mousemove 700 450 click 3
 sleep 2
 shot 3-pasted
 # Several lines are shown first.

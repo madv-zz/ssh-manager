@@ -282,3 +282,38 @@ fn commands_from_the_config_are_asked_first() {
     read_until(&mut session, "proxied");
     assert!(marker.exists());
 }
+
+/// 1D.1: closing a tab hangs up, also when the server is silent.
+#[test]
+fn dropping_a_session_disconnects() {
+    let server = Server::start("", ("ed25519", 0));
+    let environment = home(&server, &block("box", &server));
+    known(&environment, &[&server]);
+    let mut session = start("box", &environment);
+    send(&session, "echo up");
+    read_until(&mut session, "up");
+    drop(session);
+    let started = Instant::now();
+    // A proper goodbye, not a connection that just went away.
+    while !server.log().contains("Received disconnect") {
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "{}",
+            server.log()
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// 1C.8: what is not applied is said, by name.
+#[test]
+fn says_which_options_are_not_used() {
+    let server = Server::start("", ("ed25519", 0));
+    let environment = home(&server, &(block("box", &server) + " ForwardAgent yes\n"));
+    known(&environment, &[&server]);
+    let mut session = start("box", &environment);
+    read_until(
+        &mut session,
+        "Not used from your SSH configuration: ForwardAgent",
+    );
+}

@@ -5,5 +5,7 @@ pub mod input;
 pub mod mouse;
 pub mod resolve;
 pub mod session;
+pub mod sidebar;
 mod view;
 pub mod window;
+pub mod workspace;

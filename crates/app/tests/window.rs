@@ -165,7 +165,7 @@ fn output_is_shown_and_device_questions_are_answered() {
         .try_send(FromSession::Closed("Session ended.".to_owned()))
         .expect("room");
     harness.run();
-    harness.get_by_label("Session ended.");
+    harness.get_by_label("Session ended. Press Enter to connect again.");
     assert!(!matches!(
         harness.state().question,
         Some(Question::HostKey { .. })

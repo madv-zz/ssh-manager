@@ -280,10 +280,14 @@ impl Connection {
         Ok(output)
     }
 
+    /// Say goodbye and wait until that has been sent, but not for long.
     pub async fn close(self) -> Result<(), Error> {
         self.handle
             .disconnect(Disconnect::ByApplication, "", "en")
             .await?;
+        // The connection's task ends after the goodbye went out. How it ended
+        // does not matter any more.
+        let _ = tokio::time::timeout(Duration::from_secs(2), self.handle).await;
         Ok(())
     }
 }

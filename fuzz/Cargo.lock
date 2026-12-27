@@ -625,6 +625,7 @@ version = "0.0.0"
 dependencies = [
  "aws-lc-rs",
  "base64ct",
+ "inventory",
  "libfuzzer-sys",
  "russh",
  "term",
@@ -724,6 +725,10 @@ checksum = "3a580c13f0ffc335ef42dd3f6b1a41b726051c5e1656d9a3aa6fddb3c5dfbbf9"
 dependencies = [
  "hybrid-array",
 ]
+
+[[package]]
+name = "inventory"
+version = "0.0.1"
 
 [[package]]
 name = "jobserver"

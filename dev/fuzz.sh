@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: dev/fuzz.sh TARGET SECONDS   (targets: terminal, known_hosts)
+# Usage: dev/fuzz.sh TARGET SECONDS   (targets: terminal, known_hosts, ssh_config)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [ $# -eq 2 ] || { echo "usage: dev/fuzz.sh TARGET SECONDS" >&2; exit 2; }

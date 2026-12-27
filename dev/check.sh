@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Everything CI checks on Linux, before pushing. Runs in the container.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+scripts/test-check-public.sh
+scripts/check-public.sh tree
+exec dev/run.sh sh -ec '
+    cargo fmt --all --check
+    cargo clippy --workspace --all-targets --locked -- -D warnings
+    cargo test --workspace --locked
+    cargo deny check
+    cargo audit --deny warnings
+    scripts/build-release.sh
+    scripts/check-budgets.sh "$CARGO_TARGET_DIR"/dist/*
+'
