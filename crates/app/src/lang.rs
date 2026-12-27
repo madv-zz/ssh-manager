@@ -183,6 +183,12 @@ texts! {
     command_name: "name", "naam";
     command_text: "command, fields as {{name}}", "commando, invulvelden als {{naam}}";
     use_command: "Put in the line panel", "In het regelpaneel zetten";
+    session_logs: "Session logs", "Sessielogs";
+    log_hosts: "Log the sessions of these hosts (encrypted)", "Log de sessies van deze hosts (versleuteld)";
+    log_days: "Days to keep", "Dagen bewaren";
+    refresh: "Refresh", "Vernieuwen";
+    log_failed: "The session log cannot be written.", "Het sessielog kan niet geschreven worden.";
+    logging: "logged", "gelogd";
     too_many_jumps: "Too many jump hosts, or a loop.", "Te veel tussenstations, of een lus.";
     bad_jump: "Cannot read ProxyJump {}.", "ProxyJump {} is niet te lezen.";
     unsafe_name: "The host or user name has characters that are not safe in a command.", "De host- of gebruikersnaam bevat tekens die niet veilig zijn in een commando.";

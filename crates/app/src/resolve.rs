@@ -344,7 +344,7 @@ fn password_for(
 
 /// Whether a list of patterns names this host, by its name or, written as
 /// `tag:pattern`, by its tag. An empty list names none.
-fn names(patterns: &str, host: &str, tag: &str) -> bool {
+pub(crate) fn names(patterns: &str, host: &str, tag: &str) -> bool {
     let patterns = || patterns.split([' ', ',']).filter(|p| !p.is_empty());
     let by_name = patterns().filter(|p| !p.starts_with("tag:"));
     let by_tag = patterns().filter_map(|p| p.strip_prefix("tag:"));

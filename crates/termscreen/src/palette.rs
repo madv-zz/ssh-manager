@@ -15,6 +15,13 @@ pub struct Theme {
     basic: [Rgb; 16],
 }
 
+impl Theme {
+    /// One of the sixteen basic colours, by its number in a terminal.
+    pub fn basic(&self, number: usize) -> Rgb {
+        self.basic[number % 16]
+    }
+}
+
 pub const DARK: Theme = Theme {
     foreground: Rgb(0xd0, 0xd0, 0xd0),
     background: Rgb(0x14, 0x14, 0x14),

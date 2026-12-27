@@ -360,3 +360,28 @@ fn commands_have_fields_and_are_kept() {
     let storage = Storage::open(&dir.0, &PASSWORD).expect("open");
     assert_eq!(storage.data.snippets.len(), 1);
 }
+
+/// 3B.5: only named hosts are logged, and the log is closed with the tab.
+#[test]
+fn sessions_of_named_hosts_are_logged() {
+    use ssh_manager::logging::SessionLog;
+    let dir = Dir::new("sessionlog");
+    let mut storage = Storage::create(&dir.0, &PASSWORD).expect("create");
+    assert!(SessionLog::start(&mut storage, "core", "").is_none());
+    assert!(storage.data.log_key.is_empty());
+    storage.data.log_hosts = "core* tag:edge".to_owned();
+    assert!(SessionLog::start(&mut storage, "other", "").is_none());
+    let mut log = SessionLog::start(&mut storage, "core1", "")
+        .expect("named")
+        .expect("open");
+    log.write(b"display version\r\n").expect("write");
+    drop(log);
+    assert_eq!(storage.data.log_key.len(), 64);
+    let files: Vec<_> = fs::read_dir(dir.0.join("logs"))
+        .expect("logs")
+        .filter_map(Result::ok)
+        .collect();
+    assert_eq!(files.len(), 1);
+    let bytes = fs::read(files[0].path()).expect("read");
+    assert!(!bytes.windows(7).any(|w| w == b"display"), "readable");
+}

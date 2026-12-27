@@ -1,5 +1,6 @@
 //! The whole window: the host list, the tabs and the terminal of the open tab.
 
+use highlight::Highlighter;
 use std::time::{Duration, Instant, SystemTime};
 
 use egui::{CentralPanel, Color32, ComboBox, Key, Modifiers, Panel, RichText, ThemePreference, Ui};
@@ -10,6 +11,7 @@ use crate::cli::Target;
 use crate::gate::{Choice, Gate, describe};
 use crate::keys_window::KeysWindow;
 use crate::lang::fill;
+use crate::logging::{self, LogsWindow, SessionLog};
 use crate::prefs::{Language, Prefs, Profile};
 use crate::resolve::Environment;
 use crate::session::Session;
@@ -58,6 +60,7 @@ pub struct Workspace {
     pub notice: Option<String>,
     pub keys: KeysWindow,
     pub commands: SnippetsWindow,
+    pub logs: LogsWindow,
     /// The vault content changed and has to be written.
     dirty: bool,
     /// Lock after this long without keys or mouse.
@@ -81,6 +84,7 @@ impl Workspace {
             notice: None,
             keys: KeysWindow::default(),
             commands: SnippetsWindow::default(),
+            logs: LogsWindow::default(),
             dirty: false,
             lock_after: LOCK_AFTER,
             active_at: (Instant::now(), SystemTime::now()),
@@ -100,6 +104,7 @@ impl Workspace {
             ..View::default()
         };
         view.lines.vendor = Vendor::from_tag(tag);
+        view.highlighter = Some(Highlighter::new(view.lines.vendor));
         let production = sidebar::is_production(tag);
         if let Some(storage) = &mut self.storage {
             let user = target.user.as_deref().unwrap_or_default();
@@ -108,6 +113,7 @@ impl Workspace {
                 .note(format!("session opened: {user}@{}", target.host));
             self.dirty = true;
         }
+        self.start_log(&mut view, &target.host, tag);
         let title = match &target.user {
             Some(user) => format!("{user}@{}", target.host),
             None => target.host.clone(),
@@ -145,6 +151,16 @@ impl Workspace {
         let Some(target) = &tab.target else { return };
         tab.view.session = Some((self.connect)(target, extras));
         tab.view.ended = false;
+        // A new session gets a log of its own.
+        tab.view.log = None;
+        if let Some(storage) = &mut self.storage {
+            // The tag is not kept; patterns by name still count.
+            match SessionLog::start(storage, &target.host, "") {
+                Some(Ok(log)) => tab.view.log = Some(log),
+                Some(Err(error)) => tab.view.status = error,
+                None => {}
+            }
+        }
         tab.view.status.clear();
         let line = format!("\r\n--- {} ---\r\n", self.prefs.texts().connecting_again);
         tab.view.terminal.feed(line.as_bytes());
@@ -233,6 +249,7 @@ impl Workspace {
             self.dirty |= self.keys.show(ui, storage, texts);
         }
         self.show_commands(ui);
+        self.show_logs(ui);
         if std::mem::take(&mut self.keys.lock) {
             self.lock();
         }
@@ -268,6 +285,7 @@ impl Workspace {
         self.gate = Some(Gate::locked(directory));
         self.keys = KeysWindow::default();
         self.commands = SnippetsWindow::default();
+        self.logs = LogsWindow::default();
         self.sidebar.favourites.clear();
         self.sidebar.recent.clear();
     }
@@ -290,6 +308,27 @@ impl Workspace {
             tab.view.lines.text = text;
             tab.view.lines.next = 0;
             tab.view.lines.open = true;
+        }
+    }
+
+    fn start_log(&mut self, view: &mut View, host: &str, tag: &str) {
+        let Some(storage) = &mut self.storage else {
+            return;
+        };
+        match SessionLog::start(storage, host, tag) {
+            Some(Ok(log)) => view.log = Some(log),
+            Some(Err(error)) => view.status = error,
+            None => {}
+        }
+        self.dirty = true;
+    }
+
+    fn show_logs(&mut self, ui: &Ui) {
+        let texts = self.prefs.texts();
+        if let Some(storage) = &mut self.storage
+            && self.logs.open
+        {
+            self.dirty |= self.logs.show(ui, storage, texts);
         }
     }
 
@@ -349,6 +388,7 @@ impl Workspace {
             self.sidebar.recent.clone_from(&storage.data.recent);
             let mut storage = *storage;
             storage.data.note("vault opened");
+            logging::prune(&storage);
             self.dirty = true;
             self.storage = Some(storage);
         }
@@ -415,6 +455,9 @@ impl Workspace {
     fn settings(&mut self, ui: &mut Ui) {
         let texts = self.prefs.texts();
         ui.collapsing(texts.settings, |ui| {
+            if self.storage.is_some() && ui.button(texts.session_logs).clicked() {
+                self.logs.open = true;
+            }
             if self.storage.is_some() && ui.button(texts.commands).clicked() {
                 self.commands.open = true;
             }

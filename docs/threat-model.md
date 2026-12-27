@@ -119,3 +119,9 @@ limited in number, length and compiled size.
 - It brings unmaintained and unsound parts (see `.cargo/audit.toml`); a panic
   while decoding what the server sends closes the whole program.
 - Not yet tried against a real Windows server.
+
+## Session logs in the program
+
+Off unless a host is named. Only what the device sends is written, so typed
+passwords are not, unless the device shows them. The key is in the vault; a log
+exported as text is readable.

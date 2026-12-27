@@ -15,6 +15,7 @@ pub mod input;
 pub mod keys_window;
 pub mod lang;
 pub mod line_panel;
+pub mod logging;
 pub mod mouse;
 pub mod prefs;
 pub mod resolve;

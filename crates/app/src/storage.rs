@@ -146,6 +146,12 @@ pub struct Data {
     pub favourites: Vec<String>,
     pub recent: Vec<String>,
     pub snippets: Vec<Snippet>,
+    /// The hosts whose sessions are logged, as patterns; none by default.
+    pub log_hosts: String,
+    /// Days a log is kept; 0 means the default.
+    pub log_days: u32,
+    /// The key of the logs, in hexadecimal.
+    pub log_key: String,
 }
 
 impl Data {

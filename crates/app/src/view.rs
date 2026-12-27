@@ -1,6 +1,7 @@
 //! Drawing the terminal.
 
 use egui::{Align2, Color32, FontId, Pos2, Rect, Stroke, StrokeKind, Ui, Vec2};
+use highlight::{Colour, Highlighter};
 use termscreen::{Rgb, Terminal};
 
 const FONT_SIZE: f32 = 14.0;
@@ -27,7 +28,7 @@ pub fn fitting(ui: &Ui) -> (usize, usize) {
     (count(space.x, cell.x), count(space.y, cell.y))
 }
 
-pub fn draw(ui: &Ui, terminal: &Terminal) {
+pub fn draw(ui: &Ui, terminal: &Terminal, highlighter: Option<&Highlighter>) {
     let size = cell(ui);
     let origin = ui.min_rect().min;
     let font = FontId::monospace(FONT_SIZE);
@@ -63,6 +64,34 @@ pub fn draw(ui: &Ui, terminal: &Terminal) {
                     run.text,
                     font.clone(),
                     foreground,
+                );
+            }
+        }
+    }
+    // Words are coloured by painting over them; the text itself, and so what
+    // is copied or logged, stays as it came.
+    if let Some(highlighter) = highlighter {
+        for row in 0..terminal.rows() {
+            let line = terminal.row_text(row);
+            // Only where every byte is one cell.
+            if !line.is_ascii() {
+                continue;
+            }
+            for span in highlighter.spans(&line) {
+                let number = match span.colour {
+                    Colour::Red => 1,
+                    Colour::Green => 2,
+                    Colour::Yellow => 3,
+                    Colour::Blue => 4,
+                    Colour::Magenta => 5,
+                    Colour::Cyan => 6,
+                };
+                painter.text(
+                    at(span.start, row),
+                    Align2::LEFT_TOP,
+                    &line[span.start..span.end],
+                    font.clone(),
+                    color(terminal.theme().basic(number)),
                 );
             }
         }

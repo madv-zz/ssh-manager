@@ -23,6 +23,8 @@ ssh = { path = "../ssh" }
 termscreen = { path = "../termscreen" }
 console = { path = "../console" }
 hostlist = { path = "../hostlist" }
+highlight = { path = "../highlight" }
+sessionlog = { path = "../sessionlog" }
 linesender = { path = "../linesender" }
 # Remote Desktop, left out unless asked for: `--features rdp`.
 rdp = { path = "../rdp", optional = true }

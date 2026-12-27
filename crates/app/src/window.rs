@@ -4,11 +4,13 @@ use egui::{
     CentralPanel, Event as UiEvent, EventFilter, Frame, Key, Panel, ScrollArea, Sense, TextEdit,
     Ui, Window,
 };
+use highlight::Highlighter;
 use termscreen::Terminal;
 use tokio::sync::oneshot;
 
 use crate::lang::{Texts, fill};
 use crate::line_panel::LinePanel;
+use crate::logging::SessionLog;
 use crate::prefs::Prefs;
 use crate::session::{Event, Session};
 use crate::storage::StoredPassword;
@@ -71,6 +73,9 @@ pub struct View {
     /// Host key lines the user chose to remember, to be stored.
     pub remember: Vec<String>,
     pub remember_passwords: Vec<StoredPassword>,
+    pub highlighter: Option<Highlighter>,
+    /// Set for hosts whose output is logged.
+    pub log: Option<SessionLog>,
 }
 
 /// What the mouse handling remembers between frames.
@@ -87,6 +92,8 @@ pub struct Pointer {
 impl Default for View {
     fn default() -> Self {
         Self {
+            highlighter: None,
+            log: None,
             terminal: Terminal::new(80, 24, SCROLLBACK),
             session: None,
             question: None,
@@ -176,7 +183,7 @@ impl View {
                     self.prefs,
                 );
             }
-            view::draw(ui, &self.terminal);
+            view::draw(ui, &self.terminal, self.highlighter.as_ref());
         });
         if self.question.is_some() {
             self.ask(ui);
@@ -360,6 +367,13 @@ impl View {
                 Event::Output(bytes) => {
                     handled += bytes.len();
                     self.lines.output(&bytes);
+                    if let Some(log) = &mut self.log
+                        && let Err(error) = log.write(&bytes)
+                    {
+                        // Say it once; the session goes on.
+                        self.status = error;
+                        self.log = None;
+                    }
                     let reply = self.terminal.feed(&bytes);
                     if !reply.is_empty() {
                         let _ = session.input.send(reply);
