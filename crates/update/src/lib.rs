@@ -1,6 +1,6 @@
-//! Updating the program from a signed release, from a folder.
+//! Updating the program from a signed release, over HTTPS or from a folder.
 //!
-//! Nothing happens on its own: making a [`Folder`] opens no
+//! Nothing happens on its own: making a [`Https`] or a [`Folder`] opens no
 //! connection and reads no file; only [`check`] and [`Offer::download`] do.
 //!
 //! The order is fixed by the types. [`check`] verifies the signature of the
@@ -9,6 +9,7 @@
 //! [`Update`] only when every file has the signed size and hash, and only an
 //! [`Update`] can be installed.
 
+mod http;
 mod install;
 mod manifest;
 mod sign;
@@ -20,7 +21,7 @@ use aws_lc_rs::digest::{SHA256, digest};
 pub use install::Installed;
 pub use manifest::{File, MAX_FILE, MAX_MANIFEST, Manifest, Platform};
 pub use sign::{PublicKey, SigningKey};
-pub use source::{Folder, MANIFEST, SIGNATURE, Source};
+pub use source::{Folder, Https, MANIFEST, SIGNATURE, Source};
 pub use version::Version;
 
 /// Never holds anything a server sent, nor a key.

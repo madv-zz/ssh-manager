@@ -1,8 +1,9 @@
-//! Where a release comes from: a folder.
+//! Where a release comes from: the download site or a folder.
 
 use std::io::Read;
 use std::path::PathBuf;
 
+use crate::http::{self, Url};
 use crate::{Error, Version};
 
 /// The names of the signed list and its signature.
@@ -40,9 +41,53 @@ impl Source for Folder {
     }
 }
 
+/// The releases of this project, over HTTPS. Only to be used after a click.
+pub struct Https {
+    releases: Url,
+}
+
+impl Https {
+    /// The releases page of this project. Opens nothing.
+    pub fn official() -> Result<Self, Error> {
+        let releases = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases");
+        Url::parse(releases)
+            .map(|releases| Https { releases })
+            .ok_or(Error::Protocol)
+    }
+
+    fn address(&self, version: Option<Version>, name: &str) -> Url {
+        match version {
+            None => self.releases.join(&format!("latest/download/{name}")),
+            // The files of the version that was offered, also when a newer one
+            // is published meanwhile.
+            Some(v) => self.releases.join(&format!("download/v{v}/{name}")),
+        }
+    }
+}
+
+impl Source for Https {
+    fn get(&self, version: Option<Version>, name: &str, limit: usize) -> Result<Vec<u8>, Error> {
+        http::get(self.address(version, name), limit)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn official_addresses() {
+        let https = Https::official().unwrap();
+        let base = "https://github.com/madv-zz/ssh-manager/releases";
+        assert_eq!(
+            https.address(None, MANIFEST).to_string(),
+            format!("{base}/latest/download/update.txt")
+        );
+        assert_eq!(
+            https.address(Some(Version(1, 2, 3)), "a").to_string(),
+            format!("{base}/download/v1.2.3/a")
+        );
+    }
 
     #[test]
     fn folder_stops_at_the_limit() {
