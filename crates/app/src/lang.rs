@@ -173,6 +173,7 @@ texts! {
     restore_now: "Restore", "Terugzetten";
     restored: "Restored. Open it with the password of that backup.", "Teruggezet. Open hem met het wachtwoord van die back-up.";
     lock_now: "Lock now", "Nu vergrendelen";
+    drop_key_file: "Stop using the key file", "Sleutelbestand niet meer gebruiken";
     too_many_jumps: "Too many jump hosts, or a loop.", "Te veel tussenstations, of een lus.";
     bad_jump: "Cannot read ProxyJump {}.", "ProxyJump {} is niet te lezen.";
     unsafe_name: "The host or user name has characters that are not safe in a command.", "De host- of gebruikersnaam bevat tekens die niet veilig zijn in een commando.";

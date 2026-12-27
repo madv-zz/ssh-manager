@@ -189,6 +189,12 @@ impl Vault {
     }
 
     /// Whether opening needs a key file besides the password.
+    /// Copy the vault, still encrypted, to a file that does not exist yet.
+    pub fn backup(&self, to: &Path) -> Result<(), Error> {
+        write_new(to, &read(&self.path)?)?;
+        Ok(())
+    }
+
     pub fn uses_key_file(&self) -> bool {
         self.slots.iter().any(|slot| slot.kind == PASSWORD_AND_FILE)
     }
@@ -219,16 +225,21 @@ impl Vault {
     pub fn new_recovery_code(&mut self, content: &[u8]) -> Result<Zeroizing<String>, Error> {
         let code = recovery_code()?;
         let plain = plain_code(&code).ok_or(Error::Crypto)?;
+        let slots = self.slots.len();
         if !self.has_recovery_code() {
             // A place for it; `rotate` fills it.
             let (slot, slot_key) = secret_slot(RECOVERY, &plain, None, &self.key)?;
             self.slots.push(slot);
             self.slot_keys.push(slot_key);
         }
-        self.rotate(content, |slot, key| {
+        let rotated = self.rotate(content, |slot, key| {
             (slot.kind == RECOVERY).then(|| secret_slot(RECOVERY, &plain, None, key))
-        })?;
-        Ok(code)
+        });
+        if rotated.is_err() {
+            self.slots.truncate(slots);
+            self.slot_keys.truncate(slots);
+        }
+        rotated.map(|()| code)
     }
 
     /// Write with a new content key. `replace_slot` makes a new slot where it
@@ -255,6 +266,42 @@ impl Vault {
         (self.key, self.slots, self.slot_keys) = (key, slots, slot_keys);
         Ok(())
     }
+}
+
+/// Put a backup in place of the vault at `path`, after it opened with this
+/// password. The vault that was there is kept beside it.
+pub fn restore(
+    path: &Path,
+    from: &Path,
+    password: &str,
+    key_file: Option<&[u8]>,
+) -> Result<(), Error> {
+    crate::require_fips().map_err(|_| Error::Crypto)?;
+    let _lock = lock(path)?;
+    let bytes = read(from)?;
+    drop(unseal(&bytes, &normalised(password), key_file)?);
+    if path.try_exists()? {
+        let old = read(path)?;
+        let mut number = 0;
+        loop {
+            let kept = beside(path, &format!(".replaced{number}"));
+            match write_new(&kept, &old) {
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => number += 1,
+                result => break result?,
+            }
+        }
+    }
+    replace(path, &bytes)?;
+    Ok(())
+}
+
+/// Write a file that only the user can read, and see it on the disk.
+fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut file = private().create_new(true).open(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    sync_directory(path);
+    Ok(())
 }
 
 /// 160 random bits, as 32 characters that cannot be mistaken for each other.

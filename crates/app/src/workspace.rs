@@ -261,7 +261,7 @@ impl Workspace {
         };
         let directory = storage.directory().to_owned();
         drop(storage);
-        self.gate = Some(Gate::new(directory));
+        self.gate = Some(Gate::locked(directory));
         self.keys = KeysWindow::default();
         self.sidebar.favourites.clear();
         self.sidebar.recent.clear();

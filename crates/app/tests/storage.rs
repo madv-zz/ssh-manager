@@ -215,7 +215,9 @@ fn the_log_has_no_secrets_and_favourites_are_kept() {
     );
     assert!(!text.contains(PASSWORD.as_str()));
     let other = secret();
-    storage.change_password(&other, None).expect("change");
+    storage
+        .change_password(&other, None, false)
+        .expect("change");
     drop(storage);
     let storage = Storage::open(&dir.0, &other).expect("open");
     assert_eq!(storage.data.favourites, ["core"]);
@@ -239,6 +241,12 @@ fn the_vault_locks_when_idle() {
     std::thread::sleep(std::time::Duration::from_millis(300));
     harness.run_steps(2);
     assert!(harness.state().storage.is_none() && harness.state().gate.is_some());
+    // No way around this screen.
+    harness.key_press(Key::Escape);
+    harness.run_steps(3);
+    assert!(harness.state().gate.is_some());
+    assert!(harness.query_by_label("Continue without storing").is_none());
+    assert!(harness.query_by_label("Restore a backup").is_none());
     harness.state_mut().lock_after = std::time::Duration::from_secs(900);
     harness.run();
     type_into(&mut harness, &PASSWORD);
@@ -268,7 +276,7 @@ fn a_key_file_must_be_elsewhere() {
     storage.make_key_file(&file).expect("make");
     assert!(storage.make_key_file(&file).is_err(), "never overwritten");
     storage
-        .change_password(&PASSWORD, Some(&file))
+        .change_password(&PASSWORD, Some(&file), false)
         .expect("use");
     drop(storage);
     assert!(Storage::wants_key_file(&dir.0));
@@ -307,7 +315,22 @@ fn a_backup_can_be_put_back() {
             .known_hosts,
         "old"
     );
-    assert!(data.join("vault.replaced").exists());
-    assert!(!data.join("restore").exists());
+    assert_eq!(replaced(&data), 1);
+    Storage::restore(&data, &copy, &PASSWORD, None).expect("again");
+    assert_eq!(replaced(&data), 2);
+    let open = Storage::open(&data, &PASSWORD).expect("open");
+    assert!(
+        Storage::restore(&data, &copy, &PASSWORD, None).is_err(),
+        "in use"
+    );
+    drop(open);
     assert!(!dir.0.join("copy.lock").exists());
+}
+
+fn replaced(data: &std::path::Path) -> usize {
+    fs::read_dir(data)
+        .expect("dir")
+        .filter_map(Result::ok)
+        .filter(|e| e.file_name().to_string_lossy().contains(".replaced"))
+        .count()
 }

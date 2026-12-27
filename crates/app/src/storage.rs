@@ -295,11 +295,17 @@ impl Storage {
         ))
     }
 
+    /// A vault with a key file keeps asking for one: give it again, or say
+    /// with `drop_key_file` that it has to go.
     pub fn change_password(
         &mut self,
         password: &str,
         key_file: Option<&Path>,
+        drop_key_file: bool,
     ) -> Result<(), Error> {
+        if key_file.is_none() && self.vault.uses_key_file() && !drop_key_file {
+            return Err(Error::Vault(vault::Error::KeyFileNeeded));
+        }
         let file = key_file
             .map(|path| read_key_file(path, &self.directory))
             .transpose()?;
@@ -312,6 +318,10 @@ impl Storage {
         Ok(())
     }
 
+    pub fn uses_key_file(&self) -> bool {
+        self.vault.uses_key_file()
+    }
+
     /// A new recovery code; show it once.
     pub fn new_recovery_code(&mut self) -> Result<Zeroizing<String>, Error> {
         let content = self.content()?;
@@ -320,7 +330,8 @@ impl Storage {
 
     /// Make a new key file; an existing file is left alone.
     pub fn make_key_file(&self, path: &Path) -> Result<(), Error> {
-        if same_drive(path.parent().unwrap_or(Path::new(".")), &self.directory) {
+        let parent = path.parent().filter(|p| !p.as_os_str().is_empty());
+        if same_drive(parent.unwrap_or(Path::new(".")), &self.directory) {
             return Err(Error::SameDrive);
         }
         let content = vault::new_key_file()?;
@@ -336,18 +347,10 @@ impl Storage {
 
     /// Copy the vault, which is encrypted as it is. Nothing is overwritten.
     pub fn backup(&self, to: &Path) -> Result<(), Error> {
-        let bytes = fs::read(self.directory.join(VAULT))?;
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(to)?;
-        file.write_all(&bytes)?;
-        file.sync_all()?;
-        Ok(())
+        Ok(self.vault.backup(to)?)
     }
 
     /// Put a backup in place of the vault, after it opened with this password.
-    /// The vault that was there is kept as `vault.replaced`.
     pub fn restore(
         directory: &Path,
         from: &Path,
@@ -358,21 +361,13 @@ impl Storage {
             .map(|path| read_key_file(path, directory))
             .transpose()?;
         fs::create_dir_all(directory)?;
-        // Check a copy, so that nothing is written beside the backup.
-        let staged = directory.join("restore");
-        fs::copy(from, &staged)?;
-        let checked = Vault::open_with(&staged, password, file.as_ref().map(|f| f.as_slice()));
-        let result = checked.map(drop).map_err(Error::from).and_then(|()| {
-            let vault = directory.join(VAULT);
-            if vault.exists() {
-                fs::rename(&vault, directory.join("vault.replaced"))?;
-            }
-            fs::rename(&staged, &vault)?;
-            Ok(())
-        });
-        let _ = fs::remove_file(directory.join("restore.lock"));
-        let _ = fs::remove_file(&staged);
-        result
+        let file = file.as_ref().map(|f| f.as_slice());
+        Ok(vault::restore(
+            &directory.join(VAULT),
+            from,
+            password,
+            file,
+        )?)
     }
 
     /// Write the audit log as text into the data directory, readable.

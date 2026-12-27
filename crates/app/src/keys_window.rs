@@ -7,7 +7,7 @@ use ssh::keygen::{self, KeyError, KeyType, StoredForm};
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::date;
-use crate::gate::describe;
+use crate::gate::{describe, secret_field};
 use crate::lang::{Texts, fill};
 use crate::storage::{Data, Exception, Storage, StoredKey, StoredPassword};
 
@@ -33,6 +33,7 @@ pub struct KeysWindow {
     code: Option<Zeroizing<String>>,
     /// "Lock now" was clicked.
     pub lock: bool,
+    drop_key_file: bool,
     /// What the last action on the vault said.
     said: Option<String>,
     problem: Option<&'static str>,
@@ -70,7 +71,7 @@ impl KeysWindow {
                         ui.separator();
                         changed |= self.exceptions(ui, data, texts);
                         ui.separator();
-                        self.vault(ui, storage, texts);
+                        changed |= self.vault(ui, storage, texts);
                     });
             });
         self.open = open;
@@ -267,23 +268,32 @@ impl KeysWindow {
     }
 
     /// The master password and the audit log.
-    fn vault(&mut self, ui: &mut Ui, storage: &mut Storage, texts: &Texts) {
+    fn vault(&mut self, ui: &mut Ui, storage: &mut Storage, texts: &Texts) -> bool {
+        let mut changed = false;
         ui.horizontal(|ui| {
             let field = |text| {
                 TextEdit::singleline(text)
                     .password(true)
                     .desired_width(140.0)
             };
-            ui.add(field(&mut self.master).hint_text(texts.password));
-            ui.add(field(&mut self.master_again).hint_text(texts.password_again));
+            secret_field(ui, field(&mut self.master).hint_text(texts.password));
+            secret_field(
+                ui,
+                field(&mut self.master_again).hint_text(texts.password_again),
+            );
             if ui.button(texts.change_password).clicked() {
                 self.said = Some(if self.master != self.master_again {
                     texts.passwords_differ.to_owned()
                 } else {
-                    storage.data.note("master password changed");
                     let file = Some(self.key_file.trim()).filter(|p| !p.is_empty());
-                    match storage.change_password(&self.master, file.map(Path::new)) {
-                        Ok(()) => texts.changed.to_owned(),
+                    let path = file.map(Path::new);
+                    match storage.change_password(&self.master, path, self.drop_key_file) {
+                        Ok(()) => {
+                            storage.data.note("master password changed");
+                            changed = true;
+                            self.drop_key_file = false;
+                            texts.changed.to_owned()
+                        }
                         Err(error) => describe(&error, texts),
                     }
                 });
@@ -291,21 +301,31 @@ impl KeysWindow {
                 self.master_again.zeroize();
             }
         });
+        if storage.uses_key_file() {
+            ui.checkbox(&mut self.drop_key_file, texts.drop_key_file);
+        }
         ui.horizontal(|ui| {
             ui.add(TextEdit::singleline(&mut self.key_file).hint_text(texts.key_file_path));
             if ui.button(texts.make_key_file).clicked() {
                 self.said = Some(
                     match storage.make_key_file(Path::new(self.key_file.trim())) {
-                        Ok(()) => texts.key_file_made.to_owned(),
+                        Ok(()) => {
+                            storage.data.note("key file made");
+                            changed = true;
+                            texts.key_file_made.to_owned()
+                        }
                         Err(error) => describe(&error, texts),
                     },
                 );
             }
         });
         if ui.button(texts.new_recovery).clicked() {
-            storage.data.note("recovery code made");
             match storage.new_recovery_code() {
-                Ok(code) => self.code = Some(code),
+                Ok(code) => {
+                    storage.data.note("recovery code made");
+                    changed = true;
+                    self.code = Some(code);
+                }
                 Err(error) => self.said = Some(describe(&error, texts)),
             }
         }
@@ -319,6 +339,7 @@ impl KeysWindow {
                 self.said = Some(match storage.backup(Path::new(self.backup.trim())) {
                     Ok(()) => {
                         storage.data.note("backup made");
+                        changed = true;
                         texts.backup_made.to_owned()
                     }
                     Err(error) => describe(&error, texts),
@@ -329,6 +350,8 @@ impl KeysWindow {
         ui.horizontal(|ui| {
             ui.label(texts.audit_log);
             if ui.button(texts.export).clicked() {
+                storage.data.note("audit log exported");
+                changed = true;
                 self.said = Some(match storage.export_log() {
                     Ok(path) => fill(texts.exported_to, &[&path.display().to_string()]),
                     Err(error) => describe(&error, texts),
@@ -338,6 +361,7 @@ impl KeysWindow {
         if let Some(said) = &self.said {
             ui.label(said);
         }
+        changed
     }
 
     fn import(&mut self, texts: &Texts) -> Result<StoredForm, &'static str> {
@@ -375,4 +399,12 @@ fn read_key_file(path: &Path) -> Option<Zeroizing<String>> {
         return None;
     }
     std::fs::read_to_string(path).ok().map(Zeroizing::new)
+}
+
+impl Drop for KeysWindow {
+    fn drop(&mut self) {
+        self.master.zeroize();
+        self.master_again.zeroize();
+        self.new_password.password.zeroize();
+    }
 }

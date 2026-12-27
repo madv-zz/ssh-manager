@@ -3,7 +3,7 @@
 pub mod format;
 mod store;
 
-pub use store::{Error, MIN_PASSWORD, Vault, new_key_file, wants_key_file};
+pub use store::{Error, MIN_PASSWORD, Vault, new_key_file, restore, wants_key_file};
 
 /// The cryptographic module is not running in FIPS mode.
 #[derive(Debug)]

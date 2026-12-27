@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use egui::{Key, Modifiers, TextEdit, Ui};
+use egui::{Key, Modifiers, Response, TextEdit, Ui};
 use zeroize::Zeroize;
 
 use crate::lang::{Texts, fill};
@@ -18,6 +18,9 @@ pub struct Gate {
     backup: String,
     problem: Option<String>,
     said: Option<String>,
+    /// Locked while in use: only the vault itself opens this screen.
+    locked: bool,
+    restored: bool,
 }
 
 pub enum Choice {
@@ -34,6 +37,8 @@ impl Gate {
             key_file: String::new(),
             backup: String::new(),
             said: None,
+            locked: false,
+            restored: false,
             directory,
             exists,
             password: String::new(),
@@ -42,9 +47,20 @@ impl Gate {
         }
     }
 
+    /// The screen of a vault that was locked. There is no way around it, and
+    /// no other vault can be put in its place.
+    pub fn locked(directory: PathBuf) -> Self {
+        Self {
+            exists: true,
+            locked: true,
+            ..Self::new(directory)
+        }
+    }
+
     pub fn ui(&mut self, ui: &mut Ui, texts: &Texts) -> Option<Choice> {
         let mut submit = false;
-        let mut skip = ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
+        let mut skip =
+            !self.locked && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
         ui.heading(if self.exists {
             texts.vault_open_title
         } else {
@@ -58,11 +74,11 @@ impl Gate {
         }
         let entered = |ui: &Ui| ui.input(|i| i.key_pressed(Key::Enter));
         ui.label(texts.password);
-        let first = ui.add(TextEdit::singleline(&mut self.password).password(true));
+        let first = secret(ui, &mut self.password);
         submit |= first.lost_focus() && entered(ui);
         if !self.exists {
             ui.label(texts.password_again);
-            let second = ui.add(TextEdit::singleline(&mut self.again).password(true));
+            let second = secret(ui, &mut self.again);
             submit |= second.lost_focus() && entered(ui);
         }
         if ui.memory(|m| m.focused().is_none()) {
@@ -83,7 +99,7 @@ impl Gate {
                 texts.create
             };
             submit |= ui.button(action).clicked();
-            skip |= ui.button(texts.without_storage).clicked();
+            skip |= !self.locked && ui.button(texts.without_storage).clicked();
         });
         if let Some(problem) = &self.problem {
             ui.colored_label(ui.visuals().error_fg_color, problem);
@@ -91,12 +107,18 @@ impl Gate {
         if let Some(said) = &self.said {
             ui.label(said);
         }
-        ui.collapsing(texts.restore, |ui| {
-            ui.add(TextEdit::singleline(&mut self.backup).hint_text(texts.backup_path));
-            if ui.button(texts.restore_now).clicked() {
-                self.restore(texts);
-            }
-        });
+        if !self.locked {
+            ui.collapsing(texts.restore, |ui| {
+                ui.add(TextEdit::singleline(&mut self.backup).hint_text(texts.backup_path));
+                // The backup may want a key file when this vault does not.
+                if !self.wants_key_file {
+                    ui.add(TextEdit::singleline(&mut self.key_file).hint_text(texts.key_file_path));
+                }
+                if ui.button(texts.restore_now).clicked() {
+                    self.restore(texts);
+                }
+            });
+        }
         if skip {
             self.forget();
             return Some(Choice::WithoutStorage);
@@ -115,7 +137,10 @@ impl Gate {
             Storage::create(&self.directory, &self.password)
         };
         match result {
-            Ok(storage) => {
+            Ok(mut storage) => {
+                if self.restored {
+                    storage.data.note("backup restored");
+                }
                 self.forget();
                 Some(Choice::Opened(Box::new(storage)))
             }
@@ -138,6 +163,7 @@ impl Gate {
         match restored {
             Ok(()) => {
                 self.exists = true;
+                self.restored = true;
                 self.problem = None;
                 self.said = Some(texts.restored.to_owned());
                 self.wants_key_file = Storage::wants_key_file(&self.directory);
@@ -150,6 +176,20 @@ impl Gate {
         self.password.zeroize();
         self.again.zeroize();
     }
+}
+
+/// A password field without undo, which would bring a cleared password back.
+pub fn secret(ui: &mut Ui, text: &mut String) -> Response {
+    secret_field(ui, TextEdit::singleline(text))
+}
+
+pub fn secret_field(ui: &mut Ui, field: TextEdit<'_>) -> Response {
+    let response = ui.add(field.password(true));
+    if let Some(mut state) = TextEdit::load_state(ui.ctx(), response.id) {
+        state.clear_undoer();
+        state.store(ui.ctx(), response.id);
+    }
+    response
 }
 
 pub fn describe(error: &Error, texts: &Texts) -> String {

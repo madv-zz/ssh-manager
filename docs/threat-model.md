@@ -50,3 +50,8 @@ Version for the basics phase. It is updated at the end of every block.
   holds it holds the vault.
 - A backup is a copy of the encrypted file and opens with the password of that
   moment.
+- Running sessions hold copies of the stored keys and passwords, also while the
+  vault is locked: locking stops the user interface, it does not wipe those.
+- A recovery code stays valid after a change of password, until a new one is
+  made.
+- On Windows a sleep shorter than 15 minutes is not noticed.
