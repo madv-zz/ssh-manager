@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+scripts/check-public.sh tree
+while read -r _ local_sha _ remote_sha; do
+    case $local_sha in *[!0]*) ;; *) continue ;; esac
+    case $remote_sha in *[!0]*) range="$remote_sha..$local_sha" ;; *) range="$local_sha" ;; esac
+    scripts/check-public.sh commits "$range"
+done
