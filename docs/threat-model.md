@@ -22,10 +22,18 @@ Version for the basics phase. It is updated at the end of every block.
 | Accidentally accepting an unknown key | the dialog puts "Do not connect" first; Enter does not accept | the user can still click through |
 | Vulnerable or malicious dependency | locked versions, `cargo audit`, `cargo deny`, dependency review, Dependabot, package budget | a young drawing library (0.0.3) with one maintainer |
 | Tampering with the build | actions pinned by commit, protected main branch, signed commits | no release signing yet |
-| Theft of the computer or USB drive | nothing is stored by the program yet | vault, lock and second factor (blocks 1G to 1I) |
+| Theft of the computer or USB drive | the vault: AES-256-GCM, a password of 15 characters or more, PBKDF2 (the program does not store anything in it yet) | lock and second factor (block 1I) |
+| Someone guesses the master password on a stolen vault | 600,000 rounds of PBKDF2 per guess | a weak but long password can still be guessed |
+| The vault file is changed | every byte is authenticated | |
+| An old copy of the vault is put back | none: there is no state outside the file | accepted |
+| An old copy and an old password | changing the password replaces the content key | the old copy itself stays readable with the old password |
 
 ## Outside what the program can do
 
+- Flash memory keeps old blocks. Overwriting a vault on a USB drive or SSD does
+  not guarantee that older copies are gone, and such a copy opens with the
+  password of that time. "Wipe all" is best effort unless part of the key lives
+  elsewhere (key file or hardware key, block 1I) and is destroyed too.
 - A compromised operating system (key loggers, memory reading).
 - Passphrases and keys may remain in memory or swap; wiping them is not
   guaranteed, also not by the libraries used.

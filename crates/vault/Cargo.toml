@@ -12,3 +12,7 @@ workspace = true
 [dependencies]
 # All cryptography goes through the FIPS build of AWS-LC.
 aws-lc-rs = { version = "1.20", default-features = false, features = ["fips"] }
+# Wipes keys and contents from memory after use.
+zeroize = { version = "1", default-features = false, features = ["alloc"] }
+# The same password on Windows and Linux must give the same bytes.
+unicode-normalization = { version = "0.1", default-features = false, features = ["std"] }

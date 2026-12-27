@@ -31,7 +31,7 @@ The application supports these; an organisation still has to operate them.
 | Control | How | State |
 |---|---|---|
 | 8.5 Secure authentication | key logins, host key checking | in place |
-| 8.24 Use of cryptography | strict SSH lists; FIPS module for storage | SSH in place; storage with the vault |
+| 8.24 Use of cryptography | strict SSH lists; FIPS module for storage | SSH in place; vault: AES-256-GCM (SP 800-38D), PBKDF2-HMAC-SHA-256 (SP 800-132), keys from the FIPS module |
 | 5.17 Authentication information | master password, second factor | planned (1G, 1I) |
 | 8.10 Information deletion | wipe function | planned (1J) |
 | 8.15 Logging | audit log without secrets | planned (1H) |

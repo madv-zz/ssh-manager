@@ -37,3 +37,9 @@ name = "ssh_config"
 path = "fuzz_targets/ssh_config.rs"
 test = false
 doc = false
+
+[[bin]]
+name = "vault_format"
+path = "fuzz_targets/vault_format.rs"
+test = false
+doc = false

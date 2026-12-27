@@ -1,5 +1,10 @@
 //! Cryptography used by the application.
 
+pub mod format;
+mod store;
+
+pub use store::{Error, MIN_PASSWORD, Vault};
+
 /// The cryptographic module is not running in FIPS mode.
 #[derive(Debug)]
 pub struct NotFips;

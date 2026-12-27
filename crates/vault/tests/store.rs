@@ -1,0 +1,213 @@
+use std::fs;
+use std::path::PathBuf;
+
+use vault::format::{self, Problem};
+use vault::{Error, Vault};
+
+const PASSWORD: &str = "correct horse battery";
+const SECRET: &[u8] = b"a-secret-that-must-not-be-seen";
+
+/// A fresh directory that is removed again.
+struct Dir(PathBuf);
+
+impl Dir {
+    fn new(name: &str) -> Self {
+        let path = std::env::temp_dir().join(format!("vault-test-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir_all(&path).expect("dir");
+        Self(path)
+    }
+
+    fn file(&self) -> PathBuf {
+        self.0.join("vault")
+    }
+}
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn made(dir: &Dir) {
+    let vault = Vault::create(&dir.file(), PASSWORD).expect("create");
+    vault.save(SECRET).expect("save");
+}
+
+fn open(dir: &Dir, password: &str) -> Result<Vec<u8>, Error> {
+    Vault::open(&dir.file(), password).map(|(_, content)| content.to_vec())
+}
+
+/// 1G.1 and 1G.2
+#[test]
+fn opens_with_the_password_and_only_with_it() {
+    let dir = Dir::new("password");
+    made(&dir);
+    assert_eq!(open(&dir, PASSWORD).expect("open"), SECRET);
+    assert!(matches!(
+        open(&dir, "correct horse batterz"),
+        Err(Error::WrongPassword)
+    ));
+    assert!(matches!(open(&dir, ""), Err(Error::WrongPassword)));
+    assert!(matches!(
+        Vault::create(&dir.file(), PASSWORD),
+        Err(Error::AlreadyExists)
+    ));
+    let other = Dir::new("short");
+    assert!(matches!(
+        Vault::create(&other.file(), "fourteen chars"),
+        Err(Error::PasswordTooShort)
+    ));
+    assert!(!other.file().exists());
+}
+
+#[test]
+fn every_save_looks_different_and_the_password_can_change() {
+    let dir = Dir::new("change");
+    let mut vault = Vault::create(&dir.file(), PASSWORD).expect("create");
+    vault.save(SECRET).expect("save");
+    let first = fs::read(dir.file()).expect("read");
+    vault.save(SECRET).expect("save");
+    assert_ne!(
+        first,
+        fs::read(dir.file()).expect("read"),
+        "a new nonce each time"
+    );
+    assert!(matches!(
+        vault.change_password("short", SECRET),
+        Err(Error::PasswordTooShort)
+    ));
+    vault
+        .change_password("another long password", SECRET)
+        .expect("change");
+    drop(vault);
+    assert!(matches!(open(&dir, PASSWORD), Err(Error::WrongPassword)));
+    assert_eq!(open(&dir, "another long password").expect("open"), SECRET);
+}
+
+#[test]
+fn only_one_at_a_time() {
+    let dir = Dir::new("lock");
+    let vault = Vault::create(&dir.file(), PASSWORD).expect("create");
+    assert!(matches!(open(&dir, PASSWORD), Err(Error::InUse)));
+    drop(vault);
+    open(&dir, PASSWORD).expect("free again");
+}
+
+/// 1G.3
+#[test]
+fn an_interrupted_save_loses_nothing() {
+    let dir = Dir::new("atomic");
+    made(&dir);
+    let new = dir.0.join("vault.new");
+
+    // Stopped while writing: half a new file beside the old one.
+    fs::write(&new, b"SSHMVLT\0half").expect("write");
+    assert_eq!(open(&dir, PASSWORD).expect("old content"), SECRET);
+
+    // Stopped between writing and renaming, on a disk that lost the old name.
+    fs::rename(dir.file(), &new).expect("rename");
+    assert_eq!(open(&dir, PASSWORD).expect("from the new file"), SECRET);
+
+    // A save that cannot be written leaves the file as it was.
+    // The copy has been put in its place.
+    let (vault, _) = Vault::open(&dir.file(), PASSWORD).expect("open");
+    fs::create_dir(&new).expect("in the way");
+    assert!(matches!(vault.save(b"other"), Err(Error::Io(_))));
+    drop(vault);
+    fs::remove_dir(&new).expect("remove");
+    assert_eq!(open(&dir, PASSWORD).expect("unchanged"), SECRET);
+}
+
+/// 1G.4: a change anywhere is noticed.
+#[test]
+fn a_changed_file_is_refused() {
+    let dir = Dir::new("changed");
+    made(&dir);
+    let original = fs::read(dir.file()).expect("read");
+    let parsed = format::parse(&original).expect("parse");
+    let header = parsed.header.len();
+    // One byte in every field: magic, version, count, kind, length,
+    // iterations, salt, nonce, wrapped key, content nonce, content and check.
+    let end = original.len() - 1;
+    let fields = [0, 9, 10, 11, 14, 18, 30, 55, 80, header, header + 12, end];
+    for at in fields {
+        let mut changed = original.clone();
+        changed[at] ^= 1;
+        fs::write(dir.file(), &changed).expect("write");
+        assert!(open(&dir, PASSWORD).is_err(), "byte {at}");
+    }
+    for length in [0, 5, 10, header, original.len() - 1] {
+        fs::write(dir.file(), &original[..length]).expect("write");
+        assert!(open(&dir, PASSWORD).is_err(), "length {length}");
+    }
+    let mut newer = original.clone();
+    newer[9] = 2;
+    assert_eq!(format::parse(&newer).err(), Some(Problem::Newer));
+    fs::write(dir.file(), b"something else").expect("write");
+    assert!(matches!(
+        open(&dir, PASSWORD),
+        Err(Error::Format(Problem::NotAVault))
+    ));
+}
+
+/// 1G.5: nothing secret is readable on the disk or in a message.
+#[test]
+fn nothing_secret_is_readable() {
+    let dir = Dir::new("leak");
+    made(&dir);
+    let wrong = open(&dir, "not the right password").expect_err("wrong");
+    let messages = format!("{wrong} {wrong:?}");
+    let mut files = 0;
+    for entry in fs::read_dir(&dir.0).expect("dir") {
+        let bytes = fs::read(entry.expect("entry").path()).expect("read");
+        for secret in [SECRET, PASSWORD.as_bytes()] {
+            assert!(!bytes.windows(secret.len()).any(|w| w == secret));
+        }
+        files += 1;
+    }
+    assert_eq!(files, 2, "the vault and its lock, no leftovers");
+    assert!(!messages.contains(PASSWORD) && !messages.contains("not the right"));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(dir.file()).expect("meta").permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+}
+
+/// Recovering must not lose the only good copy at the next failed save, also
+/// when the file is there but broken.
+#[test]
+fn a_recovered_copy_becomes_the_vault() {
+    let dir = Dir::new("recover");
+    made(&dir);
+    let new = dir.0.join("vault.new");
+    for broken in [None, Some(&b""[..]), Some(b"SSHMVLT\0\x00\x01rubbish")] {
+        fs::rename(dir.file(), &new).expect("rename");
+        if let Some(broken) = broken {
+            fs::write(dir.file(), broken).expect("write");
+        }
+        let (vault, content) = Vault::open(&dir.file(), PASSWORD).expect("recover");
+        assert!(vault.recovered());
+        assert_eq!(content.as_slice(), SECRET);
+        assert!(!new.exists());
+        fs::create_dir(&new).expect("in the way");
+        assert!(vault.save(b"other").is_err());
+        drop(vault);
+        fs::remove_dir(&new).expect("remove");
+        let (vault, content) = Vault::open(&dir.file(), PASSWORD).expect("still there");
+        assert!(!vault.recovered());
+        assert_eq!(content.as_slice(), SECRET);
+    }
+}
+
+/// A password typed as one character or as a letter with an accent.
+#[test]
+fn the_same_password_in_another_form_opens() {
+    let dir = Dir::new("unicode");
+    let composed = "caf\u{e9} au lait, s'il vous plait";
+    let decomposed = "cafe\u{301} au lait, s'il vous plait";
+    drop(Vault::create(&dir.file(), composed).expect("create"));
+    assert!(open(&dir, decomposed).is_ok());
+}
