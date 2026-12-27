@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/app", "crates/vault", "crates/ssh", "crates/termscreen", "crates/hostlist", "crates/linesender", "crates/console", "crates/sync", "crates/transfer", "crates/import", "crates/netbox", "crates/vnc", "crates/rdp", "crates/sessionlog"]
+members = ["crates/app", "crates/vault", "crates/ssh", "crates/termscreen", "crates/hostlist", "crates/linesender", "crates/console", "crates/sync", "crates/transfer", "crates/import", "crates/netbox", "crates/vnc", "crates/rdp", "crates/sessionlog", "crates/highlight"]
 resolver = "3"
 
 [workspace.package]

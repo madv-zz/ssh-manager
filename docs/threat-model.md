@@ -87,6 +87,14 @@ Built as a library (`crates/sessionlog`); the program does not log yet.
   left out, so showing the file cannot steer a terminal. That file is outside
   the protection of the program and outside retention.
 
+## Colour rules
+
+Built as a library (`crates/highlight`); the program does not colour with it
+yet. The rules only return positions in the text on screen, so copies and logs
+are unchanged. The matcher runs in linear time and only the first 4096 bytes of
+a line are looked at, so that server output cannot make it hang. Colour is a
+hint: a device can print anything, also "up" in green.
+
 ## Serial and telnet
 
 - Telnet sends everything readable; it only starts with an exception in the
