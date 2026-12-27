@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::path::PathBuf;
+use std::sync::LazyLock;
 
 use egui::{Key, ThemePreference};
 use egui_kittest::Harness;
@@ -13,7 +14,13 @@ use ssh_manager::storage::{Appearance, Storage};
 use ssh_manager::workspace::Workspace;
 use tokio::sync::{mpsc, watch};
 
-const PASSWORD: &str = "a long enough password";
+/// Made for this run, so that no password is written in the source.
+static PASSWORD: LazyLock<String> = LazyLock::new(|| secret(1));
+
+fn secret(n: u32) -> String {
+    let now = std::time::UNIX_EPOCH.elapsed().expect("time").as_nanos();
+    format!("{n}-{now}-{}", std::process::id())
+}
 
 struct Dir(PathBuf);
 
@@ -38,7 +45,7 @@ fn settings_and_host_keys_are_stored_encrypted() {
     let dir = Dir::new("store");
     let data = dir.0.join("data");
     assert!(!Storage::exists(&data));
-    let mut storage = Storage::create(&data, PASSWORD).expect("create");
+    let mut storage = Storage::create(&data, &PASSWORD).expect("create");
     storage.data.known_hosts = "secret-host.example.com ssh-ed25519 AAAA\n".to_owned();
     storage.data.profile = Some(Profile::Putty.name().to_owned());
     let prefs = Prefs {
@@ -63,7 +70,7 @@ fn settings_and_host_keys_are_stored_encrypted() {
     assert_eq!(appearance.language.as_deref(), Some("nl"));
     assert_eq!(appearance.theme.as_deref(), Some("light"));
 
-    let storage = Storage::open(&data, PASSWORD).expect("open");
+    let storage = Storage::open(&data, &PASSWORD).expect("open");
     assert_eq!(storage.data.profile(), Some(Profile::Putty));
     assert!(storage.data.known_hosts.starts_with("secret-host"));
 }
@@ -96,10 +103,10 @@ fn a_vault_is_made_once_and_opened_later() {
     let mut harness = workspace(&dir);
     harness.run();
     harness.get_by_label("Make a vault");
-    type_into(&mut harness, PASSWORD);
+    type_into(&mut harness, &PASSWORD);
     harness.key_press(Key::Tab);
     harness.run();
-    type_into(&mut harness, "something else entirely");
+    type_into(&mut harness, &secret(2));
     harness.get_by_label("Create").click();
     harness.run();
     harness.get_by_label("The two passwords differ.");
@@ -107,10 +114,10 @@ fn a_vault_is_made_once_and_opened_later() {
 
     let mut harness = workspace(&dir);
     harness.run();
-    type_into(&mut harness, PASSWORD);
+    type_into(&mut harness, &PASSWORD);
     harness.key_press(Key::Tab);
     harness.run();
-    type_into(&mut harness, PASSWORD);
+    type_into(&mut harness, &PASSWORD);
     harness.get_by_label("Create").click();
     harness.run();
     assert!(harness.state().gate.is_none());
@@ -122,7 +129,7 @@ fn a_vault_is_made_once_and_opened_later() {
     let mut harness = workspace(&dir);
     harness.run();
     harness.get_by_label("Open the vault");
-    type_into(&mut harness, "not the password at all");
+    type_into(&mut harness, &secret(3));
     harness.get_by_label("Open").click();
     harness.run();
     harness.get_by_label("Wrong password.");
@@ -130,7 +137,7 @@ fn a_vault_is_made_once_and_opened_later() {
 
     let mut harness = workspace(&dir);
     harness.run();
-    type_into(&mut harness, PASSWORD);
+    type_into(&mut harness, &PASSWORD);
     harness.key_press(Key::Enter);
     harness.run();
     assert!(harness.state().gate.is_none());
