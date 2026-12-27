@@ -12,6 +12,7 @@ use ssh_manager::cli::Target;
 use ssh_manager::prefs::Language;
 use ssh_manager::resolve::Environment;
 use ssh_manager::session::{Event, Session};
+use ssh_manager::storage::StoredKey;
 use support::{Server, user};
 
 /// A home directory with this configuration, inside the server's temp dir.
@@ -25,6 +26,7 @@ fn home(server: &Server, config: &str) -> Environment {
         agent: None,
         language: Language::English,
         known_hosts: String::new(),
+        keys: Vec::new(),
     }
 }
 
@@ -327,4 +329,32 @@ fn says_which_options_are_not_used() {
         &mut session,
         "Not used from your SSH configuration: ForwardAgent",
     );
+}
+
+/// 1H.3: a key made in the program logs in, without any key file.
+#[test]
+fn logs_in_with_a_key_from_the_vault() {
+    let server = Server::start("", ("ed25519", 0));
+    let made = ssh::keygen::generate(ssh::keygen::KeyType::EcdsaP384, "vault").expect("key");
+    let authorised = server.dir.join("authorized_keys");
+    let mut lines = std::fs::read_to_string(&authorised).unwrap_or_default();
+    lines.push_str(&made.public);
+    lines.push('\n');
+    std::fs::write(&authorised, lines).expect("authorise");
+    let config = format!(
+        "Host box\n HostName 127.0.0.1\n Port {}\n IdentityFile /nonexistent\n",
+        server.port
+    );
+    let mut environment = home(&server, &config);
+    known(&environment, &[&server]);
+    environment.keys = vec![StoredKey {
+        name: "vault".to_owned(),
+        private: made.private.to_string(),
+        public: made.public.clone(),
+        hosts: "bo*".to_owned(),
+    }];
+    assert!(!format!("{environment:?}").contains("PRIVATE KEY"));
+    let mut session = start("box", &environment);
+    send(&session, "exit");
+    assert_eq!(closing_reason(&mut session), "Session ended.");
 }

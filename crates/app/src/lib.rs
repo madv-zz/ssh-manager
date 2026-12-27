@@ -3,6 +3,7 @@
 pub mod cli;
 pub mod gate;
 pub mod input;
+pub mod keys_window;
 pub mod lang;
 pub mod line_panel;
 pub mod mouse;

@@ -15,6 +15,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use crate::cli::Target;
 use crate::lang::{Texts, fill};
 use crate::resolve::{self, Environment, Hop, Plan, Problem};
+use ssh::keygen;
 
 /// What the session tells the window.
 pub enum Event {
@@ -366,6 +367,17 @@ async fn login(
     let mut last = None;
     let mut tried = Vec::new();
     let in_agent = |key: &PublicKey| held.iter().any(|h| h.key_data() == key.key_data());
+    for stored in &hop.keys_first {
+        let Some(key) = keygen::read_stored(&stored.private) else {
+            continue;
+        };
+        tried.push(key.public_key().clone());
+        match connection.login_with_key(&hop.user, key).await {
+            Ok(()) => return Ok(()),
+            Err(error @ (ssh::Error::AuthRefused | ssh::Error::WeakKey)) => last = Some(error),
+            Err(error) => return Err(explain(&hop.name, error, &Refusal::default(), texts)),
+        }
+    }
     for file in &hop.identity_files {
         let public = public_of(file);
         let attempt = match (&public, &mut agent) {
@@ -385,6 +397,17 @@ async fn login(
             }
         };
         match attempt {
+            Ok(()) => return Ok(()),
+            Err(error @ (ssh::Error::AuthRefused | ssh::Error::WeakKey)) => last = Some(error),
+            Err(error) => return Err(explain(&hop.name, error, &Refusal::default(), texts)),
+        }
+    }
+    for stored in &hop.keys_after {
+        let Some(key) = keygen::read_stored(&stored.private) else {
+            continue;
+        };
+        tried.push(key.public_key().clone());
+        match connection.login_with_key(&hop.user, key).await {
             Ok(()) => return Ok(()),
             Err(error @ (ssh::Error::AuthRefused | ssh::Error::WeakKey)) => last = Some(error),
             Err(error) => return Err(explain(&hop.name, error, &Refusal::default(), texts)),

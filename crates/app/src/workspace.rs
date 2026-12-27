@@ -6,12 +6,13 @@ use linesender::Vendor;
 
 use crate::cli::Target;
 use crate::gate::{Choice, Gate, describe};
+use crate::keys_window::KeysWindow;
 use crate::lang::fill;
 use crate::prefs::{Language, Prefs, Profile};
 use crate::resolve::Environment;
 use crate::session::Session;
 use crate::sidebar::{self, Sidebar};
-use crate::storage::{Appearance, Storage};
+use crate::storage::{Appearance, Storage, StoredKey};
 use crate::window::{View, dialog};
 
 const PRODUCTION: Color32 = Color32::from_rgb(0xb0, 0x20, 0x20);
@@ -27,6 +28,7 @@ pub struct Tab {
 pub struct Extras {
     pub language: Language,
     pub known_hosts: String,
+    pub keys: Vec<StoredKey>,
 }
 
 /// Starts a session for a target; tests use one that only records.
@@ -44,6 +46,9 @@ pub struct Workspace {
     pub storage: Option<Storage>,
     /// Something about storing that the user has to know.
     pub notice: Option<String>,
+    pub keys: KeysWindow,
+    /// The vault content changed and has to be written.
+    dirty: bool,
     saved_appearance: Option<Appearance>,
     connect: Connect,
 }
@@ -59,6 +64,8 @@ impl Workspace {
             gate: None,
             storage: None,
             notice: None,
+            keys: KeysWindow::default(),
+            dirty: false,
             saved_appearance: None,
             connect,
         }
@@ -171,12 +178,23 @@ impl Workspace {
         if self.ask_profile && self.tabs.is_empty() {
             self.profile_question(ui);
         }
+        if let Some(storage) = &mut self.storage
+            && self.keys.open
+        {
+            let texts = self.prefs.texts();
+            self.dirty |= self.keys.show(ui, &mut storage.data.keys, texts);
+        }
         self.store();
     }
 
     fn extras(&self) -> Extras {
         Extras {
             language: self.prefs.language,
+            keys: self
+                .storage
+                .as_ref()
+                .map(|s| s.data.keys.clone())
+                .unwrap_or_default(),
             known_hosts: self
                 .storage
                 .as_ref()
@@ -236,7 +254,7 @@ impl Workspace {
         let Some(storage) = &mut self.storage else {
             return;
         };
-        let mut changed = !remember.is_empty();
+        let mut changed = !remember.is_empty() || std::mem::take(&mut self.dirty);
         storage.data.known_hosts.push_str(&remember);
         if !self.ask_profile {
             let profile = Some(self.prefs.profile.name().to_owned());
@@ -257,6 +275,9 @@ impl Workspace {
     fn settings(&mut self, ui: &mut Ui) {
         let texts = self.prefs.texts();
         ui.collapsing(texts.settings, |ui| {
+            if self.storage.is_some() && ui.button(texts.keys).clicked() {
+                self.keys.open = true;
+            }
             ComboBox::from_label(texts.language)
                 .selected_text(self.prefs.language.name())
                 .show_ui(ui, |ui| {

@@ -3236,6 +3236,7 @@ dependencies = [
  "russh",
  "tokio",
  "vault",
+ "zeroize",
 ]
 
 [[package]]

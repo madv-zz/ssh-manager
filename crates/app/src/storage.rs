@@ -54,6 +54,29 @@ impl Appearance {
     }
 }
 
+/// A key pair that lives in the vault.
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StoredKey {
+    pub name: String,
+    /// OpenSSH form, without passphrase.
+    pub private: String,
+    pub public: String,
+    /// Host patterns this key is tried first for; empty: after the files of
+    /// the SSH configuration.
+    pub hosts: String,
+}
+
+/// Never show the private part.
+impl std::fmt::Debug for StoredKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StoredKey")
+            .field("name", &self.name)
+            .field("hosts", &self.hosts)
+            .finish_non_exhaustive()
+    }
+}
+
 /// The content of the vault.
 #[derive(Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -62,6 +85,7 @@ pub struct Data {
     pub profile: Option<String>,
     /// Host keys the user chose to remember, in `known_hosts` form.
     pub known_hosts: String,
+    pub keys: Vec<StoredKey>,
 }
 
 impl Data {

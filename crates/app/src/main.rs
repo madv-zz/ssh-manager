@@ -65,6 +65,7 @@ fn run(start: Start) -> ExitCode {
             let surroundings = Environment {
                 language: extras.language,
                 known_hosts: extras.known_hosts,
+                keys: extras.keys,
                 ..surroundings.clone()
             };
             Session::start(target.clone(), surroundings, (80, 24), move || {

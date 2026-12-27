@@ -163,3 +163,34 @@ fn going_on_without_storing_writes_nothing() {
     harness.run();
     assert!(harness.state().gate.is_none());
 }
+
+/// 1H.3 and 1H.4: keys made in the window are stored in the vault.
+#[test]
+fn a_key_is_made_and_kept() {
+    let dir = Dir::new("keys");
+    Storage::create(&dir.0, &PASSWORD)
+        .expect("create")
+        .save(Prefs::default())
+        .expect("save");
+    let mut harness = workspace(&dir);
+    harness.run();
+    type_into(&mut harness, &PASSWORD);
+    harness.key_press(Key::Enter);
+    harness.run();
+    harness.state_mut().ask_profile = false;
+    harness.state_mut().keys.open = true;
+    harness.run();
+    // Without a name nothing is made.
+    harness.get_by_label("Generate").click();
+    harness.run();
+    harness.get_by_label("Give the key a name that is not used yet.");
+    harness.get_by_label("Name");
+    harness.state_mut().keys.set_name("work");
+    harness.get_by_label("Generate").click();
+    harness.run();
+    drop(harness);
+    let storage = Storage::open(&dir.0, &PASSWORD).expect("open");
+    assert_eq!(storage.data.keys.len(), 1);
+    assert_eq!(storage.data.keys[0].name, "work");
+    assert!(storage.data.keys[0].public.starts_with("ssh-ed25519 "));
+}

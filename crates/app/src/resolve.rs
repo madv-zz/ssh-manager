@@ -10,6 +10,7 @@ use ssh::{Policy, Security};
 use crate::cli::{Target, destination_of};
 use crate::lang::fill;
 use crate::prefs::Language;
+use crate::storage::StoredKey;
 
 const MAX_JUMPS: usize = 8;
 
@@ -24,6 +25,8 @@ pub struct Environment {
     pub language: Language,
     /// Host keys remembered by this program, besides the files of the user.
     pub known_hosts: String,
+    /// Keys from the vault.
+    pub keys: Vec<StoredKey>,
 }
 
 impl Environment {
@@ -40,6 +43,7 @@ impl Environment {
             agent: variable("SSH_AUTH_SOCK"),
             language: Language::of_this_system(),
             known_hosts: String::new(),
+            keys: Vec::new(),
         }
     }
 }
@@ -54,6 +58,9 @@ pub struct Hop {
     pub user: String,
     pub identity_files: Vec<PathBuf>,
     pub identities_only: bool,
+    /// Vault keys tried before and after the identity files.
+    pub keys_first: Vec<StoredKey>,
+    pub keys_after: Vec<StoredKey>,
     /// Where the SSH agent listens, if it may be used.
     pub agent: Option<String>,
     pub security: Security,
@@ -256,6 +263,13 @@ fn hop(environment: &Environment, target: &Target, settings: &Settings) -> Hop {
         security: security(settings),
         known_hosts: known_hosts(&files) + &environment.known_hosts,
         known_as,
+        keys_first: keys_for(&environment.keys, &target.host),
+        keys_after: environment
+            .keys
+            .iter()
+            .filter(|key| key.hosts.trim().is_empty())
+            .cloned()
+            .collect(),
     }
 }
 
@@ -280,6 +294,15 @@ fn security(settings: &Settings) -> Security {
         policy: Policy::Strict,
         allow_old,
     }
+}
+
+/// The keys that name this host.
+fn keys_for(keys: &[StoredKey], host: &str) -> Vec<StoredKey> {
+    let named = |key: &&StoredKey| {
+        let patterns = key.hosts.split([' ', ',']).filter(|p| !p.is_empty());
+        hostlist::matches_list(patterns, host)
+    };
+    keys.iter().filter(named).cloned().collect()
 }
 
 fn known_hosts(files: &[PathBuf]) -> String {

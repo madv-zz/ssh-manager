@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 aws-lc-rs = { version = "1.20", default-features = false, features = ["fips"] }
 base64ct = { version = "1", default-features = false, features = ["alloc"] }
+zeroize = { version = "1", default-features = false, features = ["alloc"] }
 russh = { version = "0.67.1", default-features = false, features = [
     "aws-lc-rs", "cipher-aes-ctr", "cipher-aes-gcm", "cipher-aes-cbc", "cipher-3des",
     "hash-sha1", "kex-dh", "kex-ecdh", "key-ecdsa", "key-rsa", "key-encryption",
