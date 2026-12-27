@@ -1,0 +1,324 @@
+//! From what was asked and the SSH configuration to the steps of a connection.
+
+use std::cell::RefCell;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+
+use inventory::ssh_config::{Config, Context, Settings, expand_home};
+use ssh::{Policy, Security};
+
+use crate::cli::{Target, destination_of};
+
+const MAX_JUMPS: usize = 8;
+
+/// The user's surroundings; tests use their own.
+#[derive(Clone, Debug)]
+pub struct Environment {
+    pub home: PathBuf,
+    pub local_user: String,
+    /// The value of `SSH_AUTH_SOCK`.
+    pub agent: Option<String>,
+}
+
+impl Environment {
+    pub fn of_this_user() -> Self {
+        let variable = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
+        let (home, user) = if cfg!(windows) {
+            ("USERPROFILE", "USERNAME")
+        } else {
+            ("HOME", "USER")
+        };
+        Self {
+            home: variable(home).unwrap_or_default().into(),
+            local_user: variable(user).unwrap_or_default(),
+            agent: variable("SSH_AUTH_SOCK"),
+        }
+    }
+}
+
+/// One server on the way.
+#[derive(Debug)]
+pub struct Hop {
+    /// As named by the user or in `ProxyJump`.
+    pub name: String,
+    pub host: String,
+    pub port: u16,
+    pub user: String,
+    pub identity_files: Vec<PathBuf>,
+    pub identities_only: bool,
+    /// Where the SSH agent listens, if it may be used.
+    pub agent: Option<String>,
+    pub security: Security,
+    /// Content of the `known_hosts` files, and the name to look up in it.
+    pub known_hosts: String,
+    pub known_as: (String, u16),
+}
+
+#[derive(Debug)]
+pub struct Plan {
+    /// Jump hosts first, the destination last.
+    pub hops: Vec<Hop>,
+    /// Reaches the first hop instead of a TCP connection.
+    pub proxy_command: Option<String>,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub enum Problem {
+    /// Commands from the configuration that need a yes before going on.
+    Approval(Vec<String>),
+    Invalid(String),
+}
+
+/// Work out the connection. Only commands in `approved` are ever run.
+pub fn plan(
+    target: &Target,
+    environment: &Environment,
+    approved: &HashSet<String>,
+) -> Result<Plan, Problem> {
+    let pending = RefCell::new(Vec::new());
+    let exec = |command: &str| {
+        if approved.contains(command) {
+            Some(run_check(command))
+        } else {
+            let mut pending = pending.borrow_mut();
+            if !pending.iter().any(|p| p == command) {
+                pending.push(command.to_owned());
+            }
+            None
+        }
+    };
+    let config = Config {
+        file: environment.home.join(".ssh").join("config"),
+        context: Context {
+            home: environment.home.clone(),
+            local_user: environment.local_user.clone(),
+        },
+        exec: &exec,
+    };
+
+    let mut hops = Vec::new();
+    let proxy = add(&config, environment, target, &mut hops, 0)?;
+    let proxy = proxy
+        .map(|command| command_line(&command, &hops[0]))
+        .transpose()?;
+
+    let mut pending = pending.into_inner();
+    if let Some(command) = &proxy
+        && !approved.contains(command)
+    {
+        pending.push(command.clone());
+    }
+    if !pending.is_empty() {
+        return Err(Problem::Approval(pending));
+    }
+    Ok(Plan {
+        hops,
+        proxy_command: proxy,
+    })
+}
+
+/// Add the jump hosts of `target` and then `target` itself. Returns the proxy
+/// command that reaches the first hop.
+fn add(
+    config: &Config<'_>,
+    environment: &Environment,
+    target: &Target,
+    hops: &mut Vec<Hop>,
+    depth: usize,
+) -> Result<Option<String>, Problem> {
+    if depth > MAX_JUMPS {
+        return Err(Problem::Invalid(
+            "Too many jump hosts, or a loop.".to_owned(),
+        ));
+    }
+    let settings = config.lookup(&target.host, target.user.as_deref(), target.port);
+    let mut proxy = settings.proxy_command.clone().filter(|c| c != "none");
+    if let Some(jumps) = settings.proxy_jump.clone().filter(|j| j != "none") {
+        for (index, jump) in jumps.split(',').enumerate() {
+            let jump = jump_target(jump)
+                .ok_or_else(|| Problem::Invalid(format!("Cannot read ProxyJump {jump:?}.")))?;
+            if index == 0 {
+                // The first one is reached the way its own settings say.
+                proxy = add(config, environment, &jump, hops, depth + 1)?;
+            } else {
+                let settings = config.lookup(&jump.host, jump.user.as_deref(), jump.port);
+                hops.push(hop(environment, &jump, &settings));
+            }
+        }
+        hops.push(hop(environment, target, &settings));
+        return Ok(proxy);
+    }
+    hops.push(hop(environment, target, &settings));
+    Ok(proxy)
+}
+
+/// `[user@]host[:port]`, with brackets around an IPv6 address with a port.
+fn jump_target(text: &str) -> Option<Target> {
+    let text = text.trim().trim_start_matches("ssh://");
+    let mut target = destination_of(text)?;
+    let host = target.host.clone();
+    if let Some(rest) = host.strip_prefix('[') {
+        let (address, after) = rest.split_once(']')?;
+        target.host = address.to_owned();
+        if let Some(port) = after.strip_prefix(':') {
+            target.port = Some(port.parse().ok()?);
+        }
+    } else if let Some((name, port)) = host.split_once(':')
+        && !port.contains(':')
+    {
+        target.host = name.to_owned();
+        target.port = Some(port.parse().ok()?);
+    }
+    Some(target)
+}
+
+fn hop(environment: &Environment, target: &Target, settings: &Settings) -> Hop {
+    let host = settings
+        .host_name
+        .clone()
+        .unwrap_or_else(|| target.host.clone());
+    let port = settings.port.unwrap_or(22);
+    let user = settings
+        .user
+        .clone()
+        .unwrap_or_else(|| environment.local_user.clone());
+    let home = &environment.home;
+    let path = |text: &str| {
+        let text = text
+            .replace("%d", &home.to_string_lossy())
+            .replace("%h", &host)
+            .replace("%r", &user)
+            .replace("%u", &environment.local_user);
+        PathBuf::from(expand_home(&text, home))
+    };
+
+    let identity_files: Vec<PathBuf> = if let Some(key) = &target.key {
+        vec![key.clone()]
+    } else if settings.identity_files.is_empty() {
+        ["id_ed25519", "id_ecdsa", "id_rsa"]
+            .iter()
+            .map(|name| home.join(".ssh").join(name))
+            .filter(|path| path.is_file())
+            .collect()
+    } else {
+        settings.identity_files.iter().map(|f| path(f)).collect()
+    };
+    let agent = match settings.identity_agent.as_deref() {
+        Some("none") => None,
+        Some("SSH_AUTH_SOCK") | None => environment.agent.clone(),
+        Some(socket) => Some(path(socket).to_string_lossy().into_owned()),
+    };
+
+    let files: Vec<PathBuf> = if settings.known_hosts_files.is_empty() {
+        ["known_hosts", "known_hosts2"]
+            .iter()
+            .map(|name| home.join(".ssh").join(name))
+            .collect()
+    } else {
+        settings.known_hosts_files.iter().map(|f| path(f)).collect()
+    };
+    let known_as = match &settings.host_key_alias {
+        // An alias is looked up as written, whatever the port.
+        Some(alias) => (alias.clone(), 22),
+        None => (host.clone(), port),
+    };
+
+    Hop {
+        name: target.host.clone(),
+        host,
+        port,
+        user,
+        identity_files,
+        identities_only: settings.identities_only.unwrap_or(false) || target.key.is_some(),
+        agent,
+        security: security(settings),
+        known_hosts: known_hosts(&files),
+        known_as,
+    }
+}
+
+/// Old algorithms the user's own configuration names for this host.
+fn security(settings: &Settings) -> Security {
+    let lists = [
+        &settings.kex_algorithms,
+        &settings.host_key_algorithms,
+        &settings.ciphers,
+        &settings.macs,
+        &settings.public_key_algorithms,
+    ];
+    let allow_old = lists
+        .into_iter()
+        .flatten()
+        // A list starting with `-` removes algorithms.
+        .filter(|list| !list.starts_with('-'))
+        .flat_map(|list| list.trim_start_matches(['+', '^']).split(','))
+        .map(str::to_owned)
+        .collect();
+    Security {
+        policy: Policy::Strict,
+        allow_old,
+    }
+}
+
+fn known_hosts(files: &[PathBuf]) -> String {
+    let mut text = String::new();
+    for file in files {
+        if let Ok(content) = std::fs::read_to_string(Path::new(file)) {
+            text.push_str(&content);
+            text.push('\n');
+        }
+    }
+    text
+}
+
+/// Fill in `%h`, `%p` and `%r`. Names that a shell would read as more than a
+/// name are refused.
+fn command_line(command: &str, hop: &Hop) -> Result<String, Problem> {
+    let plain = |text: &str| {
+        !text.starts_with('-')
+            && text
+                .chars()
+                .all(|c| c.is_alphanumeric() || "._-:@%+,".contains(c))
+    };
+    if !plain(&hop.host) || !plain(&hop.user) {
+        return Err(Problem::Invalid(
+            "The host or user name has characters that are not safe in a command.".to_owned(),
+        ));
+    }
+    let mut out = String::new();
+    let mut chars = command.chars();
+    while let Some(c) = chars.next() {
+        if c != '%' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('h') => out.push_str(&hop.host),
+            Some('n') => out.push_str(&hop.name),
+            Some('p') => out.push_str(&hop.port.to_string()),
+            Some('r') => out.push_str(&hop.user),
+            Some('%') | None => out.push('%'),
+            Some(other) => out.extend(['%', other]),
+        }
+    }
+    Ok(out)
+}
+
+/// The shell that runs commands from the configuration.
+pub fn shell(command: &str) -> (&'static str, [&str; 2]) {
+    if cfg!(windows) {
+        ("cmd", ["/C", command])
+    } else {
+        ("/bin/sh", ["-c", command])
+    }
+}
+
+fn run_check(command: &str) -> bool {
+    let (program, args) = shell(command);
+    std::process::Command::new(program)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}

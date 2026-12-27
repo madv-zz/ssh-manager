@@ -16,10 +16,16 @@ const PER_FRAME: usize = 256 * 1024;
 /// Something the session waits for.
 pub enum Question {
     HostKey {
+        host: String,
         fingerprint: String,
         answer: oneshot::Sender<bool>,
     },
+    Command {
+        command: String,
+        answer: oneshot::Sender<bool>,
+    },
     Passphrase {
+        file: String,
         typed: String,
         answer: oneshot::Sender<String>,
     },
@@ -265,16 +271,22 @@ impl View {
                     }
                 }
                 Event::HostKey {
+                    host,
                     fingerprint,
                     answer,
                 } => {
                     self.question = Some(Question::HostKey {
+                        host,
                         fingerprint,
                         answer,
                     });
                 }
-                Event::Passphrase { answer } => {
+                Event::Command { command, answer } => {
+                    self.question = Some(Question::Command { command, answer });
+                }
+                Event::Passphrase { file, answer } => {
                     self.question = Some(Question::Passphrase {
+                        file,
                         typed: String::new(),
                         answer,
                     });
@@ -318,12 +330,15 @@ impl View {
         let cancelled = ui.input(|i| i.key_pressed(Key::Escape));
         self.question = match question {
             Question::HostKey {
+                host,
                 fingerprint,
                 answer,
             } => {
                 let mut decision = cancelled.then_some(false);
                 dialog(ui, "Unknown host key", |ui| {
-                    ui.label("This server is not in known_hosts. Its key fingerprint is:");
+                    ui.label(format!(
+                        "{host} is not in known_hosts. Its key fingerprint is:"
+                    ));
                     ui.monospace(&fingerprint);
                     ui.label("Compare it with a trusted source before going on.");
                     ui.horizontal(|ui| {
@@ -342,14 +357,42 @@ impl View {
                         None
                     }
                     None => Some(Question::HostKey {
+                        host,
                         fingerprint,
                         answer,
                     }),
                 }
             }
-            Question::Passphrase { mut typed, answer } => {
+            Question::Command { command, answer } => {
+                let mut decision = cancelled.then_some(false);
+                dialog(ui, "Run a command on this computer?", |ui| {
+                    ui.label("Your SSH configuration wants to run:");
+                    ui.monospace(&command);
+                    ui.horizontal(|ui| {
+                        if ui.button("Do not run").clicked() {
+                            decision = Some(false);
+                        }
+                        if ui.button("Run").clicked() {
+                            decision = Some(true);
+                        }
+                    });
+                });
+                match decision {
+                    Some(run) => {
+                        let _ = answer.send(run);
+                        None
+                    }
+                    None => Some(Question::Command { command, answer }),
+                }
+            }
+            Question::Passphrase {
+                file,
+                mut typed,
+                answer,
+            } => {
                 let mut done = false;
                 dialog(ui, "Passphrase for the key file", |ui| {
+                    ui.label(&file);
                     let field = ui.add(TextEdit::singleline(&mut typed).password(true));
                     if field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
                         done = true;
@@ -364,7 +407,11 @@ impl View {
                     let _ = answer.send(typed);
                     None
                 } else {
-                    Some(Question::Passphrase { typed, answer })
+                    Some(Question::Passphrase {
+                        file,
+                        typed,
+                        answer,
+                    })
                 }
             }
         };

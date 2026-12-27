@@ -3,7 +3,7 @@
 
 mod support;
 
-use ssh::{Connection, Error, Policy};
+use ssh::{Connection, Error, Policy, Security};
 use support::{Server, user};
 
 const APPROVED: &[&str] = &[
@@ -111,4 +111,21 @@ async fn old_algorithms_need_the_legacy_policy() {
             "{name}"
         );
     }
+}
+
+/// An exception names algorithms; naming one does not allow the others.
+#[tokio::test]
+async fn an_exception_allows_only_what_it_names() {
+    let server = Server::start("KexAlgorithms diffie-hellman-group1-sha1", ("ed25519", 0));
+    let with = |names: &[&str]| Security {
+        policy: Policy::Strict,
+        allow_old: names.iter().map(|&n| n.to_owned()).collect(),
+    };
+    let other = with(&["diffie-hellman-group14-sha1", "3des-cbc"]);
+    let out = Connection::open("127.0.0.1", server.port, other, server.trust()).await;
+    assert!(matches!(out, Err(Error::Protocol(_))));
+    let named = with(&["diffie-hellman-group1-sha1"]);
+    Connection::open("127.0.0.1", server.port, named, server.trust())
+        .await
+        .expect("named exception");
 }

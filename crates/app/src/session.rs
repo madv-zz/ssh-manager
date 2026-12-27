@@ -1,25 +1,37 @@
 //! One SSH session, running on its own thread.
 
+use std::collections::HashSet;
 use std::path::Path;
+use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 
-use ssh::keys::{self, PrivateKey};
+use ssh::keys::agent::AgentIdentity;
+use ssh::keys::agent::client::AgentClient;
+use ssh::keys::{self, PrivateKey, PublicKey};
 use ssh::known_hosts::{Recorded, Verdict};
-use ssh::{Connection, HostCheck, Policy};
+use ssh::{Connection, HostCheck};
 use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::cli::Target;
+use crate::resolve::{self, Environment, Hop, Plan, Problem};
 
 /// What the session tells the window.
 pub enum Event {
     /// An unknown host key: trust it this once?
     HostKey {
+        host: String,
         fingerprint: String,
         answer: oneshot::Sender<bool>,
     },
-    /// The key file is encrypted.
+    /// A key file is encrypted.
     Passphrase {
+        file: String,
         answer: oneshot::Sender<String>,
+    },
+    /// May this command from the SSH configuration run?
+    Command {
+        command: String,
+        answer: oneshot::Sender<bool>,
     },
     Output(Vec<u8>),
     /// The session is over; the text says why.
@@ -38,7 +50,7 @@ impl Session {
     /// Connect in the background. `wake` is called after every event.
     pub fn start(
         target: Target,
-        known_hosts: String,
+        environment: Environment,
         size: (u32, u32),
         wake: impl Fn() + Send + Sync + 'static,
     ) -> Self {
@@ -57,7 +69,7 @@ impl Session {
             let reason = match runtime {
                 Ok(runtime) => runtime.block_on(run(
                     target,
-                    &known_hosts,
+                    &environment,
                     size_out,
                     input_out,
                     report.clone(),
@@ -93,71 +105,36 @@ impl Report {
 
 async fn run(
     target: Target,
-    known_hosts: &str,
+    environment: &Environment,
     mut size: watch::Receiver<(u32, u32)>,
     mut input: mpsc::UnboundedReceiver<Vec<u8>>,
     report: Report,
 ) -> Result<(), String> {
-    // Read the key first: no point in connecting with an unreadable one.
-    let key = load_key(&target.key, &report).await?;
-
-    let recorded = Recorded::find(known_hosts, &target.host, target.port);
-    let prefer = recorded.algorithms();
-    let refusal = Arc::new(Mutex::new(None));
-    let (asker, why) = (report.clone(), refusal.clone());
-    let check = HostCheck::asking(move |presented| {
-        let verdict = recorded.judge(&presented);
-        let (asker, why) = (asker.clone(), why.clone());
-        async move {
-            let message = match verdict {
-                Verdict::Trusted => return true,
-                Verdict::Changed => {
-                    "The host key differs from the one in known_hosts. Not connecting."
-                }
-                Verdict::Revoked => "The host key is revoked in known_hosts. Not connecting.",
-                Verdict::Unknown => {
-                    let (answer, decision) = oneshot::channel();
-                    let fingerprint = presented.fingerprint(keys::HashAlg::Sha256).to_string();
-                    let question = Event::HostKey {
-                        fingerprint,
-                        answer,
-                    };
-                    if asker.send(question).await && decision.await == Ok(true) {
-                        return true;
-                    }
-                    "The host key was not trusted."
-                }
-            };
-            if let Ok(mut why) = why.lock() {
-                *why = Some(message);
+    let plan = approved_plan(&target, environment, &report).await?;
+    // The earlier connections carry the later ones and have to stay.
+    let mut chain: Vec<Connection> = Vec::new();
+    for (index, hop) in plan.hops.iter().enumerate() {
+        let (check, refusal) = host_check(hop, &report);
+        let security = hop.security.clone();
+        let opened = match (chain.last(), &plan.proxy_command) {
+            (Some(previous), _) => previous.jump(&hop.host, hop.port, security, check).await,
+            (None, Some(command)) if index == 0 => {
+                Connection::over(proxy(command)?, security, check).await
             }
-            false
-        }
-    })
-    .prefer(prefer);
-
-    let explain = |error: ssh::Error| match error {
-        ssh::Error::HostKeyRefused => refusal
-            .lock()
-            .ok()
-            .and_then(|why| *why)
-            .unwrap_or("The host key was refused.")
-            .to_owned(),
-        ssh::Error::AuthRefused => "The server did not accept the key.".to_owned(),
-        ssh::Error::WeakKey => "This key is too short to use.".to_owned(),
-        ssh::Error::Timeout => "The server did not answer in time.".to_owned(),
-        ssh::Error::Protocol(error) => format!("Connection failed: {error}"),
+            (None, _) => Connection::open(&hop.host, hop.port, security, check).await,
+        };
+        let mut connection = opened.map_err(|error| explain(&hop.name, error, &refusal))?;
+        login(&mut connection, hop, &report).await?;
+        chain.push(connection);
+    }
+    let Some(connection) = chain.last() else {
+        return Err("Nothing to connect to.".to_owned());
     };
-
-    let mut connection = Connection::open(&target.host, target.port, Policy::Strict, check)
-        .await
-        .map_err(explain)?;
-    connection
-        .login_with_key(&target.user, key)
-        .await
-        .map_err(explain)?;
     let (columns, rows) = *size.borrow_and_update();
-    let (mut reader, writer) = connection.shell(columns, rows).await.map_err(explain)?;
+    let (mut reader, writer) = connection
+        .shell(columns, rows)
+        .await
+        .map_err(|error| explain(&target.host, error, &Refusal::default()))?;
 
     // Sending runs beside receiving, so that a busy screen does not hold back
     // a key press such as Ctrl+C.
@@ -190,12 +167,214 @@ async fn run(
     Ok(())
 }
 
+/// Ask about every command the configuration wants to run, one by one.
+async fn approved_plan(
+    target: &Target,
+    environment: &Environment,
+    report: &Report,
+) -> Result<Plan, String> {
+    let mut approved = HashSet::new();
+    let mut asked = HashSet::new();
+    loop {
+        match resolve::plan(target, environment, &approved) {
+            Ok(plan) => return Ok(plan),
+            Err(Problem::Invalid(why)) => return Err(why),
+            Err(Problem::Approval(commands)) => {
+                let mut new = false;
+                for command in commands {
+                    if !asked.insert(command.clone()) {
+                        continue;
+                    }
+                    new = true;
+                    let (answer, decision) = oneshot::channel();
+                    let question = Event::Command {
+                        command: command.clone(),
+                        answer,
+                    };
+                    if report.send(question).await && decision.await == Ok(true) {
+                        approved.insert(command);
+                    }
+                }
+                // Everything was asked and something was refused. A refused
+                // `Match exec` block is left out; a refused proxy ends here.
+                if !new {
+                    return Err("A command from the SSH configuration was not allowed.".to_owned());
+                }
+            }
+        }
+    }
+}
+
+type Refusal = Arc<Mutex<Option<&'static str>>>;
+
+fn host_check(hop: &Hop, report: &Report) -> (HostCheck, Refusal) {
+    let (name, port) = &hop.known_as;
+    let recorded = Recorded::find(&hop.known_hosts, name, *port);
+    let prefer = recorded.algorithms();
+    let refusal = Refusal::default();
+    let (asker, why, host) = (report.clone(), refusal.clone(), hop.name.clone());
+    let check = HostCheck::asking(move |presented| {
+        let verdict = recorded.judge(&presented);
+        let (asker, why, host) = (asker.clone(), why.clone(), host.clone());
+        async move {
+            let message = match verdict {
+                Verdict::Trusted => return true,
+                Verdict::Changed => {
+                    "The host key differs from the one in known_hosts. Not connecting."
+                }
+                Verdict::Revoked => "The host key is revoked in known_hosts. Not connecting.",
+                Verdict::Unknown => {
+                    let (answer, decision) = oneshot::channel();
+                    let fingerprint = presented.fingerprint(keys::HashAlg::Sha256).to_string();
+                    let question = Event::HostKey {
+                        host,
+                        fingerprint,
+                        answer,
+                    };
+                    if asker.send(question).await && decision.await == Ok(true) {
+                        return true;
+                    }
+                    "The host key was not trusted."
+                }
+            };
+            if let Ok(mut why) = why.lock() {
+                *why = Some(message);
+            }
+            false
+        }
+    })
+    .prefer(prefer);
+    (check, refusal)
+}
+
+fn explain(host: &str, error: ssh::Error, refusal: &Refusal) -> String {
+    let what = match error {
+        ssh::Error::HostKeyRefused => refusal
+            .lock()
+            .ok()
+            .and_then(|why| *why)
+            .unwrap_or("The host key was refused.")
+            .to_owned(),
+        ssh::Error::AuthRefused => "The server did not accept the key.".to_owned(),
+        ssh::Error::WeakKey => "This key is too short to use.".to_owned(),
+        ssh::Error::Timeout => "The server did not answer in time.".to_owned(),
+        ssh::Error::Protocol(error) => format!("Connection failed: {error}"),
+    };
+    format!("{host}: {what}")
+}
+
+/// The standard input and output of an approved command, as one stream.
+fn proxy(
+    command: &str,
+) -> Result<tokio::io::Join<tokio::process::ChildStdout, tokio::process::ChildStdin>, String> {
+    let (program, args) = resolve::shell(command);
+    let mut child = tokio::process::Command::new(program)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(false)
+        .spawn()
+        .map_err(|error| format!("The proxy command did not start: {error}"))?;
+    match (child.stdout.take(), child.stdin.take()) {
+        (Some(out), Some(into)) => Ok(tokio::io::join(out, into)),
+        _ => Err("The proxy command has no input or output.".to_owned()),
+    }
+}
+
+#[cfg(unix)]
+async fn agent(socket: &str) -> Option<AgentClient<tokio::net::UnixStream>> {
+    AgentClient::connect_uds(socket).await.ok()
+}
+
+#[cfg(windows)]
+async fn agent(
+    socket: &str,
+) -> Option<AgentClient<tokio::net::windows::named_pipe::NamedPipeClient>> {
+    AgentClient::connect_named_pipe(socket).await.ok()
+}
+
+/// The public half of a key file, if it can be had without a passphrase.
+fn public_of(file: &Path) -> Option<PublicKey> {
+    let mut name = file.as_os_str().to_owned();
+    name.push(".pub");
+    keys::load_public_key(&name)
+        .ok()
+        .or_else(|| keys::load_public_key(file).ok())
+}
+
+/// Try the configured keys first, in their order, then other keys of the
+/// agent. Some equipment allows only one attempt.
+async fn login(connection: &mut Connection, hop: &Hop, report: &Report) -> Result<(), String> {
+    let mut agent = match &hop.agent {
+        Some(socket) => agent(socket).await,
+        None => None,
+    };
+    let mut held: Vec<PublicKey> = Vec::new();
+    if let Some(agent) = &mut agent {
+        for identity in agent.request_identities().await.unwrap_or_default() {
+            if let AgentIdentity::PublicKey { key, .. } = identity {
+                held.push(key);
+            }
+        }
+    }
+
+    let mut last = None;
+    let mut tried = Vec::new();
+    let in_agent = |key: &PublicKey| held.iter().any(|h| h.key_data() == key.key_data());
+    for file in &hop.identity_files {
+        let public = public_of(file);
+        let attempt = match (&public, &mut agent) {
+            (Some(public), Some(agent)) if in_agent(public) => {
+                tried.push(public.clone());
+                connection
+                    .login_with_agent(&hop.user, public.clone(), agent)
+                    .await
+            }
+            _ => {
+                if !file.is_file() {
+                    continue;
+                }
+                let key = load_key(file, report).await?;
+                tried.push(key.public_key().clone());
+                connection.login_with_key(&hop.user, key).await
+            }
+        };
+        match attempt {
+            Ok(()) => return Ok(()),
+            Err(error @ (ssh::Error::AuthRefused | ssh::Error::WeakKey)) => last = Some(error),
+            Err(error) => return Err(explain(&hop.name, error, &Refusal::default())),
+        }
+    }
+    if !hop.identities_only
+        && let Some(agent) = &mut agent
+    {
+        for key in &held {
+            if tried.iter().any(|t| t.key_data() == key.key_data()) {
+                continue;
+            }
+            match connection
+                .login_with_agent(&hop.user, key.clone(), agent)
+                .await
+            {
+                Ok(()) => return Ok(()),
+                Err(error) => last = Some(error),
+            }
+        }
+    }
+    Err(match last {
+        Some(error) => explain(&hop.name, error, &Refusal::default()),
+        None => format!("{}: No key to log in with.", hop.name),
+    })
+}
+
 async fn load_key(path: &Path, report: &Report) -> Result<PrivateKey, String> {
     match keys::load_secret_key(path, None) {
         Ok(key) => Ok(key),
         Err(keys::Error::KeyIsEncrypted) => {
             let (answer, passphrase) = oneshot::channel();
-            report.send(Event::Passphrase { answer }).await;
+            let file = path.display().to_string();
+            report.send(Event::Passphrase { file, answer }).await;
             let passphrase = passphrase
                 .await
                 .map_err(|_| "No passphrase given.".to_owned())?;

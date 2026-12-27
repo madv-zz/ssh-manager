@@ -69,18 +69,52 @@ const MACS: [mac::Name; 4] = [
 ];
 const OLD_MACS: [mac::Name; 1] = [mac::HMAC_SHA1];
 
-/// The algorithm lists for a policy, strongest first.
-pub fn preferred(policy: Policy) -> Preferred {
+/// A policy and the old algorithms allowed on top of it, by their SSH names.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Security {
+    pub policy: Policy,
+    /// Named as an exception for this host; names that are not old algorithms
+    /// we know have no effect.
+    pub allow_old: Vec<String>,
+}
+
+impl From<Policy> for Security {
+    fn from(policy: Policy) -> Self {
+        Self {
+            policy,
+            allow_old: Vec::new(),
+        }
+    }
+}
+
+impl Security {
+    fn allows(&self, name: &str) -> bool {
+        self.policy == Policy::Legacy || self.allow_old.iter().any(|allowed| allowed == name)
+    }
+
+    /// Whether short RSA keys are tolerated: old equipment that needs
+    /// `ssh-rsa` usually has one.
+    pub(crate) fn allows_weak_rsa(&self) -> bool {
+        self.allows("ssh-rsa")
+    }
+}
+
+/// The algorithm lists, strongest first.
+pub fn preferred(security: &Security) -> Preferred {
     let mut kex = KEX.to_vec();
     let mut keys = HOST_KEYS.to_vec();
     let mut ciphers = CIPHERS.to_vec();
     let mut macs = MACS.to_vec();
-    if policy == Policy::Legacy {
-        kex.extend(OLD_KEX);
+    kex.extend(OLD_KEX.into_iter().filter(|n| security.allows(n.as_ref())));
+    if security.allows("ssh-rsa") {
         keys.push(OLD_HOST_KEY);
-        ciphers.extend(OLD_CIPHERS);
-        macs.extend(OLD_MACS);
     }
+    ciphers.extend(
+        OLD_CIPHERS
+            .into_iter()
+            .filter(|n| security.allows(n.as_ref())),
+    );
+    macs.extend(OLD_MACS.into_iter().filter(|n| security.allows(n.as_ref())));
     kex.extend(MARKERS);
     Preferred {
         kex: Cow::Owned(kex),

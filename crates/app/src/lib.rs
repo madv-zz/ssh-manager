@@ -3,6 +3,7 @@
 pub mod cli;
 pub mod input;
 pub mod mouse;
+pub mod resolve;
 pub mod session;
 mod view;
 pub mod window;

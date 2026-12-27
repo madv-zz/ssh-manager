@@ -64,17 +64,21 @@ fn reads_the_command_line() {
         panic!("connect");
     };
     assert_eq!(
-        (target.user.as_str(), target.host.as_str(), target.port),
-        ("a@b", "192.0.2.1", 22)
+        (target.user.as_deref(), target.host.as_str(), target.port),
+        (Some("a@b"), "192.0.2.1", None)
+    );
+    assert!(
+        parse(&["connect", "sw1"]).is_some(),
+        "the rest comes from the config"
     );
     for wrong in [
-        &["connect", "192.0.2.1", "-i", "k"][..],
-        &["connect", "a@", "-i", "k"],
-        &["connect", "a@h"],
+        &["connect", "a@"][..],
+        &["connect", "@h"],
+        &["connect", "-oProxyCommand=x"],
         &["connect", "a@h", "-i"],
-        &["connect", "a@h", "-p", "0", "-i", "k"],
-        &["connect", "a@h", "-p", "70000", "-i", "k"],
-        &["connect", "a@h", "-i", "k", "--password", "x"],
+        &["connect", "a@h", "-p", "0"],
+        &["connect", "a@h", "-p", "70000"],
+        &["connect", "a@h", "--password", "x"],
     ] {
         assert_eq!(parse(wrong), None, "{wrong:?}");
     }
@@ -104,6 +108,7 @@ fn view() -> (
 fn ask_host_key(events: &mpsc::Sender<FromSession>) -> oneshot::Receiver<bool> {
     let (answer, decision) = oneshot::channel();
     let question = FromSession::HostKey {
+        host: "h".to_owned(),
         fingerprint: "SHA256:test".to_owned(),
         answer,
     };

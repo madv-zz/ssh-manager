@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 pub const USAGE: &str = "usage: ssh-manager
-       ssh-manager connect USER@HOST [-p PORT] -i KEYFILE
+       ssh-manager connect [USER@]HOST [-p PORT] [-i KEYFILE]
        ssh-manager show FILE
        ssh-manager --version";
 
@@ -17,12 +17,13 @@ pub enum Command {
     Connect(Target),
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+/// What was asked for; the rest comes from the SSH configuration.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Target {
-    pub user: String,
     pub host: String,
-    pub port: u16,
-    pub key: PathBuf,
+    pub user: Option<String>,
+    pub port: Option<u16>,
+    pub key: Option<PathBuf>,
 }
 
 pub fn parse(args: &[String]) -> Option<Command> {
@@ -37,23 +38,32 @@ pub fn parse(args: &[String]) -> Option<Command> {
 }
 
 fn connect(destination: &str, options: &[&str]) -> Option<Command> {
-    let (user, host) = destination.rsplit_once('@')?;
-    if user.is_empty() || host.is_empty() {
-        return None;
-    }
-    let (mut port, mut key) = (22, None);
+    let mut target = destination_of(destination)?;
     let mut options = options.iter();
     while let Some(&option) = options.next() {
         match (option, options.next()) {
-            ("-p", Some(value)) => port = value.parse().ok().filter(|&p| p != 0)?,
-            ("-i", Some(value)) => key = Some(PathBuf::from(value)),
+            ("-p", Some(value)) => target.port = Some(value.parse().ok().filter(|&p| p != 0)?),
+            ("-i", Some(value)) => target.key = Some(PathBuf::from(value)),
             _ => return None,
         }
     }
-    Some(Command::Connect(Target {
-        user: user.to_owned(),
+    Some(Command::Connect(target))
+}
+
+/// `[user@]host`.
+pub fn destination_of(text: &str) -> Option<Target> {
+    let (user, host) = match text.rsplit_once('@') {
+        Some((user, host)) if !user.is_empty() => (Some(user.to_owned()), host),
+        Some(_) => return None,
+        None => (None, text),
+    };
+    // A leading dash would be read as an option by programs we pass it to.
+    if host.is_empty() || host.starts_with('-') {
+        return None;
+    }
+    Some(Target {
         host: host.to_owned(),
-        port,
-        key: key?,
-    }))
+        user,
+        ..Target::default()
+    })
 }

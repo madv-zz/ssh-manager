@@ -11,13 +11,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use russh::client::{self, AuthResult, Handle};
+use russh::keys::agent::client::AgentClient;
 use russh::keys::{
     Algorithm, HashAlg, PrivateKey, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate,
 };
 use russh::{ChannelMsg, Disconnect};
 use tokio::io::{AsyncRead, AsyncWrite};
 
-pub use algorithms::{Policy, preferred};
+pub use algorithms::{Policy, Security, preferred};
 pub use russh::keys;
 pub use shell::{ShellReader, ShellWriter};
 
@@ -85,7 +86,7 @@ impl HostCheck {
 }
 
 pub struct Verifier {
-    policy: Policy,
+    weak_rsa: bool,
     check: HostCheck,
     /// Set while waiting for the decision.
     deciding: Arc<AtomicBool>,
@@ -102,7 +103,7 @@ impl client::Handler for Verifier {
         let PublicKeyOrCertificate::PublicKey { key, .. } = presented else {
             return Ok(false);
         };
-        if !strong_enough(self.policy, key) {
+        if !(self.weak_rsa || strong_enough(key)) {
             return Ok(false);
         }
         self.deciding.store(true, Ordering::Release);
@@ -112,11 +113,10 @@ impl client::Handler for Verifier {
     }
 }
 
-fn strong_enough(policy: Policy, key: &PublicKey) -> bool {
-    match (policy, key.key_data().rsa()) {
-        (Policy::Strict, Some(rsa)) => bits(rsa.n().as_bytes()) >= MIN_RSA_BITS,
-        _ => true,
-    }
+fn strong_enough(key: &PublicKey) -> bool {
+    key.key_data()
+        .rsa()
+        .is_none_or(|rsa| bits(rsa.n().as_bytes()) >= MIN_RSA_BITS)
 }
 
 /// Whether two names stand for the same kind of key. RSA keys are one kind,
@@ -136,7 +136,7 @@ fn bits(number: &[u8]) -> usize {
 /// An authenticated or not yet authenticated connection.
 pub struct Connection {
     handle: Handle<Verifier>,
-    policy: Policy,
+    security: Security,
 }
 
 impl Connection {
@@ -144,7 +144,7 @@ impl Connection {
     pub async fn open(
         host: &str,
         port: u16,
-        policy: Policy,
+        security: impl Into<Security>,
         check: HostCheck,
     ) -> Result<Self, Error> {
         let stream = tokio::time::timeout(
@@ -154,7 +154,7 @@ impl Connection {
         .await
         .map_err(|_| Error::Timeout)?
         .map_err(|error| Error::Protocol(error.into()))?;
-        Self::over(stream, policy, check).await
+        Self::over(stream, security, check).await
     }
 
     /// Connect to a server that can be reached from this one (a jump host).
@@ -162,28 +162,34 @@ impl Connection {
         &self,
         host: &str,
         port: u16,
-        policy: Policy,
+        security: impl Into<Security>,
         check: HostCheck,
     ) -> Result<Self, Error> {
         let channel = self
             .handle
             .channel_open_direct_tcpip(host, u32::from(port), "127.0.0.1", 0)
             .await?;
-        Self::over(channel.into_stream(), policy, check).await
+        Self::over(channel.into_stream(), security, check).await
     }
 
-    async fn over<S>(stream: S, policy: Policy, check: HostCheck) -> Result<Self, Error>
+    /// Speak SSH over an existing stream, such as a proxy command.
+    pub async fn over<S>(
+        stream: S,
+        security: impl Into<Security>,
+        check: HostCheck,
+    ) -> Result<Self, Error>
     where
         S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     {
         let mut config = client::Config::default();
-        config.preferred = preferred(policy);
+        let security = security.into();
+        config.preferred = preferred(&security);
         // Stable sort: known key types first, otherwise the order stays.
         let keys = config.preferred.key.to_mut();
         keys.sort_by_key(|offered| !check.prefer.iter().any(|known| same_type(known, offered)));
         let deciding = Arc::new(AtomicBool::new(false));
         let verifier = Verifier {
-            policy,
+            weak_rsa: security.allows_weak_rsa(),
             check,
             deciding: deciding.clone(),
         };
@@ -199,7 +205,7 @@ impl Connection {
                 }
             }
         };
-        Ok(Self { handle, policy })
+        Ok(Self { handle, security })
     }
 
     /// Start an interactive shell in a terminal of the given size.
@@ -211,20 +217,48 @@ impl Connection {
         shell::open(&self.handle, columns, rows).await
     }
 
-    pub async fn login_with_key(&mut self, user: &str, key: PrivateKey) -> Result<(), Error> {
-        if !strong_enough(self.policy, key.public_key()) {
-            return Err(Error::WeakKey);
-        }
-        let hash = match (self.policy, key.algorithm()) {
-            (Policy::Strict, Algorithm::Rsa { .. }) => Some(HashAlg::Sha512),
-            // Old servers may only know SHA-1; ask what this one supports.
-            (Policy::Legacy, Algorithm::Rsa { .. }) => {
+    /// The signature hash for a key: SHA-2, unless an old server needs less.
+    async fn hash_for(&self, algorithm: &Algorithm) -> Result<Option<HashAlg>, Error> {
+        Ok(match algorithm {
+            Algorithm::Rsa { .. } if self.security.allows_weak_rsa() => {
+                // Old servers may only know SHA-1; ask what this one supports.
                 self.handle.best_supported_rsa_hash().await?.flatten()
             }
+            Algorithm::Rsa { .. } => Some(HashAlg::Sha512),
             _ => None,
-        };
+        })
+    }
+
+    pub async fn login_with_key(&mut self, user: &str, key: PrivateKey) -> Result<(), Error> {
+        if !(self.security.allows_weak_rsa() || strong_enough(key.public_key())) {
+            return Err(Error::WeakKey);
+        }
+        let hash = self.hash_for(&key.algorithm()).await?;
         let key = PrivateKeyWithHashAlg::new(Arc::new(key), hash);
         accepted(self.handle.authenticate_publickey(user, key).await?)
+    }
+
+    /// Log in with a key the SSH agent holds; the private part stays there.
+    pub async fn login_with_agent<S>(
+        &mut self,
+        user: &str,
+        key: PublicKey,
+        agent: &mut AgentClient<S>,
+    ) -> Result<(), Error>
+    where
+        S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    {
+        if !(self.security.allows_weak_rsa() || strong_enough(&key)) {
+            return Err(Error::WeakKey);
+        }
+        let hash = self.hash_for(&key.algorithm()).await?;
+        let result = self
+            .handle
+            .authenticate_publickey_with(user, key, hash, agent)
+            .await
+            // The agent refused to sign, or went away.
+            .map_err(|_| Error::AuthRefused)?;
+        accepted(result)
     }
 
     pub async fn login_with_password(&mut self, user: &str, password: &str) -> Result<(), Error> {

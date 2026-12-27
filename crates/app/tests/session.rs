@@ -1,22 +1,57 @@
-//! A session against a real OpenSSH server (Linux only).
+//! Sessions against a real OpenSSH server (Linux only), set up through an SSH
+//! configuration file as a user would.
 #![cfg(target_os = "linux")]
 
 #[path = "../../ssh/tests/support/mod.rs"]
 mod support;
 
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use ssh_manager::cli::Target;
+use ssh_manager::resolve::Environment;
 use ssh_manager::session::{Event, Session};
 use support::{Server, user};
 
-fn target(server: &Server, key: &str) -> Target {
-    Target {
-        user: user(),
-        host: "127.0.0.1".to_owned(),
-        port: server.port,
-        key: server.dir.join(key),
+/// A home directory with this configuration, inside the server's temp dir.
+fn home(server: &Server, config: &str) -> Environment {
+    let home = server.dir.join("home");
+    std::fs::create_dir_all(home.join(".ssh")).expect("home");
+    std::fs::write(home.join(".ssh/config"), config).expect("config");
+    Environment {
+        home,
+        local_user: user(),
+        agent: None,
     }
+}
+
+/// A `Host` block that reaches `server` with its `ed25519` user key.
+fn block(name: &str, server: &Server) -> String {
+    server.user_key("ed25519", 0);
+    format!(
+        "Host {name}\n HostName 127.0.0.1\n Port {}\n IdentityFile {}\n",
+        server.port,
+        server.dir.join("user-ed25519-0").display()
+    )
+}
+
+fn known(environment: &Environment, servers: &[&Server]) {
+    let text: String = servers
+        .iter()
+        .map(|s| {
+            let key = std::fs::read_to_string(s.dir.join("host.pub")).expect("key");
+            format!("[127.0.0.1]:{} {key}", s.port)
+        })
+        .collect();
+    std::fs::write(environment.home.join(".ssh/known_hosts"), text).expect("known_hosts");
+}
+
+fn start(host: &str, environment: &Environment) -> Session {
+    let target = Target {
+        host: host.to_owned(),
+        ..Target::default()
+    };
+    Session::start(target, environment.clone(), (70, 20), || {})
 }
 
 fn next(session: &mut Session) -> Event {
@@ -28,15 +63,6 @@ fn next(session: &mut Session) -> Event {
         assert!(started.elapsed() < Duration::from_secs(15), "no event");
         std::thread::sleep(Duration::from_millis(10));
     }
-}
-
-fn start(server: &Server, known_hosts: &str) -> Session {
-    Session::start(
-        target(server, "user-ed25519-0"),
-        known_hosts.to_owned(),
-        (70, 20),
-        || {},
-    )
 }
 
 fn closing_reason(session: &mut Session) -> String {
@@ -60,54 +86,65 @@ fn read_until(session: &mut Session, wanted: &str) {
     }
 }
 
-/// 1A.4 and 1A.6 through the application's own session code.
+fn send(session: &Session, line: &str) {
+    session
+        .input
+        .send(format!("{line}\r").into_bytes())
+        .expect("input");
+}
+
+/// 1A.4 to 1A.6 through the application's own session code.
 #[test]
 fn asks_once_then_runs_a_shell() {
     let server = Server::start("", ("ed25519", 0));
-    server.user_key("ed25519", 0);
-    let mut session = start(&server, "");
+    let environment = home(&server, &block("box", &server));
+    let mut session = start("box", &environment);
     let Event::HostKey {
+        host,
         fingerprint,
         answer,
     } = next(&mut session)
     else {
         panic!("expected the host key question");
     };
+    assert_eq!(host, "box");
     let expected = server
         .host_public_key()
         .fingerprint(ssh::keys::HashAlg::Sha256);
     assert_eq!(fingerprint, expected.to_string());
     answer.send(true).expect("answer");
-    session.input.send(b"stty size\r".to_vec()).expect("input");
+    send(&session, "stty size");
     read_until(&mut session, "20 70");
     session.size.send((71, 21)).expect("size");
     // The resize and the next command travel separately.
     std::thread::sleep(Duration::from_millis(300));
-    session.input.send(b"stty size\r".to_vec()).expect("input");
+    send(&session, "stty size");
     read_until(&mut session, "21 71");
-    session.input.send(b"exit\r".to_vec()).expect("input");
+    send(&session, "exit");
     assert_eq!(closing_reason(&mut session), "Session ended.");
 }
 
-/// 1A.5
 #[test]
 fn a_changed_or_refused_host_key_ends_the_session() {
     let server = Server::start("", ("ed25519", 0));
     let other = Server::start("", ("ed25519", 0));
-    server.user_key("ed25519", 0);
+    let environment = home(&server, &block("box", &server));
 
     let wrong = std::fs::read_to_string(other.dir.join("host.pub")).expect("key");
-    let mut session = start(&server, &format!("[127.0.0.1]:{} {wrong}", server.port));
+    let text = format!("[127.0.0.1]:{} {wrong}", server.port);
+    std::fs::write(environment.home.join(".ssh/known_hosts"), text).expect("write");
+    let mut session = start("box", &environment);
     assert!(closing_reason(&mut session).contains("differs"));
 
-    let mut session = start(&server, "");
+    std::fs::remove_file(environment.home.join(".ssh/known_hosts")).expect("remove");
+    let mut session = start("box", &environment);
     let Event::HostKey { answer, .. } = next(&mut session) else {
         panic!("expected the host key question");
     };
     answer.send(false).expect("answer");
     assert_eq!(
         closing_reason(&mut session),
-        "The host key was not trusted."
+        "box: The host key was not trusted."
     );
     assert!(!server.log().contains("userauth-request"));
 }
@@ -115,7 +152,7 @@ fn a_changed_or_refused_host_key_ends_the_session() {
 #[test]
 fn an_encrypted_key_asks_for_its_passphrase() {
     let server = Server::start("", ("ed25519", 0));
-    server.user_key("ed25519", 0);
+    let environment = home(&server, &block("box", &server));
     let key = server.dir.join("user-ed25519-0");
     let changed = std::process::Command::new("ssh-keygen")
         .args(["-q", "-p", "-P", "", "-N", "test passphrase", "-f"])
@@ -123,21 +160,125 @@ fn an_encrypted_key_asks_for_its_passphrase() {
         .status()
         .expect("ssh-keygen");
     assert!(changed.success());
-    let host = std::fs::read_to_string(server.dir.join("host.pub")).expect("key");
-    let known = format!("[127.0.0.1]:{} {host}", server.port);
+    known(&environment, &[&server]);
 
-    let mut session = start(&server, &known);
-    let Event::Passphrase { answer } = next(&mut session) else {
+    let mut session = start("box", &environment);
+    let Event::Passphrase { answer, .. } = next(&mut session) else {
         panic!("expected the passphrase question");
     };
     answer.send("wrong".to_owned()).expect("answer");
     assert!(closing_reason(&mut session).contains("passphrase"));
 
-    let mut session = start(&server, &known);
-    let Event::Passphrase { answer } = next(&mut session) else {
+    let mut session = start("box", &environment);
+    let Event::Passphrase { answer, .. } = next(&mut session) else {
         panic!("expected the passphrase question");
     };
     answer.send("test passphrase".to_owned()).expect("answer");
-    session.input.send(b"echo in\r".to_vec()).expect("input");
+    send(&session, "echo in");
     read_until(&mut session, "in");
+}
+
+/// A throwaway SSH agent holding one key; killed when dropped.
+struct Agent(std::process::Child, PathBuf);
+
+impl Agent {
+    fn with(server: &Server, key: &str) -> Self {
+        let socket = server.dir.join("agent.sock");
+        let child = std::process::Command::new("ssh-agent")
+            .arg("-D")
+            .arg("-a")
+            .arg(&socket)
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .expect("ssh-agent");
+        while !socket.exists() {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let added = std::process::Command::new("ssh-add")
+            .arg("-q")
+            .arg(server.dir.join(key))
+            .env("SSH_AUTH_SOCK", &socket)
+            .status()
+            .expect("ssh-add");
+        assert!(added.success());
+        Self(child, socket)
+    }
+}
+
+impl Drop for Agent {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// 1C.4: the key only the agent can use is offered first and alone.
+#[test]
+fn logs_in_with_the_agent_using_the_configured_key_first() {
+    // One attempt only, as some equipment does.
+    let server = Server::start("MaxAuthTries 1", ("ed25519", 0));
+    server.user_key("ecdsa", 256);
+    let mut environment = home(&server, &block("box", &server));
+    known(&environment, &[&server]);
+    let agent = Agent::with(&server, "user-ed25519-0");
+    environment.agent = Some(agent.1.display().to_string());
+    // Without the private file, only the agent can sign.
+    std::fs::remove_file(server.dir.join("user-ed25519-0")).expect("remove");
+    let mut session = start("box", &environment);
+    send(&session, "echo agent");
+    read_until(&mut session, "agent");
+}
+
+/// 1C.6
+#[test]
+fn follows_proxy_jump() {
+    let jump = Server::start("", ("ed25519", 0));
+    let target = Server::start("", ("ed25519", 0));
+    let config = block("hop", &jump) + &block("far", &target) + " ProxyJump hop\n";
+    let environment = home(&jump, &config);
+    known(&environment, &[&jump, &target]);
+    let mut session = start("far", &environment);
+    send(&session, "echo through");
+    read_until(&mut session, "through");
+    assert!(jump.log().contains("direct-tcpip"), "{}", jump.log());
+}
+
+/// 1C.7: a proxy command and a `Match exec` run only after a yes.
+#[test]
+fn commands_from_the_config_are_asked_first() {
+    let jump = Server::start("", ("ed25519", 0));
+    let target = Server::start("", ("ed25519", 0));
+    let marker = jump.dir.join("ran");
+    let through = block("hop", &jump);
+    let config_text = format!(
+        "{through}{} ProxyCommand touch {} && ssh -F {{config}} -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -W %h:%p hop\n",
+        block("far", &target),
+        marker.display()
+    );
+    let environment = home(&jump, &config_text);
+    let file = environment.home.join(".ssh/config");
+    let text = config_text.replace("{config}", &file.display().to_string());
+    std::fs::write(&file, text).expect("config");
+    known(&environment, &[&jump, &target]);
+
+    let mut session = start("far", &environment);
+    let Event::Command { command, answer } = next(&mut session) else {
+        panic!("expected the command question");
+    };
+    assert!(
+        command.contains(&format!("-W 127.0.0.1:{}", target.port)),
+        "{command}"
+    );
+    answer.send(false).expect("answer");
+    assert!(closing_reason(&mut session).contains("not allowed"));
+    assert!(!marker.exists(), "nothing ran");
+
+    let mut session = start("far", &environment);
+    let Event::Command { answer, .. } = next(&mut session) else {
+        panic!("expected the command question");
+    };
+    answer.send(true).expect("answer");
+    send(&session, "echo proxied");
+    read_until(&mut session, "proxied");
+    assert!(marker.exists());
 }
