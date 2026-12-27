@@ -37,8 +37,22 @@ for that connection and the server offers nothing without a password. The DES
 implementation is the RustCrypto `des` crate, not the FIPS module. Do not rely on
 it for protection: the tunnel provides that. A reason and end date per host
 come with the exceptions of the profiles.
+## Remote Desktop (`rdp`, only with the `rdp` build feature; no screen yet)
+
+Only on request. Network Level Authentication (CredSSP) is required; NTLM only
+when allowed for that server. TLS 1.2 or 1.3 through `rustls` on the FIPS
+module. The server certificate is pinned on first use by its SHA-256; no
+credential is sent before it matches.
+
+**The login itself does not use the FIPS module.** CredSSP, Kerberos and NTLM
+come from the `sspi` library and RustCrypto, including MD4, MD5 and RC4 for
+NTLM.
 
 ## Open points
+
+- `sspi` brings smart card libraries that are not used, among them `heapless`
+  0.7 with unsoundness advisories and two unmaintained crates. `cargo audit
+  --deny warnings` fails on them.
 
 - Match the tested operating environments of the certificates against the
   platforms in use. Until then, do not describe a build as "FIPS validated".

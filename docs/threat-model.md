@@ -68,3 +68,13 @@ Version for the basics phase. It is updated at the end of every block.
   vault that names the host and has not ended.
 - A serial console has no login of its own: whoever uses the port has what the
   device shows there.
+
+## Remote Desktop (only with the `rdp` feature)
+
+- An unknown or changed certificate is refused before anything is sent inside
+  TLS; NTLM only when the caller allows it.
+- The login library keeps copies of the password that are not wiped, and uses
+  cryptography outside the FIPS module.
+- It brings unmaintained and unsound parts (see `.cargo/audit.toml`); a panic
+  while decoding what the server sends closes the whole program.
+- Not yet tried against a real Windows server.

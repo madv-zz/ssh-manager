@@ -4,6 +4,9 @@
 #[cfg(feature = "vnc")]
 pub use vnc;
 
+/// Remote Desktop, without a screen for it yet.
+#[cfg(feature = "rdp")]
+pub use rdp;
 pub mod cli;
 pub mod console_session;
 pub mod date;

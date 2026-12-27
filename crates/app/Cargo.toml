@@ -13,6 +13,8 @@ workspace = true
 default = ["vnc"]
 # The parts that a basic build leaves out: --no-default-features.
 vnc = ["dep:vnc"]
+# Remote Desktop, left out unless asked for: `--features rdp`.
+rdp = ["dep:rdp"]
 
 [dependencies]
 vnc = { path = "../vnc", optional = true }
@@ -22,6 +24,8 @@ termscreen = { path = "../termscreen" }
 console = { path = "../console" }
 hostlist = { path = "../hostlist" }
 linesender = { path = "../linesender" }
+# Remote Desktop, left out unless asked for: `--features rdp`.
+rdp = { path = "../rdp", optional = true }
 sys-locale = "0.3"
 serde = { version = "1", default-features = false, features = ["derive", "std"] }
 toml = { version = "1", default-features = false, features = ["std", "serde", "parse", "display"] }

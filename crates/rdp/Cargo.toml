@@ -1,0 +1,33 @@
+[package]
+name = "rdp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# The RDP protocol itself. IronRDP has no unsafe code of its own to speak of
+# and is written for hostile input.
+ironrdp = { version = "0.19", default-features = false, features = ["connector", "session", "input", "graphics", "cliprdr", "displaycontrol", "dvc", "svc", "pdu", "core"] }
+ironrdp-tokio = { version = "0.14", default-features = false }
+tokio = { version = "1", default-features = false, features = ["net", "time", "io-util"] }
+# TLS on the same FIPS module as the rest of the program. CredSSP inside it is
+# not: see docs/compliance.md.
+tokio-rustls = { version = "0.26", default-features = false, features = ["tls12"] }
+rustls = { version = "0.23", default-features = false, features = ["std", "tls12", "fips"] }
+# Buffers of IronRDP's framing.
+bytes = "1"
+# The certificate fingerprint, from the FIPS module.
+aws-lc-rs = { version = "1.20", default-features = false, features = ["fips"] }
+# The server's public key, which CredSSP binds the login to.
+x509-cert = { version = "0.3", default-features = false }
+zeroize = { version = "1", default-features = false, features = ["alloc"] }
+
+[dev-dependencies]
+# The server side of the login, for a test server. Kept out of the program.
+ironrdp-acceptor = "0.14"
+tokio = { version = "1", default-features = false, features = ["rt", "macros", "sync"] }

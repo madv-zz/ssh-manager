@@ -1,3 +1,22 @@
-# Keep in step with the ignore list in deny.toml, which gives the reasons.
+# The first entry is also ignored in deny.toml, which gives its reason.
+#
+# The others are warnings (unmaintained or unsound), not known vulnerabilities,
+# in the login library of the Remote Desktop client (ironrdp, through sspi and
+# its smart card parts). The client is only built with the `rdp` feature, which
+# is off. Accepted by the maintainers on 2026-12-27; drop each entry as soon as
+# upstream no longer needs the crate.
 [advisories]
-ignore = ["RUSTSEC-2026-0192"]
+ignore = [
+    "RUSTSEC-2026-0192",
+    "RUSTSEC-2023-0089", # atomic-polyfill, unmaintained
+    "RUSTSEC-2026-0441", # pin-utils, unmaintained
+    "RUSTSEC-2026-0574", # heapless, unsound (this and the next eight)
+    "RUSTSEC-2026-0575",
+    "RUSTSEC-2026-0576",
+    "RUSTSEC-2026-0577",
+    "RUSTSEC-2026-0578",
+    "RUSTSEC-2026-0579",
+    "RUSTSEC-2026-0580",
+    "RUSTSEC-2026-0581",
+    "RUSTSEC-2026-0582",
+]
