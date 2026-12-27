@@ -125,9 +125,14 @@ async fn nothing_arrived(x: &UnixListener) {
 
 const SOON: Duration = Duration::from_secs(5);
 
+/// The test servers share the X display numbers of this computer, and two
+/// picking one at the same moment make one of them refuse.
+static ONE_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// 6B.1: the local server gets the real cookie, the server never does.
 #[tokio::test]
 async fn forwards_with_the_cookie_replaced() {
+    let _one = ONE_AT_A_TIME.lock().await;
     let (server, connection) = connect(OPTIONS).await;
     let (x, settings) = x_server(&server);
     let (mut reader, writer, forwarding) = connection
@@ -163,6 +168,7 @@ async fn forwards_with_the_cookie_replaced() {
 
 #[tokio::test]
 async fn refuses_a_wrong_cookie_and_a_wrong_packet() {
+    let _one = ONE_AT_A_TIME.lock().await;
     let (server, connection) = connect(OPTIONS).await;
     let (x, settings) = x_server(&server);
     let (mut reader, writer, forwarding) = connection
@@ -186,6 +192,7 @@ async fn refuses_a_wrong_cookie_and_a_wrong_packet() {
 
 #[tokio::test]
 async fn limits_the_waiting_time_and_the_number_of_connections() {
+    let _one = ONE_AT_A_TIME.lock().await;
     let (server, connection) = connect(OPTIONS).await;
     let (x, settings) = x_server(&server);
     let (mut reader, writer, forwarding) = connection
@@ -213,6 +220,7 @@ async fn limits_the_waiting_time_and_the_number_of_connections() {
 
 #[tokio::test]
 async fn stops_accepting_after_the_given_time() {
+    let _one = ONE_AT_A_TIME.lock().await;
     let (server, connection) = connect(OPTIONS).await;
     let (x, mut settings) = x_server(&server);
     settings.accept_for = Some(Duration::from_secs(3));
@@ -236,6 +244,7 @@ async fn stops_accepting_after_the_given_time() {
 
 #[tokio::test]
 async fn is_off_unless_asked_and_a_refusal_leaves_the_shell() {
+    let _one = ONE_AT_A_TIME.lock().await;
     let (_server, connection) = connect(OPTIONS).await;
     let (mut reader, writer) = connection.shell(80, 24).await.expect("shell");
     assert_eq!(display_port(&mut reader, &writer).await, None);
@@ -255,6 +264,7 @@ async fn is_off_unless_asked_and_a_refusal_leaves_the_shell() {
 #[tokio::test]
 #[ignore = "needs Xvfb, xauth and xwd, as in the e2e image"]
 async fn a_real_x_program_reaches_a_real_x_server() {
+    let _one = ONE_AT_A_TIME.lock().await;
     use std::process::{Command, Stdio};
 
     let server = Server::start("X11Forwarding yes", ("ed25519", 0));
