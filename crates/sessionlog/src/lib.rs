@@ -233,20 +233,20 @@ impl Writer {
             Err(TryLockError::WouldBlock) => return Err(Error::Stopped),
             Err(TryLockError::Error(error)) => return Err(error.into()),
         }
-        let mut writer = Self {
-            file: new_file(&path)?,
+        // Header and start record in one write.
+        let mut bytes = header.to_vec();
+        bytes.extend_from_slice(&seal(&cipher, &header, 0, START, now, host.as_bytes())?);
+        let mut file = new_file(&path)?;
+        begin(&mut file, &path, &bytes)?;
+        Ok(Self {
+            file,
             path,
             cipher,
             header,
-            number: 0,
+            number: 1,
             stopped: false,
             _guard: guard,
-        };
-        // Header and start record in one write.
-        let mut bytes = header.to_vec();
-        bytes.extend_from_slice(&writer.record(START, now, host.as_bytes())?);
-        writer.put(&bytes)?;
-        Ok(writer)
+        })
     }
 
     pub fn path(&self) -> &Path {
@@ -283,19 +283,7 @@ impl Writer {
         if self.stopped {
             return Err(Error::Stopped);
         }
-        let mut sealed = Zeroizing::new(Vec::with_capacity(PREFIX + data.len() + TAG));
-        sealed.push(kind);
-        sealed.extend_from_slice(&time.to_be_bytes());
-        sealed.extend_from_slice(data);
-        let aad = bound(&self.header, self.number);
-        let nonce = self
-            .cipher
-            .seal_in_place_append_tag(Aad::from(aad.as_slice()), &mut *sealed)
-            .map_err(|_| Error::Crypto)?;
-        let length = u32::try_from(NONCE + sealed.len()).map_err(|_| Error::Crypto)?;
-        let mut record = length.to_be_bytes().to_vec();
-        record.extend_from_slice(nonce.as_ref());
-        record.extend_from_slice(&sealed);
+        let record = seal(&self.cipher, &self.header, self.number, kind, time, data)?;
         self.number += 1;
         Ok(record)
     }
@@ -308,6 +296,36 @@ impl Writer {
         })?;
         Ok(())
     }
+}
+
+/// The first write of a new log. When it fails the file, made just now, goes.
+fn begin(file: &mut File, path: &Path, bytes: &[u8]) -> io::Result<()> {
+    file.write_all(bytes).inspect_err(|_| {
+        let _ = fs::remove_file(path);
+    })
+}
+
+fn seal(
+    cipher: &RandomizedNonceKey,
+    header: &[u8; HEADER],
+    number: u64,
+    kind: u8,
+    time: u64,
+    data: &[u8],
+) -> Result<Vec<u8>, Error> {
+    let mut sealed = Zeroizing::new(Vec::with_capacity(PREFIX + data.len() + TAG));
+    sealed.push(kind);
+    sealed.extend_from_slice(&time.to_be_bytes());
+    sealed.extend_from_slice(data);
+    let aad = bound(header, number);
+    let nonce = cipher
+        .seal_in_place_append_tag(Aad::from(aad.as_slice()), &mut *sealed)
+        .map_err(|_| Error::Crypto)?;
+    let length = u32::try_from(NONCE + sealed.len()).map_err(|_| Error::Crypto)?;
+    let mut record = length.to_be_bytes().to_vec();
+    record.extend_from_slice(nonce.as_ref());
+    record.extend_from_slice(&sealed);
+    Ok(record)
 }
 
 /// How a log ends.
@@ -486,25 +504,31 @@ pub struct Summary {
     pub started: u64,
     /// Time of the last whole record.
     pub last: u64,
-    /// Closed properly. Only reading everything shows whether all is well.
-    pub complete: bool,
+    /// From the first and last records; only reading everything shows whether
+    /// all in between is well.
+    pub state: State,
 }
 
-/// Look at the first and last record only.
+/// Look at the first and last record only. When the last one does not open,
+/// read from the front for the last one that does.
 pub fn summary(path: &Path, key: &LogKey) -> Result<Summary, Error> {
-    let reader = Reader::open(path, key)?;
-    let mut file = reader.file;
+    let mut reader = Reader::open(path, key)?;
+    // Where reading from the front would go on.
+    let after_start = reader.file.stream_position()?;
+    let file = &mut reader.file;
     let size = file.seek(SeekFrom::End(0))?;
     let mut at = HEADER as u64;
     file.seek(SeekFrom::Start(at))?;
     let (mut last, mut number) = ((at, 0), 0);
+    let mut bad_length = false;
     // Only the lengths, jumping over the rest.
     while at + 4 <= size {
         let mut length = [0; 4];
         file.read_exact(&mut length)?;
         let length = u32::from_be_bytes(length);
         let end = at + 4 + u64::from(length);
-        if !(MIN_RECORD..=MAX_RECORD).contains(&(length as usize)) || end > size {
+        bad_length = !(MIN_RECORD..=MAX_RECORD).contains(&(length as usize));
+        if bad_length || end > size {
             break;
         }
         file.seek_relative(i64::from(length))?;
@@ -518,14 +542,32 @@ pub fn summary(path: &Path, key: &LogKey) -> Result<Summary, Error> {
     file.seek(SeekFrom::Start(last.0))?;
     let mut body = vec![0; last.1];
     file.read_exact(&mut body)?;
-    let record =
-        open_record(&reader.cipher, &reader.header, number - 1, &body).ok_or(Error::Damaged)?;
+    let (last, state) = match open_record(&reader.cipher, &reader.header, number - 1, &body) {
+        Some(record) => {
+            let state = match (record.kind == END, at == size) {
+                (true, true) => State::Complete,
+                // Something follows the end.
+                (true, false) => State::Damaged,
+                (false, _) if bad_length => State::Damaged,
+                (false, _) => State::Unfinished,
+            };
+            (record.time, state)
+        }
+        None => {
+            reader.file.seek(SeekFrom::Start(after_start))?;
+            let mut time = reader.started;
+            while let Next::Record(record) = reader.record()? {
+                time = record.time;
+            }
+            (time, State::Damaged)
+        }
+    };
     Ok(Summary {
         path: path.to_owned(),
         host: reader.host,
         started: reader.started,
-        last: record.time,
-        complete: record.kind == END && at == size,
+        last,
+        state,
     })
 }
 
@@ -568,4 +610,19 @@ pub fn list(directory: &Path, key: &LogKey) -> Result<Listing, Error> {
         .sort_by(|a, b| (a.started, &a.path).cmp(&(b.started, &b.path)));
     listing.unreadable.sort();
     Ok(listing)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_log_whose_first_write_fails_is_removed() {
+        let path = std::env::temp_dir().join(format!("sessionlog-begin-{}", std::process::id()));
+        fs::write(&path, "").expect("file");
+        // Open for reading only, so that writing fails.
+        let mut file = File::open(&path).expect("open");
+        assert!(begin(&mut file, &path, b"header").is_err());
+        assert!(!path.exists());
+    }
 }

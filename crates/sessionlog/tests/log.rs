@@ -51,7 +51,7 @@ fn what_is_written_comes_back_and_nothing_is_readable_on_disk() {
     let summary = summary(&path, &key).expect("summary");
     assert_eq!(summary.host, "router-a.example");
     assert_eq!((summary.started, summary.last), (1000, 1002));
-    assert!(summary.complete);
+    assert_eq!(summary.state, State::Complete);
     // Only the log itself is left; no lock and no temporary file.
     assert_eq!(fs::read_dir(&dir.0).expect("dir").count(), 1);
 }
@@ -89,7 +89,8 @@ fn a_cut_at_any_byte_gives_a_prefix_that_is_not_complete() {
         }
         assert!(b"one two three".starts_with(&out), "{length}");
         assert_eq!(reader.state(), Some(State::Unfinished), "{length}");
-        assert!(!summary(&path, &key).expect("summary").complete, "{length}");
+        let found = summary(&path, &key).expect("summary");
+        assert_eq!(found.state, State::Unfinished, "{length}");
     }
 }
 
@@ -157,7 +158,7 @@ fn a_crash_leaves_a_readable_unfinished_log() {
         (b"before the crash".to_vec(), State::Unfinished)
     );
     let found = summary(&path, &key).expect("summary");
-    assert_eq!((found.last, found.complete), (1001, false));
+    assert_eq!((found.last, found.state), (1001, State::Unfinished));
 }
 
 #[test]

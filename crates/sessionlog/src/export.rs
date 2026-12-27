@@ -80,7 +80,7 @@ impl Plain {
                 self.within = Within::Escape;
             }
             (_, '\x18' | '\x1a') => self.within = Within::Text,
-            (Within::String(_), '\x07' | '\u{9c}') => self.within = Within::Text,
+            (Within::String(_), '\x07') => self.within = Within::Text,
             // A string that is never ended must not hide what follows.
             (Within::String(length), c) if c != '\n' && c != '\r' && length < MAX_STRING => {
                 self.within = Within::String(length + 1);
@@ -89,8 +89,6 @@ impl Plain {
                 self.within = Within::Text;
                 self.text(c, out);
             }
-            (_, '\u{9b}') => self.within = Within::Sequence,
-            (_, '\u{90}' | '\u{98}' | '\u{9d}'..='\u{9f}') => self.within = Within::String(0),
             (Within::Escape, '[') => self.within = Within::Sequence,
             (Within::Escape, ']' | 'P' | 'X' | '^' | '_') => self.within = Within::String(0),
             (Within::Escape | Within::Intermediate, ' '..='/') => {
@@ -115,8 +113,9 @@ impl Plain {
             out.push('\n');
         }
         // Also left out: characters that reorder or hide text on screen.
-        let hidden = matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
-            | '\u{2066}'..='\u{2069}' | '\u{feff}');
+        let hidden = matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}'
+            | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{2069}'
+            | '\u{feff}' | '\u{e0000}'..='\u{e007f}');
         if matches!(c, '\n' | '\t') || !(c.is_control() || hidden) {
             out.push(c);
         }
@@ -190,7 +189,25 @@ mod tests {
     fn controls_go_and_line_ends_stay() {
         assert_eq!(plain(&[b"a\r\nb\rc\x00\x08\x07\td\x7f\r"]), "a\nb\nc\td\n");
         // C1 controls and characters that turn text around.
-        assert_eq!(plain(&["x\u{9b}31my\u{202e}z".as_bytes()]), "xyz");
+        // As on screen, a C1 control in UTF-8 starts nothing.
+        assert_eq!(plain(&["x\u{9b}31my\u{202e}z".as_bytes()]), "x31myz");
+    }
+
+    #[test]
+    fn invisible_characters_are_left_out() {
+        for c in [
+            '\u{ad}',
+            '\u{61c}',
+            '\u{180e}',
+            '\u{2060}',
+            '\u{2064}',
+            '\u{e0000}',
+            '\u{e0041}',
+            '\u{e007f}',
+        ] {
+            let input = format!("a{c}b");
+            assert_eq!(plain(&[input.as_bytes()]), "ab", "U+{:04X}", u32::from(c));
+        }
     }
 
     #[test]
