@@ -15,9 +15,9 @@ use ssh_manager::session::{Event, Session};
 use ssh_manager::storage::StoredPassword;
 
 /// Made for this run, so that no password is written in the source.
-fn secret(n: u32) -> String {
-    let now = std::time::UNIX_EPOCH.elapsed().expect("time").as_nanos();
-    format!("{n}-{now}-{}", std::process::id())
+/// A new random text every time.
+fn secret() -> String {
+    format!("{:?}", &vault::new_key_file().expect("random")[..16])
 }
 
 #[derive(Clone)]
@@ -176,7 +176,7 @@ fn run(
 
 fn device(interactive: bool) -> Device {
     Device {
-        password: secret(1),
+        password: secret(),
         interactive,
         tried: Arc::default(),
     }
@@ -206,7 +206,7 @@ fn a_password_is_asked_remembered_and_used() {
 fn a_wrong_password_is_not_remembered_and_other_hosts_get_nothing() {
     let device = device(false);
     let port = serve(device.clone());
-    let wrong = secret(2);
+    let wrong = secret();
     let (_, remembered, shown) = run(port, environment(Vec::new()), Some((wrong, true)));
     assert!(remembered.is_empty());
     assert!(shown.contains("did not accept"), "{shown}");

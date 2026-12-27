@@ -15,11 +15,11 @@ use ssh_manager::workspace::Workspace;
 use tokio::sync::{mpsc, watch};
 
 /// Made for this run, so that no password is written in the source.
-static PASSWORD: LazyLock<String> = LazyLock::new(|| secret(1));
+static PASSWORD: LazyLock<String> = LazyLock::new(|| secret());
 
-fn secret(n: u32) -> String {
-    let now = std::time::UNIX_EPOCH.elapsed().expect("time").as_nanos();
-    format!("{n}-{now}-{}", std::process::id())
+/// A new random text every time.
+fn secret() -> String {
+    format!("{:?}", &vault::new_key_file().expect("random")[..16])
 }
 
 struct Dir(PathBuf);
@@ -106,7 +106,7 @@ fn a_vault_is_made_once_and_opened_later() {
     type_into(&mut harness, &PASSWORD);
     harness.key_press(Key::Tab);
     harness.run();
-    type_into(&mut harness, &secret(2));
+    type_into(&mut harness, &secret());
     harness.get_by_label("Create").click();
     harness.run();
     harness.get_by_label("The two passwords differ.");
@@ -129,7 +129,7 @@ fn a_vault_is_made_once_and_opened_later() {
     let mut harness = workspace(&dir);
     harness.run();
     harness.get_by_label("Open the vault");
-    type_into(&mut harness, &secret(3));
+    type_into(&mut harness, &secret());
     harness.get_by_label("Open").click();
     harness.run();
     harness.get_by_label("Wrong password.");
@@ -214,7 +214,7 @@ fn the_log_has_no_secrets_and_favourites_are_kept() {
         "{text}"
     );
     assert!(!text.contains(PASSWORD.as_str()));
-    let other = secret(5);
+    let other = secret();
     storage.change_password(&other).expect("change");
     drop(storage);
     let storage = Storage::open(&dir.0, &other).expect("open");
