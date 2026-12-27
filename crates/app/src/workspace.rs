@@ -2,6 +2,7 @@
 
 use egui::{CentralPanel, Color32, Key, Modifiers, Panel, RichText, Ui};
 use inventory::ssh_config::{Config, Context};
+use linesender::Vendor;
 
 use crate::cli::Target;
 use crate::resolve::Environment;
@@ -39,11 +40,15 @@ impl Workspace {
     }
 
     /// Open a new tab with a session to `target`.
-    pub fn open(&mut self, target: Target, production: bool) {
-        let view = View {
+    /// The tag of the host decides the mark for production and the kind of
+    /// device for sending line by line.
+    pub fn open(&mut self, target: Target, tag: &str) {
+        let mut view = View {
             session: Some((self.connect)(&target)),
             ..View::default()
         };
+        view.lines.vendor = Vendor::from_tag(tag);
+        let production = sidebar::is_production(tag);
         let title = match &target.user {
             Some(user) => format!("{user}@{}", target.host),
             None => target.host.clone(),
@@ -94,7 +99,7 @@ impl Workspace {
             .show_inside(ui, |ui| self.sidebar.ui(ui))
             .inner;
         if let Some((target, tag)) = chosen {
-            self.open(target, sidebar::is_production(&tag));
+            self.open(target, &tag);
         }
         if !self.tabs.is_empty() {
             self.tab_bar(ui);
@@ -175,8 +180,8 @@ impl Workspace {
     }
 }
 
-/// Whether the configuration marks this target as production.
-pub fn marked_production(environment: &Environment, target: &Target) -> bool {
+/// The tag the configuration gives this target.
+pub fn tag_of(environment: &Environment, target: &Target) -> String {
     let config = Config {
         file: environment.home.join(".ssh").join("config"),
         context: Context {
@@ -186,5 +191,5 @@ pub fn marked_production(environment: &Environment, target: &Target) -> bool {
         exec: &|_| None,
     };
     let settings = config.lookup(&target.host, target.user.as_deref(), target.port);
-    sidebar::is_production(&settings.tag.unwrap_or_default())
+    settings.tag.unwrap_or_default()
 }

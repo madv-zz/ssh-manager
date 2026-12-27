@@ -6,7 +6,7 @@ use ssh_manager::resolve::Environment;
 use ssh_manager::session::Session;
 use ssh_manager::sidebar;
 use ssh_manager::window::View;
-use ssh_manager::workspace::{Tab, Workspace, marked_production};
+use ssh_manager::workspace::{Tab, Workspace, tag_of};
 
 struct App(Workspace);
 
@@ -80,8 +80,8 @@ fn run(start: Start) -> ExitCode {
                 });
             }
             Start::Connect(target) => {
-                let production = marked_production(&environment, &target);
-                workspace.open(target, production);
+                let tag = tag_of(&environment, &target);
+                workspace.open(target, &tag);
             }
         }
         App(workspace)

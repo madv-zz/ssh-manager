@@ -7,6 +7,7 @@ use egui::{
 use term::Terminal;
 use tokio::sync::oneshot;
 
+use crate::line_panel::LinePanel;
 use crate::session::{Event, Session};
 use crate::{input, mouse, view};
 
@@ -52,6 +53,7 @@ pub struct View {
     pub pointer: Pointer,
     /// The session ended; Enter may start a new one.
     pub ended: bool,
+    pub lines: LinePanel,
 }
 
 /// What the mouse handling remembers between frames.
@@ -76,6 +78,7 @@ impl Default for View {
             to_paste: None,
             pointer: Pointer::default(),
             ended: false,
+            lines: LinePanel::default(),
         }
     }
 }
@@ -84,6 +87,18 @@ impl View {
     /// Handle what the session sent. Also for tabs that are not shown.
     pub fn receive(&mut self, ui: &Ui) {
         self.receive_events(ui);
+        // Sending goes on also while another tab is shown.
+        if let Some(session) = &self.session {
+            let now = std::time::Instant::now();
+            if let Some(bytes) = self.lines.tick(now) {
+                let _ = session.input.send(bytes);
+                ui.ctx().request_repaint();
+            }
+            if let Some(deadline) = self.lines.deadline() {
+                ui.ctx()
+                    .request_repaint_after(deadline.saturating_duration_since(now));
+            }
+        }
     }
 
     pub fn ui(&mut self, ui: &mut Ui) {
@@ -93,6 +108,17 @@ impl View {
         }
         if self.search.is_some() {
             Panel::bottom("search").show_inside(ui, |ui| self.search_bar(ui));
+        }
+        if self.lines.open {
+            let live = self.session.is_some() && !self.ended;
+            let line = Panel::bottom("lines")
+                .resizable(true)
+                .default_size(180.0)
+                .show_inside(ui, |ui| self.lines.ui(ui, live))
+                .inner;
+            if let Some(bytes) = line {
+                self.send(bytes);
+            }
         }
         let frame = Frame::NONE.fill(view::BACKGROUND);
         CentralPanel::default().frame(frame).show_inside(ui, |ui| {
@@ -148,6 +174,14 @@ impl View {
                     self.search.get_or_insert_default();
                 }
                 UiEvent::Key {
+                    key,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } if key == Key::L && modifiers.ctrl && modifiers.shift => {
+                    self.lines.open = !self.lines.open;
+                }
+                UiEvent::Key {
                     key: key @ (Key::PageUp | Key::PageDown),
                     pressed: true,
                     modifiers,
@@ -183,6 +217,8 @@ impl View {
         let cursor_keys = self.terminal.application_cursor_keys();
         let bytes = input::to_bytes(&rest, held, cursor_keys);
         if !bytes.is_empty() {
+            // Typing by hand and sending lines do not mix.
+            self.lines.pause();
             self.send(bytes);
         }
     }
@@ -227,6 +263,10 @@ impl View {
                 }
                 if ui.button("Paste").clicked() {
                     decision = Some(true);
+                }
+                if ui.button("Line by line").clicked() {
+                    self.lines.load(&text);
+                    decision = Some(false);
                 }
             });
         });
@@ -290,6 +330,7 @@ impl View {
             match event {
                 Event::Output(bytes) => {
                     handled += bytes.len();
+                    self.lines.output(&bytes);
                     let reply = self.terminal.feed(&bytes);
                     if !reply.is_empty() {
                         let _ = session.input.send(reply);
@@ -320,6 +361,7 @@ impl View {
                     self.status = format!("{reason} Press Enter to connect again.");
                     self.question = None;
                     self.ended = true;
+                    self.lines.disconnected();
                 }
             }
         }

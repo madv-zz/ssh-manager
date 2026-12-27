@@ -224,3 +224,82 @@ fn the_search_bar_keeps_the_keys() {
     harness.run();
     assert!(harness.state().search.is_none());
 }
+
+fn drain(typed: &mut mpsc::UnboundedReceiver<Vec<u8>>) -> String {
+    std::iter::from_fn(|| typed.try_recv().ok())
+        .map(|b| String::from_utf8_lossy(&b).into_owned())
+        .collect()
+}
+
+fn output(events: &mpsc::Sender<FromSession>, text: &str) {
+    events
+        .try_send(FromSession::Output(text.as_bytes().to_vec()))
+        .expect("room");
+}
+
+/// 1E.5: one line per Ctrl+Enter; "Send all" waits for the prompt.
+#[test]
+fn sends_lines_from_the_panel() {
+    let (mut view, events, mut typed) = view();
+    view.lines.load("a\nb\nc\nd");
+    view.lines.vendor = linesender::Vendor::Cisco;
+    let mut harness = harness(view);
+    harness.run();
+    harness.key_press_modifiers(Modifiers::CTRL, Key::Enter);
+    harness.run();
+    assert_eq!(drain(&mut typed), "a\r");
+    harness.get_by_label("Send all").click();
+    harness.run();
+    assert_eq!(
+        drain(&mut typed),
+        "b\r",
+        "the line already sent is not repeated"
+    );
+    output(&events, "b\r\nrouter#");
+    harness.run();
+    assert_eq!(drain(&mut typed), "c\r");
+    output(&events, "c\r\n% Invalid input\r\nrouter#");
+    harness.run();
+    assert_eq!(drain(&mut typed), "");
+    harness.get_by_label("Stopped after 2 of 3 sent: error: % Invalid input");
+}
+
+/// Typing by hand pauses, and a lost connection stops for good.
+#[test]
+fn typing_or_losing_the_connection_holds_the_lines() {
+    let (mut view, events, mut typed) = view();
+    view.lines.load("a\nb");
+    view.lines.vendor = linesender::Vendor::Cisco;
+    view.lines.start(std::time::Instant::now());
+    let mut harness = harness(view);
+    harness.run();
+    assert_eq!(drain(&mut typed), "a\r");
+    // Click the terminal and type.
+    harness.event(Event::Text("x".into()));
+    harness.run();
+    assert_eq!(drain(&mut typed), "x");
+    assert_eq!(
+        harness.state().lines.state(),
+        Some(&linesender::State::Paused)
+    );
+    events
+        .try_send(FromSession::Closed("Session ended.".to_owned()))
+        .expect("room");
+    harness.run();
+    assert!(!harness.state().lines.running());
+    assert_eq!(drain(&mut typed), "");
+}
+
+/// The paste question can hand the block to the panel instead.
+#[test]
+fn a_pasted_block_can_go_line_by_line() {
+    let (view, _events, mut typed) = view();
+    let mut harness = harness(view);
+    harness.state_mut().paste("a\nb\n".to_owned());
+    harness.run();
+    harness.get_by_label("Line by line").click();
+    harness.run();
+    assert!(harness.state().lines.open);
+    assert_eq!(harness.state().lines.text, "a\nb\n");
+    assert_eq!(drain(&mut typed), "");
+}

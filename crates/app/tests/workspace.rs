@@ -95,7 +95,7 @@ fn searches_and_groups_a_thousand_hosts() {
 fn opens_switches_and_closes_tabs() {
     let (mut harness, remotes) = workspace();
     for name in ["a", "b", "c"] {
-        harness.state_mut().open(target(name), false);
+        harness.state_mut().open(target(name), "");
     }
     harness.run();
     assert_eq!(harness.state().active, 2);
@@ -117,8 +117,8 @@ fn opens_switches_and_closes_tabs() {
 #[test]
 fn typing_goes_where_it_should() {
     let (mut harness, remotes) = workspace();
-    harness.state_mut().open(target("a"), false);
-    harness.state_mut().open(target("b"), false);
+    harness.state_mut().open(target("a"), "");
+    harness.state_mut().open(target("b"), "");
     harness.run();
     harness.run();
     harness.event(Event::Text("x".into()));
@@ -136,7 +136,7 @@ fn typing_goes_where_it_should() {
 #[test]
 fn quick_connect_opens_a_tab_and_keeps_its_keys() {
     let (mut harness, remotes) = workspace();
-    harness.state_mut().open(target("a"), false);
+    harness.state_mut().open(target("a"), "");
     harness.run();
     harness.state_mut().sidebar.quick = "admin@new.example.com".to_owned();
     harness.run();
@@ -166,7 +166,7 @@ fn quick_connect_opens_a_tab_and_keeps_its_keys() {
 #[test]
 fn enter_reconnects_an_ended_tab() {
     let (mut harness, remotes) = workspace();
-    harness.state_mut().open(target("a"), false);
+    harness.state_mut().open(target("a"), "");
     harness.run();
     harness.key_press(Key::Enter);
     harness.run();
@@ -200,7 +200,7 @@ fn production_hosts_are_marked() {
         assert_eq!(is_production(tag), production, "{tag}");
     }
     let (mut harness, _remotes) = workspace();
-    harness.state_mut().open(target("core"), true);
+    harness.state_mut().open(target("core"), "production");
     harness.run();
     harness.get_by_label("PRODUCTION: core");
 }
