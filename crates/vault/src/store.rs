@@ -302,8 +302,9 @@ fn wrap(
 }
 
 fn password_slot(password: &str, content_key: &Key) -> Result<(Slot, Key), Error> {
-    let mut salt = [0; SALT];
-    rand::fill(&mut salt).map_err(|_| Error::Crypto)?;
+    let salt: [u8; SALT] = rand::generate(&rand::SystemRandom::new())
+        .map_err(|_| Error::Crypto)?
+        .expose();
     let wrapping = derive(password, &salt, DEFAULT_ITERATIONS);
     let parameters = Slot::password_parameters(DEFAULT_ITERATIONS, &salt);
     let slot = wrap(&wrapping, content_key, PASSWORD, 1, &parameters)?;
@@ -412,8 +413,16 @@ fn sync_directory(path: &Path) {
 mod tests {
     use super::*;
 
-    const PASSWORD_1: &str = "a first long password";
-    const PASSWORD_2: &str = "a second long password";
+    /// A password made for this run, so that none is written in the source.
+    fn password() -> String {
+        let random = rand::generate::<[u8; 16]>(&rand::SystemRandom::new());
+        random
+            .expect("random")
+            .expose()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
+    }
 
     /// A later version adds another way in; this one must keep it working.
     #[test]
@@ -423,7 +432,8 @@ mod tests {
         fs::create_dir_all(&dir).expect("dir");
         let path = dir.join("vault");
 
-        let mut vault = Vault::create(&path, PASSWORD_1).expect("create");
+        let (first, second) = (password(), password());
+        let mut vault = Vault::create(&path, &first).expect("create");
         let other_key = random_key().expect("key");
         let other = wrap(&other_key, &vault.key, 9, 1, b"its own parameters").expect("wrap");
         vault.slots.push(other);
@@ -431,12 +441,12 @@ mod tests {
         vault.save(b"content").expect("save");
         drop(vault);
 
-        let (mut vault, content) = Vault::open(&path, PASSWORD_1).expect("open");
+        let (mut vault, content) = Vault::open(&path, &first).expect("open");
         let old_key = vault.key.clone();
-        vault.change_password(PASSWORD_2, &content).expect("change");
+        vault.change_password(&second, &content).expect("change");
         drop(vault);
 
-        let (vault, content) = Vault::open(&path, PASSWORD_2).expect("open");
+        let (vault, content) = Vault::open(&path, &second).expect("open");
         assert_eq!(content.as_slice(), b"content");
         assert_ne!(*vault.key, *old_key, "an old copy gives away nothing new");
         assert_eq!(vault.slots.len(), 2);
