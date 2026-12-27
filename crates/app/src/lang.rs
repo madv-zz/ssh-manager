@@ -122,7 +122,7 @@ texts! {
     vault_recovered: "Saving was interrupted; the last complete copy was restored. Check your latest changes.", "Opslaan was onderbroken; de laatste complete kopie is teruggezet. Controleer je laatste wijzigingen.";
     storage_failed: "Cannot store: {}", "Opslaan lukt niet: {}";
     trust_remember: "Trust and remember", "Vertrouwen en onthouden";
-    keys: "Keys", "Sleutels";
+    keys: "Vault", "Kluis";
     no_keys: "No keys in the vault yet.", "Nog geen sleutels in de kluis.";
     key_hosts_hint: "use first for, e.g. *.lab", "eerst gebruiken voor, bv. *.lab";
     copy_public: "Copy public key", "Publieke sleutel kopiëren";
@@ -145,6 +145,18 @@ texts! {
     password_hosts_hint: "hosts, e.g. *.lab", "hosts, bv. *.lab";
     password_user_hint: "user (empty: any)", "gebruiker (leeg: elke)";
     add: "Add", "Toevoegen";
+    exceptions: "Exceptions for old algorithms", "Uitzonderingen voor oude algoritmes";
+    exception_reason: "reason", "reden";
+    exception_until: "until, YYYY-MM-DD", "tot en met, JJJJ-MM-DD";
+    expired: "expired", "verlopen";
+    needs_exception: "{}: the SSH configuration names old algorithms. They are only used with an exception that has not ended (Settings, Vault).", "{}: de SSH-configuratie noemt oude algoritmes. Die worden alleen gebruikt met een uitzondering die niet verlopen is (Instellingen, Kluis).";
+    change_password: "Change master password", "Hoofdwachtwoord wijzigen";
+    changed: "Changed.", "Gewijzigd.";
+    audit_log: "Audit log", "Logboek";
+    export: "Export", "Exporteren";
+    exported_to: "Written to {} (not encrypted).", "Geschreven naar {} (niet versleuteld).";
+    favourites: "Favourites", "Favorieten";
+    recent: "Recent", "Recent";
     too_many_jumps: "Too many jump hosts, or a loop.", "Te veel tussenstations, of een lus.";
     bad_jump: "Cannot read ProxyJump {}.", "ProxyJump {} is niet te lezen.";
     unsafe_name: "The host or user name has characters that are not safe in a command.", "De host- of gebruikersnaam bevat tekens die niet veilig zijn in een commando.";

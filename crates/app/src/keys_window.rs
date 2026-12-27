@@ -6,8 +6,10 @@ use egui::{ComboBox, Grid, TextEdit, Ui, Window};
 use ssh::keygen::{self, KeyError, KeyType, StoredForm};
 use zeroize::{Zeroize, Zeroizing};
 
-use crate::lang::Texts;
-use crate::storage::{Data, StoredKey, StoredPassword};
+use crate::date;
+use crate::gate::describe;
+use crate::lang::{Texts, fill};
+use crate::storage::{Data, Exception, Storage, StoredKey, StoredPassword};
 
 /// Larger than any private key file.
 const MAX_KEY_FILE: u64 = 64 * 1024;
@@ -22,6 +24,11 @@ pub struct KeysWindow {
     /// The key that is deleted on a second click.
     deleting: Option<usize>,
     new_password: StoredPassword,
+    new_exception: Exception,
+    master: String,
+    master_again: String,
+    /// What the last action on the vault said.
+    said: Option<String>,
     problem: Option<&'static str>,
 }
 
@@ -32,26 +39,41 @@ impl KeysWindow {
     }
 
     /// Returns true when the keys changed.
-    pub fn show(&mut self, ui: &Ui, data: &mut Data, texts: &Texts) -> bool {
+    pub fn show(&mut self, ui: &Ui, storage: &mut Storage, texts: &Texts) -> bool {
         let mut open = self.open;
         let mut changed = false;
         Window::new(texts.keys)
             .open(&mut open)
             .collapsible(false)
             .show(ui.ctx(), |ui| {
-                changed |= self.list(ui, &mut data.keys, texts);
-                changed |= self.add(ui, &mut data.keys, texts);
-                ui.separator();
-                changed |= self.passwords(ui, &mut data.passwords, texts);
-                ui.separator();
-                if let Some(problem) = self.problem {
-                    ui.colored_label(ui.visuals().error_fg_color, problem);
-                }
+                egui::ScrollArea::vertical()
+                    .max_height(420.0)
+                    .show(ui, |ui| {
+                        let data = &mut storage.data;
+                        let before = data.keys.len();
+                        changed |= self.list(ui, &mut data.keys, texts);
+                        if data.keys.len() < before {
+                            data.note("key deleted");
+                        }
+                        changed |= self.add(ui, data, texts);
+                        if let Some(problem) = self.problem {
+                            ui.colored_label(ui.visuals().error_fg_color, problem);
+                        }
+                        ui.separator();
+                        changed |= self.passwords(ui, data, texts);
+                        ui.separator();
+                        changed |= self.exceptions(ui, data, texts);
+                        ui.separator();
+                        self.vault(ui, storage, texts);
+                    });
             });
         self.open = open;
         if !open {
             self.passphrase.zeroize();
             self.new_password.password.zeroize();
+            self.master.zeroize();
+            self.master_again.zeroize();
+            self.said = None;
             self.deleting = None;
         }
         changed
@@ -97,7 +119,7 @@ impl KeysWindow {
         changed
     }
 
-    fn add(&mut self, ui: &mut Ui, keys: &mut Vec<StoredKey>, texts: &Texts) -> bool {
+    fn add(&mut self, ui: &mut Ui, data: &mut Data, texts: &Texts) -> bool {
         let mut made = None;
         ui.horizontal(|ui| {
             ui.label(texts.key_name);
@@ -134,19 +156,20 @@ impl KeysWindow {
                 self.problem = Some(problem);
                 false
             }
-            Some(Ok(form)) => self.keep(keys, form, texts),
+            Some(Ok(form)) => {
+                let kept = self.keep(&mut data.keys, form, texts);
+                if kept && let Some(key) = data.keys.last() {
+                    data.note(format!("key added: {}", key.name));
+                }
+                kept
+            }
         }
     }
 
-    fn passwords(
-        &mut self,
-        ui: &mut Ui,
-        passwords: &mut Vec<StoredPassword>,
-        texts: &Texts,
-    ) -> bool {
+    fn passwords(&mut self, ui: &mut Ui, data: &mut Data, texts: &Texts) -> bool {
         let mut delete = None;
         ui.strong(texts.passwords);
-        for (index, stored) in passwords.iter().enumerate() {
+        for (index, stored) in data.passwords.iter().enumerate() {
             ui.horizontal(|ui| {
                 ui.label(format!("{}  {}", stored.hosts, stored.user));
                 if ui.small_button(texts.delete).clicked() {
@@ -156,7 +179,8 @@ impl KeysWindow {
         }
         let mut changed = false;
         if let Some(index) = delete {
-            passwords.remove(index);
+            let gone = data.passwords.remove(index);
+            data.note(format!("password removed for {}", gone.hosts));
             changed = true;
         }
         let new = &mut self.new_password;
@@ -174,11 +198,103 @@ impl KeysWindow {
                 .add_enabled(complete, egui::Button::new(texts.add))
                 .clicked()
             {
-                passwords.push(std::mem::take(new));
+                let added = std::mem::take(new);
+                data.note(format!("password stored for {}", added.hosts));
+                data.passwords.push(added);
                 changed = true;
             }
         });
         changed
+    }
+
+    fn exceptions(&mut self, ui: &mut Ui, data: &mut Data, texts: &Texts) -> bool {
+        let today = date::date(date::now());
+        let mut delete = None;
+        ui.strong(texts.exceptions);
+        for (index, exception) in data.exceptions.iter().enumerate() {
+            ui.horizontal(|ui| {
+                let Exception {
+                    hosts,
+                    reason,
+                    until,
+                } = exception;
+                ui.label(format!("{hosts}  {until}  {reason}"));
+                if *until < today {
+                    ui.colored_label(ui.visuals().warn_fg_color, texts.expired);
+                }
+                if ui.small_button(texts.delete).clicked() {
+                    delete = Some(index);
+                }
+            });
+        }
+        let mut changed = false;
+        if let Some(index) = delete {
+            let gone = data.exceptions.remove(index);
+            data.note(format!("exception removed for {}", gone.hosts));
+            changed = true;
+        }
+        let new = &mut self.new_exception;
+        ui.horizontal(|ui| {
+            let field = |text| TextEdit::singleline(text).desired_width(140.0);
+            ui.add(field(&mut new.hosts).hint_text(texts.password_hosts_hint));
+            ui.add(field(&mut new.reason).hint_text(texts.exception_reason));
+            ui.add(field(&mut new.until).hint_text(texts.exception_until));
+            let complete = !new.hosts.trim().is_empty()
+                && !new.reason.trim().is_empty()
+                && date::is_date(&new.until)
+                && new.until >= today;
+            if ui
+                .add_enabled(complete, egui::Button::new(texts.add))
+                .clicked()
+            {
+                let added = std::mem::take(new);
+                data.note(format!(
+                    "exception added for {} until {}: {}",
+                    added.hosts, added.until, added.reason
+                ));
+                data.exceptions.push(added);
+                changed = true;
+            }
+        });
+        changed
+    }
+
+    /// The master password and the audit log.
+    fn vault(&mut self, ui: &mut Ui, storage: &mut Storage, texts: &Texts) {
+        ui.horizontal(|ui| {
+            let field = |text| {
+                TextEdit::singleline(text)
+                    .password(true)
+                    .desired_width(140.0)
+            };
+            ui.add(field(&mut self.master).hint_text(texts.password));
+            ui.add(field(&mut self.master_again).hint_text(texts.password_again));
+            if ui.button(texts.change_password).clicked() {
+                self.said = Some(if self.master != self.master_again {
+                    texts.passwords_differ.to_owned()
+                } else {
+                    storage.data.note("master password changed");
+                    match storage.change_password(&self.master) {
+                        Ok(()) => texts.changed.to_owned(),
+                        Err(error) => describe(&error, texts),
+                    }
+                });
+                self.master.zeroize();
+                self.master_again.zeroize();
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.label(texts.audit_log);
+            if ui.button(texts.export).clicked() {
+                self.said = Some(match storage.export_log() {
+                    Ok(path) => fill(texts.exported_to, &[&path.display().to_string()]),
+                    Err(error) => describe(&error, texts),
+                });
+            }
+        });
+        if let Some(said) = &self.said {
+            ui.label(said);
+        }
     }
 
     fn import(&mut self, texts: &Texts) -> Result<StoredForm, &'static str> {

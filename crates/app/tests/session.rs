@@ -12,7 +12,7 @@ use ssh_manager::cli::Target;
 use ssh_manager::prefs::Language;
 use ssh_manager::resolve::Environment;
 use ssh_manager::session::{Event, Session};
-use ssh_manager::storage::StoredKey;
+use ssh_manager::storage::{Exception, StoredKey};
 use support::{Server, user};
 
 /// A home directory with this configuration, inside the server's temp dir.
@@ -28,6 +28,7 @@ fn home(server: &Server, config: &str) -> Environment {
         known_hosts: String::new(),
         keys: Vec::new(),
         passwords: Vec::new(),
+        exceptions: Vec::new(),
     }
 }
 
@@ -355,6 +356,36 @@ fn logs_in_with_a_key_from_the_vault() {
         hosts: "bo*".to_owned(),
     }];
     assert!(!format!("{environment:?}").contains("PRIVATE KEY"));
+    let mut session = start("box", &environment);
+    send(&session, "exit");
+    assert_eq!(closing_reason(&mut session), "Session ended.");
+}
+
+/// 1H.6: old algorithms need an exception that has not ended.
+#[test]
+fn old_algorithms_need_a_valid_exception() {
+    // This server only speaks an old message authentication.
+    let server = Server::start("MACs hmac-sha1\nCiphers aes256-ctr", ("ed25519", 0));
+    let config = block("box", &server) + " MACs +hmac-sha1\n Tag vrp\n";
+    let mut environment = home(&server, &config);
+    known(&environment, &[&server]);
+    let exception = |hosts: &str, until: &str| Exception {
+        hosts: hosts.to_owned(),
+        reason: "old switch".to_owned(),
+        until: until.to_owned(),
+    };
+    for refused in [
+        vec![],
+        vec![exception("box", "2000-01-01")],
+        vec![exception("other", "2999-01-01")],
+        vec![exception("box", "someday")],
+    ] {
+        environment.exceptions = refused;
+        let mut session = start("box", &environment);
+        read_until(&mut session, "only used with an exception");
+        assert!(closing_reason(&mut session).contains("Connection failed"));
+    }
+    environment.exceptions = vec![exception("tag:vrp", "2999-01-01")];
     let mut session = start("box", &environment);
     send(&session, "exit");
     assert_eq!(closing_reason(&mut session), "Session ended.");

@@ -8,9 +8,10 @@ use hostlist::ssh_config::{Config, Context, Settings, expand_home};
 use ssh::{Policy, Security};
 
 use crate::cli::{Target, destination_of};
+use crate::date;
 use crate::lang::fill;
 use crate::prefs::Language;
-use crate::storage::{StoredKey, StoredPassword};
+use crate::storage::{Exception, StoredKey, StoredPassword};
 
 const MAX_JUMPS: usize = 8;
 
@@ -28,6 +29,7 @@ pub struct Environment {
     /// Keys from the vault.
     pub keys: Vec<StoredKey>,
     pub passwords: Vec<StoredPassword>,
+    pub exceptions: Vec<Exception>,
 }
 
 impl Environment {
@@ -46,6 +48,7 @@ impl Environment {
             known_hosts: String::new(),
             keys: Vec::new(),
             passwords: Vec::new(),
+            exceptions: Vec::new(),
         }
     }
 }
@@ -65,6 +68,8 @@ pub struct Hop {
     pub keys_after: Vec<StoredKey>,
     /// The stored password for this host and user.
     pub password: Option<StoredPassword>,
+    /// The configuration asks for old algorithms without a valid exception.
+    pub needs_exception: bool,
     /// Where the SSH agent listens, if it may be used.
     pub agent: Option<String>,
     pub security: Security,
@@ -256,19 +261,26 @@ fn hop(environment: &Environment, target: &Target, settings: &Settings) -> Hop {
         None => (host.clone(), port),
     };
 
+    let tag = settings.tag.clone().unwrap_or_default();
+    let today = date::date(date::now());
+    let excepted = environment.exceptions.iter().any(|e| {
+        names(&e.hosts, &target.host, &tag) && date::is_date(&e.until) && e.until >= today
+    });
+    let (security, needs_exception) = allowed(security(settings), excepted);
     Hop {
         name: target.host.clone(),
         host,
         port,
-        password: password_for(&environment.passwords, &target.host, &user),
+        password: password_for(&environment.passwords, &target.host, &tag, &user),
         user,
         identity_files,
         identities_only: settings.identities_only.unwrap_or(false) || target.key.is_some(),
         agent,
-        security: security(settings),
+        security,
+        needs_exception,
         known_hosts: known_hosts(&files) + &environment.known_hosts,
         known_as,
-        keys_first: keys_for(&environment.keys, &target.host),
+        keys_first: keys_for(&environment.keys, &target.host, &tag),
         keys_after: environment
             .keys
             .iter()
@@ -301,22 +313,42 @@ fn security(settings: &Settings) -> Security {
     }
 }
 
-fn password_for(stored: &[StoredPassword], host: &str, user: &str) -> Option<StoredPassword> {
+/// Old algorithms only with an exception. With one and nothing named in the
+/// configuration, all old ones are offered.
+fn allowed(configured: Security, excepted: bool) -> (Security, bool) {
+    let asks = configured.allow_old.iter().any(|name| ssh::is_old(name));
+    match (excepted, asks) {
+        (true, true) => (configured, false),
+        (true, false) => (Policy::Legacy.into(), false),
+        (false, asks) => (Policy::Strict.into(), asks),
+    }
+}
+
+fn password_for(
+    stored: &[StoredPassword],
+    host: &str,
+    tag: &str,
+    user: &str,
+) -> Option<StoredPassword> {
     stored
         .iter()
-        .find(|p| names(&p.hosts, host) && (p.user.is_empty() || p.user == user))
+        .find(|p| names(&p.hosts, host, tag) && (p.user.is_empty() || p.user == user))
         .cloned()
 }
 
-/// Whether a list of host patterns names this host. An empty one names none.
-fn names(patterns: &str, host: &str) -> bool {
-    let patterns = patterns.split([' ', ',']).filter(|p| !p.is_empty());
-    hostlist::matches_list(patterns, host)
+/// Whether a list of patterns names this host, by its name or, written as
+/// `tag:pattern`, by its tag. An empty list names none.
+fn names(patterns: &str, host: &str, tag: &str) -> bool {
+    let patterns = || patterns.split([' ', ',']).filter(|p| !p.is_empty());
+    let by_name = patterns().filter(|p| !p.starts_with("tag:"));
+    let by_tag = patterns().filter_map(|p| p.strip_prefix("tag:"));
+    hostlist::matches_list(by_name, host)
+        || (!tag.is_empty() && hostlist::matches_list(by_tag, tag))
 }
 
 /// The keys that name this host.
-fn keys_for(keys: &[StoredKey], host: &str) -> Vec<StoredKey> {
-    let named = |key: &&StoredKey| names(&key.hosts, host);
+fn keys_for(keys: &[StoredKey], host: &str, tag: &str) -> Vec<StoredKey> {
+    let named = |key: &&StoredKey| names(&key.hosts, host, tag);
     keys.iter().filter(named).cloned().collect()
 }
 

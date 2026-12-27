@@ -204,3 +204,18 @@ fn production_hosts_are_marked() {
     harness.run();
     harness.get_by_label("PRODUCTION: core");
 }
+
+/// 1H.8
+#[test]
+fn a_star_puts_a_host_on_top() {
+    let (mut harness, _remotes) = workspace();
+    harness.state_mut().sidebar.hosts = vec![host("alpha", "f", "", ""), host("beta", "f", "", "")];
+    harness.run();
+    assert!(harness.query_by_label("Favourites").is_none());
+    harness.get_all_by_label("☆").nth(1).expect("star").click();
+    harness.run();
+    harness.get_by_label("Favourites");
+    assert_eq!(harness.state().sidebar.favourites, ["beta"]);
+    // Once above the list and once in its folder.
+    assert_eq!(harness.get_all_by_label("★").count(), 2);
+}

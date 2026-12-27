@@ -32,3 +32,10 @@ Only AES-GCM in the SSH layer uses the FIPS module. Key exchange, ECDSA,
 Ed25519, RSA and AES-CTR come from other Rust libraries inside `russh`. An
 auditor who requires validated modules for the whole connection is not served
 by this design.
+
+## Exceptions in the program
+
+Old algorithms are only offered to a host with an exception in the vault: host
+patterns (or `tag:` patterns), a reason and a last day (UTC). Without one, also
+when the SSH configuration names them, the strict lists are used and the session
+says why. A connection without a vault has no exceptions.

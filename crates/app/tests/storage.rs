@@ -194,3 +194,30 @@ fn a_key_is_made_and_kept() {
     assert_eq!(storage.data.keys[0].name, "work");
     assert!(storage.data.keys[0].public.starts_with("ssh-ed25519 "));
 }
+
+/// 1H.7 and 1H.8
+#[test]
+fn the_log_has_no_secrets_and_favourites_are_kept() {
+    let dir = Dir::new("log");
+    let mut storage = Storage::create(&dir.0, &PASSWORD).expect("create");
+    storage.data.note("session opened: a@b\nforged line");
+    storage.data.favourites = vec!["core".to_owned()];
+    for name in ["a", "b", "a"] {
+        storage.data.used(name);
+    }
+    assert_eq!(storage.data.recent, ["a", "b"]);
+    let path = storage.export_log().expect("export");
+    let text = fs::read_to_string(path).expect("read");
+    assert_eq!(text.lines().count(), 1);
+    assert!(
+        text.ends_with("\tsession opened: a@b forged line\n"),
+        "{text}"
+    );
+    assert!(!text.contains(PASSWORD.as_str()));
+    let other = secret(5);
+    storage.change_password(&other).expect("change");
+    drop(storage);
+    let storage = Storage::open(&dir.0, &other).expect("open");
+    assert_eq!(storage.data.favourites, ["core"]);
+    assert_eq!(storage.data.log.len(), 1);
+}

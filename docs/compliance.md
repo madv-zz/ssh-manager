@@ -30,10 +30,10 @@ The application supports these; an organisation still has to operate them.
 
 | Control | How | State |
 |---|---|---|
-| 8.5 Secure authentication | key logins, host key checking | in place |
+| 8.5 Secure authentication | key and password logins, host key checking; old algorithms only as dated exception | in place |
 | 8.24 Use of cryptography | strict SSH lists; FIPS module for storage | SSH in place; vault: AES-256-GCM (SP 800-38D), PBKDF2-HMAC-SHA-256 (SP 800-132), keys from the FIPS module |
-| 5.17 Authentication information | master password, second factor | planned (1G, 1I) |
+| 5.17 Authentication information | master password (15+), keys and passwords only inside the vault | in place; second factor planned (1I) |
 | 8.10 Information deletion | wipe function | planned (1J) |
-| 8.15 Logging | audit log without secrets | planned (1H) |
+| 8.15 Logging | audit log without secrets inside the vault, export by the user | in place |
 | 8.8, 5.21 Vulnerabilities and suppliers | audit, deny, Dependabot, dependency review | in place |
 | 8.25, 8.28, 8.32 Secure development | tests with every change, CodeQL, fuzzing, protected main | in place |

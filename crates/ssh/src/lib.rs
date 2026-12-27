@@ -21,7 +21,7 @@ use russh::{ChannelMsg, Disconnect};
 use russh::{MethodKind, MethodSet};
 use tokio::io::{AsyncRead, AsyncWrite};
 
-pub use algorithms::{Policy, Security, preferred};
+pub use algorithms::{Policy, Security, is_old, preferred};
 pub use russh::keys;
 pub use shell::{ShellReader, ShellWriter};
 

@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use vault::Vault;
 use zeroize::Zeroizing;
 
+use crate::date;
 use crate::prefs::{Language, Prefs, Profile, theme_from_name, theme_name};
 
 const VAULT: &str = "vault";
@@ -97,6 +98,29 @@ impl std::fmt::Debug for StoredPassword {
     }
 }
 
+/// Old algorithms for some hosts, for a reason, until a date.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Exception {
+    pub hosts: String,
+    pub reason: String,
+    /// The last day it counts, `YYYY-MM-DD` in UTC.
+    pub until: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Entry {
+    /// Seconds since 1970.
+    pub at: u64,
+    /// Never anything secret.
+    pub what: String,
+}
+
+/// Older entries are dropped.
+const MAX_LOG: usize = 10_000;
+const MAX_RECENT: usize = 8;
+
 /// The content of the vault.
 #[derive(Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -107,9 +131,30 @@ pub struct Data {
     pub known_hosts: String,
     pub keys: Vec<StoredKey>,
     pub passwords: Vec<StoredPassword>,
+    pub exceptions: Vec<Exception>,
+    pub log: Vec<Entry>,
+    pub favourites: Vec<String>,
+    pub recent: Vec<String>,
 }
 
 impl Data {
+    /// Add a line to the audit log.
+    pub fn note(&mut self, what: impl Into<String>) {
+        // One entry is one line in the export.
+        let what = what.into().replace(char::is_control, " ");
+        self.log.push(Entry {
+            at: date::now(),
+            what,
+        });
+        let extra = self.log.len().saturating_sub(MAX_LOG);
+        self.log.drain(..extra);
+    }
+
+    /// Put a host in front of the recently used ones.
+    pub fn used(&mut self, host: &str) {
+        used(&mut self.recent, host);
+    }
+
     pub fn profile(&self) -> Option<Profile> {
         let wanted = self.profile.as_deref()?;
         Profile::ALL.into_iter().find(|p| p.name() == wanted)
@@ -134,6 +179,12 @@ impl From<io::Error> for Error {
     fn from(error: io::Error) -> Self {
         Self::Io(error)
     }
+}
+
+pub fn used(recent: &mut Vec<String>, host: &str) {
+    recent.retain(|name| name != host);
+    recent.insert(0, host.to_owned());
+    recent.truncate(MAX_RECENT);
 }
 
 pub struct Storage {
@@ -169,6 +220,25 @@ impl Storage {
             vault,
             data,
         })
+    }
+
+    pub fn change_password(&mut self, password: &str) -> Result<(), Error> {
+        let content = Zeroizing::new(toml::to_string(&self.data).map_err(|_| Error::Content)?);
+        self.vault.change_password(password, content.as_bytes())?;
+        Ok(())
+    }
+
+    /// Write the audit log as text into the data directory, readable.
+    pub fn export_log(&self) -> Result<PathBuf, Error> {
+        let path = self.directory.join("audit-log.txt");
+        let text: String = self
+            .data
+            .log
+            .iter()
+            .map(|entry| format!("{}\t{}\n", date::time(entry.at), entry.what))
+            .collect();
+        fs::write(&path, text)?;
+        Ok(path)
     }
 
     pub fn recovered(&self) -> bool {

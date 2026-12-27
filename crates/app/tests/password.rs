@@ -132,6 +132,7 @@ fn environment(passwords: Vec<StoredPassword>) -> Environment {
         known_hosts: String::new(),
         keys: Vec::new(),
         passwords,
+        exceptions: Vec::new(),
     }
 }
 

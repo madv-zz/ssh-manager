@@ -12,7 +12,7 @@ use crate::prefs::{Language, Prefs, Profile};
 use crate::resolve::Environment;
 use crate::session::Session;
 use crate::sidebar::{self, Sidebar};
-use crate::storage::{Appearance, Storage, StoredKey, StoredPassword};
+use crate::storage::{Appearance, Exception, Storage, StoredKey, StoredPassword, used};
 use crate::window::{View, dialog};
 
 const PRODUCTION: Color32 = Color32::from_rgb(0xb0, 0x20, 0x20);
@@ -30,6 +30,7 @@ pub struct Extras {
     pub known_hosts: String,
     pub keys: Vec<StoredKey>,
     pub passwords: Vec<StoredPassword>,
+    pub exceptions: Vec<Exception>,
 }
 
 /// Starts a session for a target; tests use one that only records.
@@ -84,6 +85,13 @@ impl Workspace {
         };
         view.lines.vendor = Vendor::from_tag(tag);
         let production = sidebar::is_production(tag);
+        if let Some(storage) = &mut self.storage {
+            let user = target.user.as_deref().unwrap_or_default();
+            storage
+                .data
+                .note(format!("session opened: {user}@{}", target.host));
+            self.dirty = true;
+        }
         let title = match &target.user {
             Some(user) => format!("{user}@{}", target.host),
             None => target.host.clone(),
@@ -161,7 +169,25 @@ impl Workspace {
             })
             .inner;
         if let Some((target, tag)) = chosen {
+            used(&mut self.sidebar.recent, &target.host);
+            if let Some(storage) = &mut self.storage {
+                storage.data.used(&target.host);
+                self.dirty = true;
+            }
             self.open(target, &tag);
+        }
+        if let Some(name) = self.sidebar.toggled.take() {
+            let favourites = &mut self.sidebar.favourites;
+            match favourites.iter().position(|f| *f == name) {
+                Some(at) => {
+                    favourites.remove(at);
+                }
+                None => favourites.push(name),
+            }
+            if let Some(storage) = &mut self.storage {
+                storage.data.favourites.clone_from(favourites);
+                self.dirty = true;
+            }
         }
         if !self.tabs.is_empty() {
             self.tab_bar(ui);
@@ -183,7 +209,7 @@ impl Workspace {
             && self.keys.open
         {
             let texts = self.prefs.texts();
-            self.dirty |= self.keys.show(ui, &mut storage.data, texts);
+            self.dirty |= self.keys.show(ui, storage, texts);
         }
         self.store();
     }
@@ -200,6 +226,11 @@ impl Workspace {
                 .storage
                 .as_ref()
                 .map(|s| s.data.passwords.clone())
+                .unwrap_or_default(),
+            exceptions: self
+                .storage
+                .as_ref()
+                .map(|s| s.data.exceptions.clone())
                 .unwrap_or_default(),
             known_hosts: self
                 .storage
@@ -235,7 +266,12 @@ impl Workspace {
             if storage.recovered() {
                 self.notice = Some(texts.vault_recovered.to_owned());
             }
-            self.storage = Some(*storage);
+            self.sidebar.favourites.clone_from(&storage.data.favourites);
+            self.sidebar.recent.clone_from(&storage.data.recent);
+            let mut storage = *storage;
+            storage.data.note("vault opened");
+            self.dirty = true;
+            self.storage = Some(storage);
         }
         // Tabs from the command line waited for this.
         let waiting: Vec<usize> = (0..self.tabs.len()).collect();
@@ -270,9 +306,16 @@ impl Workspace {
             // The newer one replaces the older.
             let old = &mut storage.data.passwords;
             old.retain(|p| p.hosts != password.hosts || p.user != password.user);
-            old.push(password);
+            old.push(password.clone());
+            storage
+                .data
+                .note(format!("password stored for {}", password.hosts));
         }
         let mut changed = !remember.is_empty() || std::mem::take(&mut self.dirty);
+        for line in remember.lines() {
+            let host = line.split(' ').next().unwrap_or_default();
+            storage.data.note(format!("host key remembered: {host}"));
+        }
         storage.data.known_hosts.push_str(&remember);
         if !self.ask_profile {
             let profile = Some(self.prefs.profile.name().to_owned());

@@ -143,6 +143,12 @@ async fn run(
     // The earlier connections carry the later ones and have to stay.
     let mut chain: Vec<Connection> = Vec::new();
     for (index, hop) in plan.hops.iter().enumerate() {
+        if hop.needs_exception {
+            let name: String = hop.name.chars().filter(|c| !c.is_control()).collect();
+            let text = fill(texts.needs_exception, &[&name]);
+            let text = format!("\x1b[33m{text}\x1b[0m\r\n");
+            report.send(Event::Output(text.into_bytes())).await;
+        }
         let (check, refusal) = host_check(hop, &report, texts);
         let security = hop.security.clone();
         let opened = match (chain.last(), &plan.proxy_command) {

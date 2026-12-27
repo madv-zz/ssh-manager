@@ -1,6 +1,7 @@
 //! The application: one window with one terminal.
 
 pub mod cli;
+pub mod date;
 pub mod gate;
 pub mod input;
 pub mod keys_window;

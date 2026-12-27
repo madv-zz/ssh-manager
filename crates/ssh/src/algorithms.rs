@@ -100,6 +100,14 @@ impl Security {
 }
 
 /// The algorithm lists, strongest first.
+/// Whether this algorithm is only offered as an exception.
+pub fn is_old(name: &str) -> bool {
+    name == "ssh-rsa"
+        || OLD_KEX.iter().any(|n| n.as_ref() == name)
+        || OLD_CIPHERS.iter().any(|n| n.as_ref() == name)
+        || OLD_MACS.iter().any(|n| n.as_ref() == name)
+}
+
 pub fn preferred(security: &Security) -> Preferred {
     let mut kex = KEX.to_vec();
     let mut keys = HOST_KEYS.to_vec();

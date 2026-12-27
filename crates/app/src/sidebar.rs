@@ -119,6 +119,11 @@ pub struct Sidebar {
     pub search: String,
     pub quick: String,
     pub grouping: Grouping,
+    /// Names of hosts, kept by the window.
+    pub favourites: Vec<String>,
+    pub recent: Vec<String>,
+    /// A star that was clicked.
+    pub toggled: Option<String>,
 }
 
 impl Sidebar {
@@ -141,7 +146,22 @@ impl Sidebar {
             ui.selectable_value(&mut self.grouping, Grouping::Tag, texts.group_tag);
         });
         ui.separator();
-        let lines = lines(&self.hosts, &self.search, self.grouping);
+        let mut lines = lines(&self.hosts, &self.search, self.grouping);
+        // Above the groups, unless searching.
+        if self.search.trim().is_empty() {
+            let pick = |title: &str, names: &[String]| -> Vec<Line> {
+                let found: Vec<Line> = names
+                    .iter()
+                    .filter_map(|name| self.hosts.iter().position(|h| &h.name == name))
+                    .map(Line::Host)
+                    .collect();
+                let title = (!found.is_empty()).then(|| Line::Group(title.to_owned()));
+                title.into_iter().chain(found).collect()
+            };
+            let mut first = pick(texts.favourites, &self.favourites);
+            first.extend(pick(texts.recent, &self.recent));
+            lines.splice(0..0, first);
+        }
         let height = ui.spacing().interact_size.y;
         // Only the visible lines are built, so a long list costs little.
         ScrollArea::vertical().auto_shrink(false).show_rows(
@@ -157,13 +177,23 @@ impl Sidebar {
                         }
                         Line::Host(index) => {
                             let host = &self.hosts[*index];
-                            if ui.button(&host.name).on_hover_text(&host.address).clicked() {
-                                let target = Target {
-                                    host: host.name.clone(),
-                                    ..Target::default()
+                            ui.horizontal(|ui| {
+                                let star = if self.favourites.contains(&host.name) {
+                                    "★"
+                                } else {
+                                    "☆"
                                 };
-                                chosen = Some((target, host.tag.clone()));
-                            }
+                                if ui.small_button(star).clicked() {
+                                    self.toggled = Some(host.name.clone());
+                                }
+                                if ui.button(&host.name).on_hover_text(&host.address).clicked() {
+                                    let target = Target {
+                                        host: host.name.clone(),
+                                        ..Target::default()
+                                    };
+                                    chosen = Some((target, host.tag.clone()));
+                                }
+                            });
                         }
                     }
                 }
