@@ -10,6 +10,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+import = { path = "../import" }
 aws-lc-rs = { version = "1.20", default-features = false, features = ["fips"] }
 base64ct = { version = "1", default-features = false, features = ["alloc"] }
 zeroize = { version = "1", default-features = false, features = ["alloc"] }
@@ -21,4 +22,6 @@ tokio = { version = "1", default-features = false, features = ["rt", "net", "tim
 
 [dev-dependencies]
 vault = { path = "../vault" }
+# Writes made-up .ppk files to read back. Locked already, through russh.
+argon2 = { version = "0.6", default-features = false, features = ["alloc"] }
 tokio = { version = "1", default-features = false, features = ["rt", "macros", "time"] }

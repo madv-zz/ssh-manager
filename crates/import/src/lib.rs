@@ -5,6 +5,7 @@
 //! skipped and reported, and nothing from a file is ever run.
 
 pub mod mobaxterm;
+pub mod ppk;
 pub mod putty;
 mod text;
 pub mod xshell;

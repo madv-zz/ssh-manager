@@ -23,6 +23,10 @@ fallback. Published AES-256-GCM and PBKDF2 test vectors run in CI.
   documentation is inconsistent about this.
 - The window library brings `ttf-parser`, which is no longer maintained
   (RUSTSEC-2026-0192, no known vulnerability). Accepted until it can be removed.
+- Reading a `.ppk` key uses SHA-1 (version 2), Argon2 (version 3) and AES-CBC
+  from the RustCrypto libraries inside the SSH library, not from the FIPS
+  module: the file format fixes them. Only used once, to take a key into the
+  vault; the files ask at most 256 MiB and a few seconds (`crates/import`).
 
 ## Controls (ISO 27001:2022 annex A)
 

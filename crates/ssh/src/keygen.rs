@@ -5,6 +5,7 @@ use aws_lc_rs::signature::{
     EcdsaSigningAlgorithm, Ed25519KeyPair,
 };
 use base64ct::{Base64, Encoding};
+use import::ppk;
 use russh::keys::{self, PrivateKey, ssh_key::LineEnding};
 use zeroize::Zeroizing;
 
@@ -78,6 +79,13 @@ pub fn generate(kind: KeyType, comment: &str) -> Result<StoredForm, KeyError> {
 
 /// Read a key file's content, with its passphrase if it has one.
 pub fn import(text: &str, passphrase: Option<&str>, comment: &str) -> Result<StoredForm, KeyError> {
+    if text.trim_start().starts_with(ppk::HEADER) {
+        // Before the library spends the memory and time the file asks for.
+        let info = ppk::inspect(text).map_err(|_| KeyError::Unreadable)?;
+        if info.encrypted && passphrase.is_none() {
+            return Err(KeyError::NeedsPassphrase);
+        }
+    }
     match keys::decode_secret_key(text, passphrase) {
         Ok(key) => stored(key, comment),
         Err(keys::Error::KeyIsEncrypted) => Err(KeyError::NeedsPassphrase),
