@@ -27,6 +27,7 @@ Version for the basics phase. It is updated at the end of every block.
 | The vault file is changed | every byte is authenticated | |
 | An old copy of the vault is put back | none: there is no state outside the file | accepted |
 | An old copy and an old password | changing the password replaces the content key | the old copy itself stays readable with the old password |
+| A shared list that was tampered with | nothing changes without acceptance; another address, jump host or old algorithm is marked and not accepted in bulk; strict parsing, size limits, fuzzed | a list is not signed; "administrators only" is advice (`shared-lists.md`) |
 
 ## Outside what the program can do
 
