@@ -78,6 +78,14 @@ Built as a library (`crates/sessionlog`); the program does not log yet.
   the end, so a power cut can lose the last part.
 - Files are made readable for the owner only (on Windows: the rights of the
   folder).
+- Retention (90 days unless changed) removes only files that open with the log
+  key and are not being written. It trusts the clock of the computer: a clock
+  set far ahead removes logs early. Removing is not wiping; what stays on the
+  disk is encrypted.
+- Export writes readable text where the user says, never over an existing file
+  and without a temporary file. Escape sequences and control characters are
+  left out, so showing the file cannot steer a terminal. That file is outside
+  the protection of the program and outside retention.
 
 ## Serial and telnet
 

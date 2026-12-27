@@ -23,6 +23,12 @@
 //! The log key is 32 random bytes of its own, to be kept inside the vault, so
 //! that logs stay readable when the content key of the vault changes.
 
+mod export;
+mod retention;
+
+pub use export::export;
+pub use retention::{DEFAULT_DAYS, Pruned, prune};
+
 use std::fmt;
 use std::fs::{self, DirBuilder, File, OpenOptions, TryLockError};
 use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
