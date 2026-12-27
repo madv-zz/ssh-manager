@@ -12,9 +12,12 @@ use ssh::known_hosts::{Recorded, Verdict};
 use ssh::{Connection, HostCheck};
 use tokio::sync::{mpsc, oneshot, watch};
 
+use zeroize::Zeroizing;
+
 use crate::cli::Target;
 use crate::lang::{Texts, fill};
 use crate::resolve::{self, Environment, Hop, Plan, Problem};
+use crate::storage::StoredPassword;
 use ssh::keygen;
 
 /// What the session tells the window.
@@ -37,6 +40,14 @@ pub enum Event {
         command: String,
         answer: oneshot::Sender<bool>,
     },
+    /// The server offers to take a password. Dropping `answer` gives up.
+    Password {
+        host: String,
+        user: String,
+        answer: oneshot::Sender<(String, bool)>,
+    },
+    /// A typed password that worked and was asked to be remembered.
+    Remember(StoredPassword),
     Output(Vec<u8>),
     /// The session is over; the text says why.
     Closed(String),
@@ -429,10 +440,59 @@ async fn login(
             }
         }
     }
+    if connection.password_may_work() {
+        match login_with_password(connection, hop, report).await {
+            Ok(true) => return Ok(()),
+            Ok(false) => {}
+            Err(error) => last = Some(error),
+        }
+    }
     Err(match last {
         Some(error) => explain(&hop.name, error, &Refusal::default(), texts),
         None => fill(texts.no_key, &[&hop.name]),
     })
+}
+
+/// The stored password first, then one that is typed. It only goes into the
+/// login of the protocol, never to a terminal. False when there was none.
+async fn login_with_password(
+    connection: &mut Connection,
+    hop: &Hop,
+    report: &Report,
+) -> Result<bool, ssh::Error> {
+    if let Some(stored) = &hop.password {
+        match connection
+            .login_with_password(&hop.user, &stored.password)
+            .await
+        {
+            Ok(()) => return Ok(true),
+            Err(ssh::Error::AuthRefused) if connection.password_may_work() => {}
+            Err(error) => return Err(error),
+        }
+    }
+    let (answer, typed) = oneshot::channel();
+    let question = Event::Password {
+        host: hop.name.clone(),
+        user: hop.user.clone(),
+        answer,
+    };
+    if !report.send(question).await {
+        return Ok(false);
+    }
+    let Ok((password, remember)) = typed.await else {
+        return Ok(false);
+    };
+    let password = Zeroizing::new(password);
+    connection.login_with_password(&hop.user, &password).await?;
+    if remember {
+        let stored = StoredPassword {
+            hosts: hop.name.clone(),
+            user: hop.user.clone(),
+            password: password.to_string(),
+        };
+        report.send(Event::Remember(stored)).await;
+    }
+    Ok(true)
 }
 
 async fn load_key(path: &Path, report: &Report, texts: &Texts) -> Result<PrivateKey, String> {

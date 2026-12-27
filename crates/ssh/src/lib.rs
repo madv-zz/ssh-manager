@@ -11,12 +11,14 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use russh::client::KeyboardInteractiveAuthResponse;
 use russh::client::{self, AuthResult, Handle};
 use russh::keys::agent::client::AgentClient;
 use russh::keys::{
     Algorithm, HashAlg, PrivateKey, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate,
 };
 use russh::{ChannelMsg, Disconnect};
+use russh::{MethodKind, MethodSet};
 use tokio::io::{AsyncRead, AsyncWrite};
 
 pub use algorithms::{Policy, Security, preferred};
@@ -138,6 +140,8 @@ fn bits(number: &[u8]) -> usize {
 pub struct Connection {
     handle: Handle<Verifier>,
     security: Security,
+    /// The ways to log in the server still offers, once it has said.
+    offered: Option<MethodSet>,
 }
 
 impl Connection {
@@ -206,7 +210,11 @@ impl Connection {
                 }
             }
         };
-        Ok(Self { handle, security })
+        Ok(Self {
+            handle,
+            security,
+            offered: None,
+        })
     }
 
     /// Start an interactive shell in a terminal of the given size.
@@ -236,7 +244,9 @@ impl Connection {
         }
         let hash = self.hash_for(&key.algorithm()).await?;
         let key = PrivateKeyWithHashAlg::new(Arc::new(key), hash);
-        accepted(self.handle.authenticate_publickey(user, key).await?)
+        let result = self.handle.authenticate_publickey(user, key).await?;
+        self.note(&result);
+        accepted(result)
     }
 
     /// Log in with a key the SSH agent holds; the private part stays there.
@@ -259,11 +269,78 @@ impl Connection {
             .await
             // The agent refused to sign, or went away.
             .map_err(|_| Error::AuthRefused)?;
+        self.note(&result);
         accepted(result)
     }
 
+    /// Whether a password may still work. Unknown before the first attempt.
+    pub fn password_may_work(&self) -> bool {
+        self.offered.as_ref().is_none_or(|methods| {
+            methods.contains(&MethodKind::Password)
+                || methods.contains(&MethodKind::KeyboardInteractive)
+        })
+    }
+
+    fn note(&mut self, result: &AuthResult) {
+        if let AuthResult::Failure {
+            remaining_methods, ..
+        } = result
+        {
+            self.offered = Some(remaining_methods.clone());
+        }
+    }
+
+    fn only_interactive(&self) -> bool {
+        self.offered.as_ref().is_some_and(|methods| {
+            !methods.contains(&MethodKind::Password)
+                && methods.contains(&MethodKind::KeyboardInteractive)
+        })
+    }
+
+    /// One attempt, by the `password` method or, for servers that only have
+    /// that, by answering their one hidden question.
     pub async fn login_with_password(&mut self, user: &str, password: &str) -> Result<(), Error> {
-        accepted(self.handle.authenticate_password(user, password).await?)
+        if !self.only_interactive() {
+            let result = self.handle.authenticate_password(user, password).await?;
+            self.note(&result);
+            // The refusal may say the server wants it asked the other way.
+            if result.success() || !self.only_interactive() {
+                return accepted(result);
+            }
+        }
+        self.answer_prompt(user, password).await
+    }
+
+    async fn answer_prompt(&mut self, user: &str, password: &str) -> Result<(), Error> {
+        let mut reply = self
+            .handle
+            .authenticate_keyboard_interactive_start(user, None::<String>)
+            .await?;
+        let mut answered = false;
+        // A server may send questions without any; do not follow for ever.
+        for _ in 0..4 {
+            let answers = match reply {
+                KeyboardInteractiveAuthResponse::Success => return Ok(()),
+                KeyboardInteractiveAuthResponse::Failure { .. } => break,
+                KeyboardInteractiveAuthResponse::InfoRequest { prompts, .. } => {
+                    match prompts.as_slice() {
+                        [] => Vec::new(),
+                        // Only a single question whose answer is not shown is
+                        // taken to ask for the password, and only once.
+                        [prompt] if !prompt.echo && !answered => {
+                            answered = true;
+                            vec![password.to_owned()]
+                        }
+                        _ => break,
+                    }
+                }
+            };
+            reply = self
+                .handle
+                .authenticate_keyboard_interactive_respond(answers)
+                .await?;
+        }
+        Err(Error::AuthRefused)
     }
 
     /// Run one command and collect its standard output.

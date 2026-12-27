@@ -11,6 +11,7 @@ use crate::lang::{Texts, fill};
 use crate::line_panel::LinePanel;
 use crate::prefs::Prefs;
 use crate::session::{Event, Session};
+use crate::storage::StoredPassword;
 use crate::{input, mouse, view};
 
 pub const SCROLLBACK: usize = 10_000;
@@ -28,6 +29,13 @@ pub enum Question {
     Command {
         command: String,
         answer: oneshot::Sender<bool>,
+    },
+    Password {
+        host: String,
+        user: String,
+        typed: String,
+        remember: bool,
+        answer: oneshot::Sender<(String, bool)>,
     },
     Passphrase {
         file: String,
@@ -62,6 +70,7 @@ pub struct View {
     pub can_remember: bool,
     /// Host key lines the user chose to remember, to be stored.
     pub remember: Vec<String>,
+    pub remember_passwords: Vec<StoredPassword>,
 }
 
 /// What the mouse handling remembers between frames.
@@ -90,6 +99,7 @@ impl Default for View {
             prefs: Prefs::default(),
             can_remember: false,
             remember: Vec::new(),
+            remember_passwords: Vec::new(),
         }
     }
 }
@@ -371,6 +381,16 @@ impl View {
                 Event::Command { command, answer } => {
                     self.question = Some(Question::Command { command, answer });
                 }
+                Event::Password { host, user, answer } => {
+                    self.question = Some(Question::Password {
+                        host,
+                        user,
+                        typed: String::new(),
+                        remember: false,
+                        answer,
+                    });
+                }
+                Event::Remember(password) => self.remember_passwords.push(password),
                 Event::Passphrase { file, answer } => {
                     self.question = Some(Question::Passphrase {
                         file,
@@ -484,6 +504,43 @@ impl View {
                         None
                     }
                     None => Some(Question::Command { command, answer }),
+                }
+            }
+            Question::Password {
+                host,
+                user,
+                mut typed,
+                mut remember,
+                answer,
+            } => {
+                let mut done = false;
+                let can_remember = self.can_remember;
+                dialog(ui, texts.password_title, |ui| {
+                    ui.label(fill(texts.password_for, &[&host, &user]));
+                    let field = ui.add(TextEdit::singleline(&mut typed).password(true));
+                    if field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                        done = true;
+                    } else if ui.memory(|m| m.focused().is_none()) {
+                        field.request_focus();
+                    }
+                    if can_remember {
+                        ui.checkbox(&mut remember, texts.remember_password);
+                    }
+                    done |= ui.button(texts.log_in).clicked();
+                });
+                if cancelled {
+                    None
+                } else if done {
+                    let _ = answer.send((typed, remember));
+                    None
+                } else {
+                    Some(Question::Password {
+                        host,
+                        user,
+                        typed,
+                        remember,
+                        answer,
+                    })
                 }
             }
             Question::Passphrase {

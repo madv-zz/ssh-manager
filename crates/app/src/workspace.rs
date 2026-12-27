@@ -12,7 +12,7 @@ use crate::prefs::{Language, Prefs, Profile};
 use crate::resolve::Environment;
 use crate::session::Session;
 use crate::sidebar::{self, Sidebar};
-use crate::storage::{Appearance, Storage, StoredKey};
+use crate::storage::{Appearance, Storage, StoredKey, StoredPassword};
 use crate::window::{View, dialog};
 
 const PRODUCTION: Color32 = Color32::from_rgb(0xb0, 0x20, 0x20);
@@ -29,6 +29,7 @@ pub struct Extras {
     pub language: Language,
     pub known_hosts: String,
     pub keys: Vec<StoredKey>,
+    pub passwords: Vec<StoredPassword>,
 }
 
 /// Starts a session for a target; tests use one that only records.
@@ -182,7 +183,7 @@ impl Workspace {
             && self.keys.open
         {
             let texts = self.prefs.texts();
-            self.dirty |= self.keys.show(ui, &mut storage.data.keys, texts);
+            self.dirty |= self.keys.show(ui, &mut storage.data, texts);
         }
         self.store();
     }
@@ -194,6 +195,11 @@ impl Workspace {
                 .storage
                 .as_ref()
                 .map(|s| s.data.keys.clone())
+                .unwrap_or_default(),
+            passwords: self
+                .storage
+                .as_ref()
+                .map(|s| s.data.passwords.clone())
                 .unwrap_or_default(),
             known_hosts: self
                 .storage
@@ -251,9 +257,21 @@ impl Workspace {
             .iter_mut()
             .flat_map(|tab| tab.view.remember.drain(..))
             .collect();
+        let passwords: Vec<StoredPassword> = self
+            .tabs
+            .iter_mut()
+            .flat_map(|tab| tab.view.remember_passwords.drain(..))
+            .collect();
         let Some(storage) = &mut self.storage else {
             return;
         };
+        self.dirty |= !passwords.is_empty();
+        for password in passwords {
+            // The newer one replaces the older.
+            let old = &mut storage.data.passwords;
+            old.retain(|p| p.hosts != password.hosts || p.user != password.user);
+            old.push(password);
+        }
         let mut changed = !remember.is_empty() || std::mem::take(&mut self.dirty);
         storage.data.known_hosts.push_str(&remember);
         if !self.ask_profile {

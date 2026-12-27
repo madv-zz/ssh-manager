@@ -3322,6 +3322,7 @@ dependencies = [
  "egui_software_backend",
  "hostlist",
  "linesender",
+ "russh",
  "serde",
  "ssh",
  "sys-locale",

@@ -77,6 +77,26 @@ impl std::fmt::Debug for StoredKey {
     }
 }
 
+/// A password for the login prompt of the SSH protocol, nothing else.
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StoredPassword {
+    /// Host patterns; a password without one is never used.
+    pub hosts: String,
+    /// Empty: any user.
+    pub user: String,
+    pub password: String,
+}
+
+impl std::fmt::Debug for StoredPassword {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StoredPassword")
+            .field("hosts", &self.hosts)
+            .field("user", &self.user)
+            .finish_non_exhaustive()
+    }
+}
+
 /// The content of the vault.
 #[derive(Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -86,6 +106,7 @@ pub struct Data {
     /// Host keys the user chose to remember, in `known_hosts` form.
     pub known_hosts: String,
     pub keys: Vec<StoredKey>,
+    pub passwords: Vec<StoredPassword>,
 }
 
 impl Data {

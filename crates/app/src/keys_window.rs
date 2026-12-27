@@ -7,7 +7,7 @@ use ssh::keygen::{self, KeyError, KeyType, StoredForm};
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::lang::Texts;
-use crate::storage::StoredKey;
+use crate::storage::{Data, StoredKey, StoredPassword};
 
 /// Larger than any private key file.
 const MAX_KEY_FILE: u64 = 64 * 1024;
@@ -21,6 +21,7 @@ pub struct KeysWindow {
     passphrase: String,
     /// The key that is deleted on a second click.
     deleting: Option<usize>,
+    new_password: StoredPassword,
     problem: Option<&'static str>,
 }
 
@@ -31,16 +32,18 @@ impl KeysWindow {
     }
 
     /// Returns true when the keys changed.
-    pub fn show(&mut self, ui: &Ui, keys: &mut Vec<StoredKey>, texts: &Texts) -> bool {
+    pub fn show(&mut self, ui: &Ui, data: &mut Data, texts: &Texts) -> bool {
         let mut open = self.open;
         let mut changed = false;
         Window::new(texts.keys)
             .open(&mut open)
             .collapsible(false)
             .show(ui.ctx(), |ui| {
-                changed |= self.list(ui, keys, texts);
+                changed |= self.list(ui, &mut data.keys, texts);
+                changed |= self.add(ui, &mut data.keys, texts);
                 ui.separator();
-                changed |= self.add(ui, keys, texts);
+                changed |= self.passwords(ui, &mut data.passwords, texts);
+                ui.separator();
                 if let Some(problem) = self.problem {
                     ui.colored_label(ui.visuals().error_fg_color, problem);
                 }
@@ -48,6 +51,7 @@ impl KeysWindow {
         self.open = open;
         if !open {
             self.passphrase.zeroize();
+            self.new_password.password.zeroize();
             self.deleting = None;
         }
         changed
@@ -132,6 +136,49 @@ impl KeysWindow {
             }
             Some(Ok(form)) => self.keep(keys, form, texts),
         }
+    }
+
+    fn passwords(
+        &mut self,
+        ui: &mut Ui,
+        passwords: &mut Vec<StoredPassword>,
+        texts: &Texts,
+    ) -> bool {
+        let mut delete = None;
+        ui.strong(texts.passwords);
+        for (index, stored) in passwords.iter().enumerate() {
+            ui.horizontal(|ui| {
+                ui.label(format!("{}  {}", stored.hosts, stored.user));
+                if ui.small_button(texts.delete).clicked() {
+                    delete = Some(index);
+                }
+            });
+        }
+        let mut changed = false;
+        if let Some(index) = delete {
+            passwords.remove(index);
+            changed = true;
+        }
+        let new = &mut self.new_password;
+        ui.horizontal(|ui| {
+            let field = |text| TextEdit::singleline(text).desired_width(140.0);
+            ui.add(field(&mut new.hosts).hint_text(texts.password_hosts_hint));
+            ui.add(field(&mut new.user).hint_text(texts.password_user_hint));
+            ui.add(
+                field(&mut new.password)
+                    .password(true)
+                    .hint_text(texts.password_title),
+            );
+            let complete = !new.hosts.trim().is_empty() && !new.password.is_empty();
+            if ui
+                .add_enabled(complete, egui::Button::new(texts.add))
+                .clicked()
+            {
+                passwords.push(std::mem::take(new));
+                changed = true;
+            }
+        });
+        changed
     }
 
     fn import(&mut self, texts: &Texts) -> Result<StoredForm, &'static str> {

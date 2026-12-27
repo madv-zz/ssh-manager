@@ -10,7 +10,7 @@ use ssh::{Policy, Security};
 use crate::cli::{Target, destination_of};
 use crate::lang::fill;
 use crate::prefs::Language;
-use crate::storage::StoredKey;
+use crate::storage::{StoredKey, StoredPassword};
 
 const MAX_JUMPS: usize = 8;
 
@@ -27,6 +27,7 @@ pub struct Environment {
     pub known_hosts: String,
     /// Keys from the vault.
     pub keys: Vec<StoredKey>,
+    pub passwords: Vec<StoredPassword>,
 }
 
 impl Environment {
@@ -44,6 +45,7 @@ impl Environment {
             language: Language::of_this_system(),
             known_hosts: String::new(),
             keys: Vec::new(),
+            passwords: Vec::new(),
         }
     }
 }
@@ -61,6 +63,8 @@ pub struct Hop {
     /// Vault keys tried before and after the identity files.
     pub keys_first: Vec<StoredKey>,
     pub keys_after: Vec<StoredKey>,
+    /// The stored password for this host and user.
+    pub password: Option<StoredPassword>,
     /// Where the SSH agent listens, if it may be used.
     pub agent: Option<String>,
     pub security: Security,
@@ -256,6 +260,7 @@ fn hop(environment: &Environment, target: &Target, settings: &Settings) -> Hop {
         name: target.host.clone(),
         host,
         port,
+        password: password_for(&environment.passwords, &target.host, &user),
         user,
         identity_files,
         identities_only: settings.identities_only.unwrap_or(false) || target.key.is_some(),
@@ -296,12 +301,22 @@ fn security(settings: &Settings) -> Security {
     }
 }
 
+fn password_for(stored: &[StoredPassword], host: &str, user: &str) -> Option<StoredPassword> {
+    stored
+        .iter()
+        .find(|p| names(&p.hosts, host) && (p.user.is_empty() || p.user == user))
+        .cloned()
+}
+
+/// Whether a list of host patterns names this host. An empty one names none.
+fn names(patterns: &str, host: &str) -> bool {
+    let patterns = patterns.split([' ', ',']).filter(|p| !p.is_empty());
+    hostlist::matches_list(patterns, host)
+}
+
 /// The keys that name this host.
 fn keys_for(keys: &[StoredKey], host: &str) -> Vec<StoredKey> {
-    let named = |key: &&StoredKey| {
-        let patterns = key.hosts.split([' ', ',']).filter(|p| !p.is_empty());
-        hostlist::matches_list(patterns, host)
-    };
+    let named = |key: &&StoredKey| names(&key.hosts, host);
     keys.iter().filter(named).cloned().collect()
 }
 

@@ -27,6 +27,7 @@ fn home(server: &Server, config: &str) -> Environment {
         language: Language::English,
         known_hosts: String::new(),
         keys: Vec::new(),
+        passwords: Vec::new(),
     }
 }
 

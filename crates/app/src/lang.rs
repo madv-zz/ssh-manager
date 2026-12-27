@@ -137,6 +137,14 @@ texts! {
     key_file_unreadable: "That file cannot be read.", "Dat bestand kan niet worden gelezen.";
     key_needs_passphrase: "This key needs its passphrase.", "Voor deze sleutel is de wachtwoordzin nodig.";
     key_name_needed: "Give the key a name that is not used yet.", "Geef de sleutel een naam die nog niet bestaat.";
+    password_title: "Password", "Wachtwoord";
+    password_for: "{} wants the password of {}.", "{} vraagt het wachtwoord van {}.";
+    remember_password: "Remember in the vault", "Onthouden in de kluis";
+    log_in: "Log in", "Inloggen";
+    passwords: "Passwords", "Wachtwoorden";
+    password_hosts_hint: "hosts, e.g. *.lab", "hosts, bv. *.lab";
+    password_user_hint: "user (empty: any)", "gebruiker (leeg: elke)";
+    add: "Add", "Toevoegen";
     too_many_jumps: "Too many jump hosts, or a loop.", "Te veel tussenstations, of een lus.";
     bad_jump: "Cannot read ProxyJump {}.", "ProxyJump {} is niet te lezen.";
     unsafe_name: "The host or user name has characters that are not safe in a command.", "De host- of gebruikersnaam bevat tekens die niet veilig zijn in een commando.";

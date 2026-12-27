@@ -66,6 +66,7 @@ fn run(start: Start) -> ExitCode {
                 language: extras.language,
                 known_hosts: extras.known_hosts,
                 keys: extras.keys,
+                passwords: extras.passwords,
                 ..surroundings.clone()
             };
             Session::start(target.clone(), surroundings, (80, 24), move || {
