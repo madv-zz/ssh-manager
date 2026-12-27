@@ -4,11 +4,13 @@
 //! answer is a list of positions in it: the text itself is never changed, so
 //! that copies and logs stay as the device sent them.
 
+mod own;
 mod vendor;
 
 use regex::Regex;
 
 pub use linesender::Vendor;
+pub use own::{MAX_PATTERN, MAX_RULES, Rule, RuleError};
 
 /// Only this much of a line is coloured, so that no line takes long.
 pub const MAX_LINE: usize = 4096;
@@ -36,6 +38,7 @@ pub struct Span {
 /// The rules for one session.
 pub struct Highlighter {
     vendor: Vendor,
+    own: Vec<(Regex, Colour)>,
     built_in: Vec<(Regex, Colour)>,
 }
 
@@ -43,17 +46,41 @@ impl Highlighter {
     pub fn new(vendor: Vendor) -> Self {
         Self {
             vendor,
+            own: Vec::new(),
             built_in: vendor::rules(vendor),
         }
     }
 
-    /// Spans in order, without overlap. An error line of the device is red as
-    /// a whole.
+    /// With the user's rules, which go before the built-in ones; an earlier
+    /// rule wins over a later one. The error names the rule it is about.
+    pub fn with_rules(vendor: Vendor, rules: &[Rule]) -> Result<Self, (usize, RuleError)> {
+        if rules.len() > MAX_RULES {
+            return Err((MAX_RULES, RuleError::TooManyRules));
+        }
+        let mut own = Vec::new();
+        for (index, rule) in rules.iter().enumerate() {
+            if rule.vendor.is_none_or(|wanted| wanted == vendor) {
+                own.push((rule.compile().map_err(|error| (index, error))?, rule.colour));
+            }
+        }
+        Ok(Self {
+            own,
+            ..Self::new(vendor)
+        })
+    }
+
+    /// Spans in order, without overlap. An error line of the device is red,
+    /// except where a rule of the user says otherwise.
     pub fn spans(&self, line: &str) -> Vec<Span> {
         let line = &line[..line.floor_char_boundary(MAX_LINE)];
         let mut paint = vec![None; line.len()];
+        for (pattern, colour) in &self.own {
+            mark(&mut paint, pattern, *colour, line);
+        }
         if self.vendor.is_error(line) {
-            paint.fill(Some(Colour::Red));
+            for cell in &mut paint {
+                cell.get_or_insert(Colour::Red);
+            }
         }
         for (pattern, colour) in &self.built_in {
             mark(&mut paint, pattern, *colour, line);

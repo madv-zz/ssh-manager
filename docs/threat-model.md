@@ -93,7 +93,8 @@ Built as a library (`crates/highlight`); the program does not colour with it
 yet. The rules only return positions in the text on screen, so copies and logs
 are unchanged. The matcher runs in linear time and only the first 4096 bytes of
 a line are looked at, so that server output cannot make it hang. Colour is a
-hint: a device can print anything, also "up" in green.
+hint: a device can print anything, also "up" in green. Rules of the user are
+limited in number, length and compiled size.
 
 ## Serial and telnet
 
