@@ -1,14 +1,26 @@
-//! Updating the program from a signed release. This part: the signed list of
-//! files and its signature.
+//! Updating the program from a signed release, from a folder.
+//!
+//! Nothing happens on its own: making a [`Folder`] opens no
+//! connection and reads no file; only [`check`] and [`Offer::download`] do.
+//!
+//! The order is fixed by the types. [`check`] verifies the signature of the
+//! manifest before reading a byte of it, and only then returns an [`Offer`]
+//! for a newer version for this platform. [`Offer::download`] returns an
+//! [`Update`] only when every file has the signed size and hash, and only an
+//! [`Update`] can be installed.
 
+mod install;
 mod manifest;
 mod sign;
 mod source;
 mod version;
 
+use aws_lc_rs::digest::{SHA256, digest};
+
+pub use install::Installed;
 pub use manifest::{File, MAX_FILE, MAX_MANIFEST, Manifest, Platform};
 pub use sign::{PublicKey, SigningKey};
-pub use source::{MANIFEST, SIGNATURE};
+pub use source::{Folder, MANIFEST, SIGNATURE, Source};
 pub use version::Version;
 
 /// Never holds anything a server sent, nor a key.
@@ -64,3 +76,87 @@ impl std::fmt::Display for Error {
 }
 
 impl std::error::Error for Error {}
+
+/// What is running now.
+#[derive(Clone, Copy, Debug)]
+pub struct Running {
+    pub version: Version,
+    pub platform: Platform,
+    /// The highest version any earlier [`Offer`] had. The caller keeps this,
+    /// so that someone who controls the download cannot later offer an older
+    /// release that is still newer than the running one.
+    pub highest_seen: Option<Version>,
+}
+
+/// A newer release whose manifest carries a good signature.
+#[derive(Debug)]
+pub struct Offer {
+    pub version: Version,
+    /// Seconds since 1970.
+    pub released: u64,
+    platform: Platform,
+    files: Vec<File>,
+}
+
+/// Read the signed list of a release and decide whether it is an update.
+pub fn check(source: &dyn Source, key: PublicKey, running: Running) -> Result<Offer, Error> {
+    let manifest = source.get(None, MANIFEST, MAX_MANIFEST)?;
+    let signature = source.get(None, SIGNATURE, 64)?;
+    // Nothing of the manifest is looked at before this.
+    key.verify(&manifest, &signature)?;
+    let manifest = Manifest::parse(&manifest)?;
+    if manifest.version <= running.version {
+        return Err(Error::NotNewer(manifest.version));
+    }
+    if running.highest_seen.is_some_and(|h| manifest.version < h) {
+        return Err(Error::Rollback(manifest.version));
+    }
+    let files: Vec<File> = manifest
+        .files
+        .into_iter()
+        .filter(|f| f.platform == running.platform)
+        .collect();
+    if files.is_empty() {
+        return Err(Error::Unsupported);
+    }
+    Ok(Offer {
+        version: manifest.version,
+        released: manifest.released,
+        platform: running.platform,
+        files,
+    })
+}
+
+/// Verified files, held in memory until installed.
+#[derive(Debug)]
+pub struct Update {
+    pub version: Version,
+    platform: Platform,
+    files: Vec<(String, Vec<u8>)>,
+}
+
+pub(crate) fn sha256(bytes: &[u8]) -> [u8; 32] {
+    let mut hash = [0; 32];
+    hash.copy_from_slice(digest(&SHA256, bytes).as_ref());
+    hash
+}
+
+impl Offer {
+    /// Fetch every file and compare it with the signed size and hash.
+    pub fn download(self, source: &dyn Source) -> Result<Update, Error> {
+        let mut files = Vec::with_capacity(self.files.len());
+        for file in &self.files {
+            let size = usize::try_from(file.size).map_err(|_| Error::TooLarge)?;
+            let bytes = source.get(Some(self.version), &file.asset, size)?;
+            if bytes.len() != size || sha256(&bytes) != file.sha256 {
+                return Err(Error::Mismatch);
+            }
+            files.push((file.name.clone(), bytes));
+        }
+        Ok(Update {
+            version: self.version,
+            platform: self.platform,
+            files,
+        })
+    }
+}
