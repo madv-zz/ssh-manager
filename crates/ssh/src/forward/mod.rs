@@ -4,6 +4,7 @@
 //! dropping it closes its listener and the connections that go through it.
 
 mod remote;
+mod socks;
 
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
@@ -18,6 +19,7 @@ use crate::{Connection, Error};
 
 pub use remote::{RemoteListen, remote};
 pub(crate) use remote::{Remotes, incoming};
+pub use socks::socks;
 
 /// Most connections one tunnel carries at the same time. Further ones wait.
 pub const MAX_CONNECTIONS: usize = 64;
