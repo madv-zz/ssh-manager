@@ -44,13 +44,21 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install
+      # The SSH tests start their own OpenSSH server as this user. Without PAM
+      # it refuses locked accounts, even for key logins.
+      - name: Prepare the test SSH server
+        if: runner.os == 'Linux'
+        run: |
+          test -x /usr/sbin/sshd || { sudo apt-get update && sudo apt-get install -y openssh-server; }
+          sudo usermod -p '*' "$USER"
+          sudo mkdir -p /run/sshd
       # The FIPS module does not support debug builds on Windows.
       - run: cargo test --workspace --locked ${{ runner.os == 'Windows' && '--release' || '' }}
       - name: Tests pass without any network
         if: runner.os == 'Linux'
         run: |
-          sudo unshare --net -- sudo -u "$USER" env "PATH=$PATH" "HOME=$HOME" \
-            cargo test --workspace --locked --offline
+          sudo unshare --net -- sh -c 'ip link set lo up && exec sudo -u "$0" env "PATH=$1" "HOME=$2" \
+            cargo test --workspace --locked --offline' "$USER" "$PATH" "$HOME"
 
   budgets:
     strategy:

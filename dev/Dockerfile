@@ -10,6 +10,8 @@ RUN rustup component add rustfmt clippy \
 ARG UID=1000
 ARG GID=1000
 RUN groupadd -g "$GID" dev && useradd -m -u "$UID" -g dev dev \
+    # sshd without PAM refuses a locked account, also for key logins.
+    && usermod -p '*' dev \
  && mkdir -p /cache/cargo /cache/target && chown -R dev:dev /cache
 ENV CARGO_HOME=/cache/cargo CARGO_TARGET_DIR=/cache/target
 USER dev

@@ -10,7 +10,7 @@ report() { echo "check-public: $1" >&2; fail=1; }
 
 # Documentation, loopback, unspecified and netmask ranges are allowed.
 allowed_ip='^(0\.|127\.|255\.|192\.0\.2\.|198\.51\.100\.|203\.0\.113\.)'
-allowed_mail='(^support@github\.com|@users\.noreply\.github\.com|@example\.(com|org|net)|^noreply@anthropic\.com|^git@github\.com)$'
+allowed_mail='(^support@github\.com|@users\.noreply\.github\.com|@example\.(com|org|net)|^noreply@anthropic\.com|^git@github\.com|^(aes(128|256)-gcm|hmac-sha2-(256|512)-etm|kex-strict-[cs]-v00)@openssh\.com)$'
 
 scan() { # $1 = label, stdin = text
     local text hits

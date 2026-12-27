@@ -15,6 +15,9 @@ expect() { # $1 = pass|fail, $2 = content
     [ "$got" = "$1" ] || { echo "expected $1, got $got: $2" >&2; failures=$((failures + 1)); }
 }
 expect pass 'host 192.0.2.10 and user@example.com'
+expect pass 'aes256-gcm@openssh.com hmac-sha2-512-etm@openssh.com'
+# Only the listed algorithm names, not any address at that domain.
+expect fail "mail someone@$(printf 'openssh').com"
 expect fail "host 10.$((1)).2.3"
 expect fail "mail someone@$(printf 'corp').nl"
 expect fail "-----BEGIN OPENSSH $(printf PRIVATE) KEY-----"
