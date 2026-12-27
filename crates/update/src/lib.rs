@@ -2,6 +2,7 @@
 //!
 //! Nothing happens on its own: making a [`Https`] or a [`Folder`] opens no
 //! connection and reads no file; only [`check`] and [`Offer::download`] do.
+//! The age reminder ([`reminder_due`]) needs no network at all.
 //!
 //! The order is fixed by the types. [`check`] verifies the signature of the
 //! manifest before reading a byte of it, and only then returns an [`Offer`]
@@ -15,6 +16,8 @@ mod manifest;
 mod sign;
 mod source;
 mod version;
+
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use aws_lc_rs::digest::{SHA256, digest};
 
@@ -159,5 +162,40 @@ impl Offer {
             platform: self.platform,
             files,
         })
+    }
+}
+
+/// From this age on the program suggests looking for an update.
+pub const MAX_AGE: Duration = Duration::from_secs(180 * 24 * 60 * 60);
+
+/// Whether a program released at `released` (seconds since 1970) is old at
+/// `now`. A clock that is set before the release date gives no reminder.
+pub fn reminder_due(released: u64, now: SystemTime) -> bool {
+    UNIX_EPOCH
+        .checked_add(Duration::from_secs(released))
+        .and_then(|released| now.duration_since(released).ok())
+        .is_some_and(|age| age > MAX_AGE)
+}
+
+/// When this build was released: `SOURCE_DATE_EPOCH` as set by the release
+/// workflow. `None` for a build of one's own, which is never reminded.
+pub fn built_at() -> Option<u64> {
+    option_env!("SOURCE_DATE_EPOCH").and_then(version::number)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reminds_after_half_a_year_only() {
+        let released = 1_800_000_000;
+        let at = |s: u64| UNIX_EPOCH + Duration::from_secs(s);
+        let limit = released + MAX_AGE.as_secs();
+        assert!(!reminder_due(released, at(released)));
+        assert!(!reminder_due(released, at(limit)));
+        assert!(reminder_due(released, at(limit + 1)));
+        assert!(!reminder_due(released, at(0)));
+        assert!(!reminder_due(u64::MAX, at(limit)));
     }
 }
