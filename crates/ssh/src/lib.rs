@@ -203,6 +203,23 @@ impl Connection {
         Self::over(channel.into_stream(), security, check).await
     }
 
+    /// A stream to `host` and `port` as seen from the server, for a protocol
+    /// spoken inside this program. Unlike a local forward nothing listens on
+    /// this computer.
+    pub async fn direct_stream(
+        &self,
+        host: &str,
+        port: u16,
+    ) -> Result<impl AsyncRead + AsyncWrite + Unpin + Send + use<>, Error> {
+        let open = self
+            .handle
+            .channel_open_direct_tcpip(host, u32::from(port), "127.0.0.1", 0);
+        let channel = tokio::time::timeout(CONNECT_TIMEOUT, open)
+            .await
+            .map_err(|_| Error::Timeout)??;
+        Ok(channel.into_stream())
+    }
+
     /// Speak SSH over an existing stream, such as a proxy command.
     pub async fn over<S>(
         stream: S,

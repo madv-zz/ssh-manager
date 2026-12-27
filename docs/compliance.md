@@ -23,6 +23,21 @@ certificates (plus an own CA if given) and this cannot be turned off. No
 redirects or links from an answer are followed, so the API token goes to the
 entered server only. No proxy support.
 
+## VNC
+
+VNC (RFB) protects neither the screen nor the input. The normal way to reach a
+server is through SSH; a direct connection is a separate, explicit choice, with
+no fallback from one to the other. Without a password (the server listening on
+its own loopback interface) is the default.
+
+**Exception: the VNC password scheme.** It encrypts a challenge with single DES
+and uses only the first 8 bytes of the password. It is not approved
+cryptography; the protocol fixes it. It is used only when the caller chooses it
+for that connection and the server offers nothing without a password. The DES
+implementation is the RustCrypto `des` crate, not the FIPS module. Do not rely on
+it for protection: the tunnel provides that. A reason and end date per host
+come with the exceptions of the profiles.
+
 ## Open points
 
 - Match the tested operating environments of the certificates against the

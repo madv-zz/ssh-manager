@@ -1,5 +1,9 @@
 //! The application: one window with one terminal.
 
+/// The VNC client; its window comes later. Left out of a basic build.
+#[cfg(feature = "vnc")]
+pub use vnc;
+
 pub mod cli;
 pub mod console_session;
 pub mod date;

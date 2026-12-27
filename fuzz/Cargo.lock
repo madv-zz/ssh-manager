@@ -706,6 +706,8 @@ dependencies = [
  "russh",
  "sync",
  "termscreen",
+ "tokio",
+ "vnc",
 ]
 
 [[package]]
@@ -1926,6 +1928,15 @@ name = "untrusted"
 version = "0.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a156c684c91ea7d62626509bce3cb4e1d9ed5c4d978f7b4352658f96a4c26b4a"
+
+[[package]]
+name = "vnc"
+version = "0.0.1"
+dependencies = [
+ "des",
+ "tokio",
+ "zeroize",
+]
 
 [[package]]
 name = "vte"

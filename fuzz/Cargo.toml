@@ -17,6 +17,9 @@ hostlist = { path = "../crates/hostlist" }
 console = { path = "../crates/console" }
 sync = { path = "../crates/sync" }
 import = { path = "../crates/import" }
+# Without `tunnel`, which would pull in the FIPS module.
+vnc = { path = "../crates/vnc", default-features = false }
+tokio = { version = "1", default-features = false, features = ["rt", "io-util", "time"] }
 # The FIPS module cannot be built with the fuzzer's instrumentation, so the
 # known_hosts reader is compiled from its source file against the normal build.
 aws-lc-rs = "1.20"
@@ -80,5 +83,11 @@ doc = false
 [[bin]]
 name = "ppk"
 path = "fuzz_targets/ppk.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "vnc"
+path = "fuzz_targets/vnc.rs"
 test = false
 doc = false

@@ -1,0 +1,38 @@
+[package]
+name = "vnc"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = ["tunnel"]
+# Connecting through SSH or directly. Without it only the protocol over a
+# stream remains, which is what the fuzzer builds: the FIPS module under `ssh`
+# cannot be built with its instrumentation.
+tunnel = ["dep:ssh", "tokio/net"]
+
+[dependencies]
+ssh = { path = "../ssh", optional = true }
+tokio = { version = "1", default-features = false, features = ["io-util", "time"] }
+# Only for the VNC password scheme, which the protocol fixes to DES. From
+# RustCrypto and already locked through the SSH library.
+des = { version = "0.9", default-features = false, features = ["zeroize"] }
+# Wipes the password from memory after use.
+zeroize = { version = "1", default-features = false, features = ["alloc"] }
+
+[dev-dependencies]
+# Plays the server's side of the password scheme.
+des = { version = "0.9", default-features = false }
+tokio = { version = "1", default-features = false, features = ["rt", "macros", "net", "time", "io-util"] }
+
+[[test]]
+name = "tunnel"
+required-features = ["tunnel"]
+
+[[test]]
+name = "client"

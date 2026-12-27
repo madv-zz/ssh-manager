@@ -9,7 +9,13 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+default = ["vnc"]
+# The parts that a basic build leaves out: --no-default-features.
+vnc = ["dep:vnc"]
+
 [dependencies]
+vnc = { path = "../vnc", optional = true }
 vault = { path = "../vault" }
 ssh = { path = "../ssh" }
 termscreen = { path = "../termscreen" }
