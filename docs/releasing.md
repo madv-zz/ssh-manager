@@ -2,17 +2,23 @@
 
 ## Once, by the maintainer
 
-1. Make the signing key on a trusted computer, not in this repository:
+The protection comes first: do not put the key in before steps 1 and 2 are done.
+
+1. In the repository settings, make an environment `release` with a **required
+   reviewer**, limited to **tags `v*`**, and with "Allow administrators to bypass
+   configured protection rules" **off**.
+2. Add a tag ruleset for `v*` that restricts who may create, move or delete
+   these tags, and turn on immutable releases.
+3. Make the signing key on a trusted computer, not in this repository:
    `openssl genpkey -algorithm ed25519 -out release.key`
-2. Put the public key, 64 hexadecimal characters, on its own line in
+4. Put the public key, 64 hexadecimal characters, on its own line in
    `crates/update/release-key.pub` and commit it:
    `openssl pkey -in release.key -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \n'`
-3. In the repository settings, make an environment `release` with a required
-   reviewer, allowed only for tags `v*`. Add the whole content of `release.key`
-   as the **environment** secret `RELEASE_SIGNING_KEY`.
-4. Keep `release.key` offline (password manager or encrypted stick) and remove
+5. Add the whole content of `release.key` as the secret `RELEASE_SIGNING_KEY` of
+   the **environment** `release`. Never as a repository or organisation secret:
+   any workflow on any branch could read that.
+6. Keep `release.key` offline (password manager or encrypted stick) and remove
    other copies. Whoever has it can make programs accept an update.
-5. Restrict who may create tags `v*`, and turn on immutable releases.
 
 Without the public key or the secret the workflow fails and nothing is drafted.
 Without the public key the program refuses every update.
@@ -25,10 +31,25 @@ have users install by hand.
 
 1. Set the version in `Cargo.toml` (`[workspace.package]`), update `Cargo.lock`
    and merge to `main`.
-2. Push the tag `vX.Y.Z` on that commit, and approve the `release` environment.
-3. Check the draft (below), start the programs, then publish it by hand. The
-   updater finds only the release GitHub marks as latest: drafts and releases
-   marked as pre-release are not offered.
+2. Push the tag `vX.Y.Z` on that commit. The workflow builds and then waits at
+   the job `sign` for approval.
+3. Before approving, check:
+   - the tagged commit is on `main`;
+   - `.github/workflows/release.yml` at the tag is the one on `main`
+     (`git diff origin/main vX.Y.Z -- .github/workflows/release.yml` is empty,
+     or shows only changes made on `main` after the tag);
+   - the files in the artifact `unsigned`: download it, check `update.txt` and
+     `SHA256SUMS`, start the programs.
+4. Approve within a day: the artifacts are kept for one day, after that the run
+   fails and has to be started again.
+5. Check the draft, then publish it by hand. The updater finds only the release
+   GitHub marks as latest: drafts and releases marked as pre-release are not
+   offered.
+
+Files are signed before anyone has seen the draft. **Never use a version number
+again once it has been signed**, also not when the draft was rejected: a signed
+copy may exist, and the program would accept it. Delete the draft, fix, and
+release the next version.
 
 ## Checking a download
 

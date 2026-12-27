@@ -20,6 +20,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       epoch: ${{ steps.version.outputs.epoch }}
+      pubkey: ${{ steps.pubkey.outputs.pubkey }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -35,7 +36,11 @@ jobs:
           echo "version=$version" >>"$GITHUB_OUTPUT"
           echo "epoch=$(git log -1 --format=%ct)" >>"$GITHUB_OUTPUT"
       - name: There is a key to check releases with
-        run: grep -qE '^[0-9a-f]{64}$' crates/update/release-key.pub
+        id: pubkey
+        run: |
+          key=$(grep -E '^[0-9a-f]{64}$' crates/update/release-key.pub)
+          [ "${#key}" -eq 64 ]
+          echo "pubkey=$key" >>"$GITHUB_OUTPUT"
 
   linux:
     needs: check
@@ -60,7 +65,6 @@ jobs:
             cp "$CARGO_TARGET_DIR"/dist/* target/release-files/linux/
             for t in x86_64-unknown-linux-gnu:linux x86_64-pc-windows-msvc:windows; do
               scripts/notices.sh "${t%:*}" >"target/release-files/THIRD-PARTY-NOTICES-${t#*:}.txt"
-              scripts/sbom.sh "${t%:*}" "target/release-files/ssh-manager-${t#*:}-x86_64.cdx.json"
             done'
       - name: It starts there
         run: dev/start-old-linux.sh target/release-files/linux/ssh-manager
@@ -69,6 +73,7 @@ jobs:
           name: linux
           path: target/release-files/
           if-no-files-found: error
+          retention-days: 1
 
   windows:
     needs: check
@@ -100,13 +105,41 @@ jobs:
           name: windows
           path: target/dist/
           if-no-files-found: error
+          retention-days: 1
 
-  sign:
-    needs: [check, linux, windows]
+  # The tool that lists the parts is third-party code: it runs where nothing is
+  # built, and only the two lists leave this job.
+  sbom:
+    needs: check
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    # Holds the signing key; set it to require a reviewer (docs/releasing.md).
-    environment: release
+    permissions:
+      contents: read
+    env:
+      SOURCE_DATE_EPOCH: ${{ needs.check.outputs.epoch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: cargo install --locked cargo-cyclonedx@0.5.10
+      - run: |
+          mkdir -p target/sbom
+          scripts/sbom.sh x86_64-unknown-linux-gnu target/sbom/ssh-manager-linux-x86_64.cdx.json
+          scripts/sbom.sh x86_64-pc-windows-msvc target/sbom/ssh-manager-windows-x86_64.cdx.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: target/sbom/*.cdx.json
+          if-no-files-found: error
+          retention-days: 1
+
+  # Everything that will be published, still unsigned. A reviewer looks at these
+  # files before approving the next job.
+  prepare:
+    needs: [check, linux, windows, sbom]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     permissions:
       contents: read
     env:
@@ -124,37 +157,109 @@ jobs:
         with:
           name: windows
           path: target/release-files/windows
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sbom
+          path: target/release-files/sbom
       - run: rustup toolchain install
-      - name: Build the signing tool
+      - name: Build the release tool
         run: cargo build --release --locked -p update --bin release-tool
       - name: Put the release together
         run: |
+          for f in linux windows; do
+            cp "target/release-files/sbom/ssh-manager-$f-x86_64.cdx.json" target/release-files/
+          done
           chmod +x target/release-files/linux/ssh-manager
           scripts/package.sh "$VERSION" target/release-files target/assets
           mapfile -t files <target/assets/files.txt
           rm target/assets/files.txt
           target/release/release-tool manifest target/assets "$VERSION" "$SOURCE_DATE_EPOCH" "${files[@]}"
           (cd target/assets && sha256sum update.txt >>SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned
+          path: target/assets/
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: to-sign
+          path: |
+            target/assets/update.txt
+            target/assets/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 1
+
+  # Holds the signing key, so it runs no code of this project or of others: no
+  # checkout, no build, only openssl on the two lists.
+  sign:
+    needs: [check, prepare]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # Set it to require a reviewer before the key goes in (docs/releasing.md).
+    environment: release
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: to-sign
+          path: to-sign
       # The only step that sees the key. It refuses to run without it, or when
-      # it does not belong to the committed public key.
+      # it does not belong to the public key committed with the tagged source.
       - name: Sign
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+          PUBLIC_KEY: ${{ needs.check.outputs.pubkey }}
+          VERSION: ${{ needs.check.outputs.version }}
         run: |
-          target/release/release-tool sign target/assets/update.txt
-          target/release/release-tool sign target/assets/SHA256SUMS
-      - name: Check it the way the program does
-        run: |
-          target/release/release-tool verify target/assets crates/update/release-key.pub
-          cd target/assets && sha256sum -c --strict SHA256SUMS
+          set -euo pipefail
+          [ -n "$RELEASE_SIGNING_KEY" ] || { echo "RELEASE_SIGNING_KEY is not set (docs/releasing.md)" >&2; exit 1; }
+          [[ "$PUBLIC_KEY" =~ ^[0-9a-f]{64}$ ]] || { echo "no public key" >&2; exit 1; }
+          [ "$(head -n 2 to-sign/update.txt)" = "$(printf 'ssh-manager-update 1\nversion %s' "$VERSION")" ] ||
+            { echo "update.txt is not the list of this version" >&2; exit 1; }
+          umask 077
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          printf '%s\n' "$RELEASE_SIGNING_KEY" >"$work/key.pem"
+          openssl pkey -in "$work/key.pem" -pubout -out "$work/public.pem"
+          found=$(openssl pkey -pubin -in "$work/public.pem" -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \n')
+          [ "$found" = "$PUBLIC_KEY" ] || { echo "the signing key does not belong to release-key.pub" >&2; exit 1; }
+          for f in update.txt SHA256SUMS; do
+            openssl pkeyutl -sign -inkey "$work/key.pem" -rawin -in "to-sign/$f" -out "to-sign/$f.sig"
+            openssl pkeyutl -verify -pubin -inkey "$work/public.pem" -rawin -in "to-sign/$f" -sigfile "to-sign/$f.sig"
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: assets
-          path: target/assets/
+          name: signatures
+          path: to-sign/*.sig
           if-no-files-found: error
+          retention-days: 1
+
+  # Checks the signed release the way the program does, without the key. It
+  # uploads nothing: what is published is what was signed.
+  verify:
+    needs: [prepare, sign]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned
+          path: target/assets
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signatures
+          path: target/assets
+      - run: rustup toolchain install
+      - run: cargo run --release --locked -p update --bin release-tool -- verify target/assets crates/update/release-key.pub
 
   attest:
-    needs: sign
+    needs: [sign, verify]
     runs-on: ubuntu-24.04
     permissions:
       id-token: write
@@ -162,7 +267,11 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: assets
+          name: unsigned
+          path: assets
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signatures
           path: assets
       - name: Where the files were built
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
@@ -184,19 +293,26 @@ jobs:
           sbom-path: assets/ssh-manager-windows-x86_64.cdx.json
 
   draft:
-    needs: [sign, attest]
+    needs: [verify, attest]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: assets
+          name: unsigned
+          path: assets
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signatures
           path: assets
       - name: Draft release, to be published by hand
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
+          # The tag may have been moved while this waited for approval.
+          now=$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$TAG" --jq .sha)
+          [ "$now" = "$GITHUB_SHA" ] || { echo "the tag no longer points at the built commit" >&2; exit 1; }
           gh release create "$TAG" assets/* --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
             --title "$TAG" --notes "Pre-release without external security review. Verify: docs/releasing.md."

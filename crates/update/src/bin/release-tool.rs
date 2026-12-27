@@ -4,9 +4,11 @@
 //! The private key is read from the environment variable
 //! `RELEASE_SIGNING_KEY`, never from the command line.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::ExitCode;
 
+use aws_lc_rs::digest::{SHA256, digest};
 use update::{Error, File, Folder, MANIFEST, Manifest, Platform, PublicKey};
 use update::{Running, SIGNATURE, SigningKey, Version, check};
 
@@ -41,9 +43,7 @@ fn manifest(dir: &str, version: &str, released: &str, files: &[String]) -> Resul
             let name = parts.next().ok_or(USAGE)?.to_owned();
             let bytes = std::fs::read(dir.join(&asset)).map_err(|e| format!("{asset}: {e}"))?;
             let mut sha256 = [0; 32];
-            sha256.copy_from_slice(
-                aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, &bytes).as_ref(),
-            );
+            sha256.copy_from_slice(digest(&SHA256, &bytes).as_ref());
             Ok(File {
                 platform,
                 size: bytes.len() as u64,
@@ -76,8 +76,55 @@ fn sign(path: &str, key: &SigningKey, expected: PublicKey) -> Result<(), String>
     std::fs::write(format!("{path}.sig"), signature).map_err(|e| e.to_string())
 }
 
+/// `SHA256SUMS` must be signed and name every file in the folder with its
+/// hash, the signatures aside.
+fn sums(dir: &Path, key: PublicKey) -> Result<(), String> {
+    let read = |name: &str| std::fs::read(dir.join(name)).map_err(|e| format!("{name}: {e}"));
+    let list = read("SHA256SUMS")?;
+    if !key.verifies(&list, &read("SHA256SUMS.sig")?) {
+        return Err(format!("SHA256SUMS: {}", Error::Signature));
+    }
+    let list = String::from_utf8(list).map_err(|_| "SHA256SUMS is not text")?;
+    let mut listed = BTreeSet::new();
+    for line in list.lines() {
+        let (hash, name) = line
+            .split_once("  ")
+            .ok_or("SHA256SUMS: not a line of it")?;
+        // Only files in this folder.
+        if Path::new(name).file_name() != Some(name.as_ref()) {
+            return Err(format!("SHA256SUMS: not a plain file name: {name}"));
+        }
+        if hex_sha256(&read(name)?) != hash {
+            return Err(format!("{name}: not the file in SHA256SUMS"));
+        }
+        listed.insert(name.to_owned());
+    }
+    for entry in std::fs::read_dir(dir).map_err(|e| e.to_string())? {
+        let name = entry.map_err(|e| e.to_string())?.file_name();
+        let name = name.to_string_lossy();
+        let aside = ["SHA256SUMS", "SHA256SUMS.sig", SIGNATURE].contains(&&*name);
+        if !aside && !listed.contains(&*name) {
+            return Err(format!("{name}: not in SHA256SUMS"));
+        }
+    }
+    if !listed.contains(MANIFEST) {
+        return Err(format!("SHA256SUMS does not name {MANIFEST}"));
+    }
+    println!("SHA256SUMS: signature and {} files verified", listed.len());
+    Ok(())
+}
+
+fn hex_sha256(bytes: &[u8]) -> String {
+    digest(&SHA256, bytes)
+        .as_ref()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
 /// Every platform in the manifest, read the way the program does it.
 fn verify(dir: &str, key: PublicKey) -> Result<(), String> {
+    sums(Path::new(dir), key)?;
     let folder = Folder(dir.into());
     let mut found = 0;
     for platform in [Platform::LinuxX86_64, Platform::WindowsX86_64] {
@@ -95,14 +142,6 @@ fn verify(dir: &str, key: PublicKey) -> Result<(), String> {
             Err(Error::Unsupported) => {}
             Err(error) => return Err(error.to_string()),
         }
-    }
-    let sums = std::fs::read(Path::new(dir).join("SHA256SUMS"));
-    let signature = std::fs::read(Path::new(dir).join("SHA256SUMS.sig"));
-    if let (Ok(sums), Ok(signature)) = (sums, signature) {
-        if !key.verifies(&sums, &signature) {
-            return Err(format!("SHA256SUMS: {}", Error::Signature));
-        }
-        println!("SHA256SUMS: signature verified");
     }
     if found == 0 {
         return Err(format!("no files in {MANIFEST} or {SIGNATURE}"));

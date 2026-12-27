@@ -109,8 +109,7 @@ jobs:
             mkdir -p target/dist-linux
             cp "$CARGO_TARGET_DIR"/dist/* target/dist-linux/
             scripts/notices.sh x86_64-unknown-linux-gnu >/dev/null
-            scripts/notices.sh x86_64-pc-windows-msvc >/dev/null
-            scripts/sbom.sh x86_64-unknown-linux-gnu target/dist-linux.cdx.json'
+            scripts/notices.sh x86_64-pc-windows-msvc >/dev/null'
       - run: dev/start-old-linux.sh target/dist-linux/ssh-manager
 
   supply-chain:
@@ -124,6 +123,9 @@ jobs:
       - run: cargo install --locked cargo-deny@0.22.3
       - run: cargo audit --deny warnings
       - run: cargo deny check
+      # The list of parts that releases carry can still be made.
+      - run: cargo install --locked cargo-cyclonedx@0.5.10
+      - run: scripts/sbom.sh x86_64-unknown-linux-gnu "$RUNNER_TEMP/sbom.json"
 
   dependency-review:
     if: github.event_name == 'pull_request'

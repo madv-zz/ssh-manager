@@ -15,8 +15,6 @@ COPY --from=rust /usr/local/cargo /usr/local/cargo
 ENV RUSTUP_HOME=/usr/local/rustup PATH=/usr/local/cargo/bin:/usr/lib/go-1.23/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 # What rust-toolchain.toml asks for, so that nothing is fetched during a build.
 RUN rustup component add rustfmt clippy
-RUN CARGO_HOME=/usr/local/cargo cargo install --locked cargo-cyclonedx@0.5.10 \
- && rm -rf /usr/local/cargo/registry
 ARG UID=1000
 ARG GID=1000
 # -o: the ids of whoever builds may already be in use in the image.

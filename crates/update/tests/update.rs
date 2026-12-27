@@ -227,3 +227,66 @@ fn signed_nonsense_and_huge_lists_are_refused() {
     release.publish(&vec![b'a'; update::MAX_MANIFEST + 1]);
     assert_eq!(release.check(Version(1, 0, 0), None), Err(Error::TooLarge));
 }
+
+/// `release-tool verify` on a folder, with the public key of the release.
+fn tool_verifies(release: &Release) -> bool {
+    let key = release.dir.with_extension("pub");
+    std::fs::write(&key, release.key.public().to_string()).unwrap();
+    let status = std::process::Command::new(env!("CARGO_BIN_EXE_release-tool"))
+        .arg("verify")
+        .args([&release.dir, &key])
+        .output()
+        .unwrap()
+        .status;
+    std::fs::remove_file(key).unwrap();
+    status.success()
+}
+
+/// Write `SHA256SUMS` over `names` and sign it.
+fn sums(release: &Release, names: &[&str]) {
+    let list: String = names
+        .iter()
+        .map(|name| {
+            let hash = digest(&SHA256, &release.read(name));
+            let hex: String = hash.as_ref().iter().map(|b| format!("{b:02x}")).collect();
+            format!("{hex}  {name}\n")
+        })
+        .collect();
+    release.write("SHA256SUMS", list.as_bytes());
+    release.write("SHA256SUMS.sig", &release.key.sign(list.as_bytes()));
+}
+
+#[test]
+fn verify_wants_signed_sums_over_every_file() {
+    let release = Release::new("sums");
+    release.write("notices", b"made up");
+    let all = ["asset", "notices", MANIFEST];
+    assert!(!tool_verifies(&release), "no SHA256SUMS");
+    sums(&release, &all);
+    assert!(tool_verifies(&release));
+
+    let signature = release.read("SHA256SUMS.sig");
+    std::fs::remove_file(release.dir.join("SHA256SUMS.sig")).unwrap();
+    assert!(!tool_verifies(&release), "no signature");
+    release.write(
+        "SHA256SUMS.sig",
+        &new_key().sign(&release.read("SHA256SUMS")),
+    );
+    assert!(!tool_verifies(&release), "signed by someone else");
+    release.write("SHA256SUMS.sig", &signature);
+
+    release.write("notices", b"changed");
+    assert!(!tool_verifies(&release), "wrong hash");
+    std::fs::remove_file(release.dir.join("notices")).unwrap();
+    assert!(!tool_verifies(&release), "listed file gone");
+    release.write("notices", b"made up");
+
+    release.write("extra", b"x");
+    assert!(!tool_verifies(&release), "file not listed");
+    std::fs::remove_file(release.dir.join("extra")).unwrap();
+
+    sums(&release, &["asset", "notices"]);
+    assert!(!tool_verifies(&release), "list of files not listed");
+    sums(&release, &all);
+    assert!(tool_verifies(&release));
+}
