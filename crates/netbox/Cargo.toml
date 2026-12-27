@@ -1,0 +1,29 @@
+[package]
+name = "netbox"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+sync = { path = "../sync" }
+# TLS 1.2/1.3 on the same FIPS module as the rest of the program. No openssl.
+rustls = { version = "0.23", default-features = false, features = ["std", "tls12", "fips"] }
+# The certificates the operating system trusts, so that an organisation's own
+# CA works. Reads them only; the checking is done by rustls.
+rustls-native-certs = "0.8"
+# The API speaks JSON.
+serde = { version = "1", default-features = false, features = ["derive", "std"] }
+serde_json = { version = "1", default-features = false, features = ["std"] }
+# Wipes the token from memory after use.
+zeroize = { version = "1", default-features = false, features = ["alloc"] }
+
+[dev-dependencies]
+# Keys for the fake API, made at test time: none in the repository. Already part
+# of the program; the certificates around them are written in the test, which
+# saves a certificate library and all that it brings along.
+aws-lc-rs = { version = "1.20", default-features = false, features = ["fips"] }

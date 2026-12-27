@@ -9,11 +9,11 @@ mod format;
 mod state;
 
 pub use file::{Conflict, Edit, FileSource, LIST_NAME};
-pub use format::{Access, Host, List, MAX_BYTES, MAX_HOSTS};
+pub use format::{Access, Host, List, MAX_BYTES, MAX_HOSTS, is_label};
 pub use state::{Change, Kind, State, Warning};
 
-/// Anything a list can be fetched from. A file now; git and NetBox later feed
-/// the same [`State::review`]. Publishing is not part of this: not every source
+/// Anything a list can be fetched from. A file now; NetBox (the `netbox`
+/// crate) and git later feed the same [`State::review`]. Publishing is not part of this: not every source
 /// can be written.
 pub trait Source {
     fn fetch(&self) -> Result<List, Error>;

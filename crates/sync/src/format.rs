@@ -39,6 +39,11 @@ pub struct Host {
     pub folder: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub site: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<String>,
+    /// What the host does, such as its device role.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<String>,
 }
@@ -102,7 +107,7 @@ impl List {
         if let Access::Administrators(names) = &access {
             let ok = !names.is_empty()
                 && names.len() <= MAX_ADMINISTRATORS
-                && names.iter().all(|name| text(name));
+                && names.iter().all(|name| is_label(name));
             if !ok {
                 return Err(Error::Invalid {
                     host: None,
@@ -210,7 +215,7 @@ pub(crate) fn check(host: &Host) -> Result<(), Error> {
             field: "id",
         });
     }
-    let field = if !text(&host.name) {
+    let field = if !is_label(&host.name) {
         "name"
     } else if !address(&host.address) {
         "address"
@@ -223,11 +228,15 @@ pub(crate) fn check(host: &Host) -> Result<(), Error> {
     } else if host.allow_old.len() > MAX_ALGORITHMS || !host.allow_old.iter().all(|a| algorithm(a))
     {
         "allow_old"
-    } else if !host.folder.as_deref().is_none_or(text) {
+    } else if !host.folder.as_deref().is_none_or(is_label) {
         "folder"
-    } else if !host.site.as_deref().is_none_or(text) {
+    } else if !host.site.as_deref().is_none_or(is_label) {
         "site"
-    } else if host.tags.len() > MAX_TAGS || !host.tags.iter().all(|tag| text(tag)) {
+    } else if !host.region.as_deref().is_none_or(is_label) {
+        "region"
+    } else if !host.role.as_deref().is_none_or(is_label) {
+        "role"
+    } else if host.tags.len() > MAX_TAGS || !host.tags.iter().all(|tag| is_label(tag)) {
         "tags"
     } else {
         return Ok(());
@@ -246,8 +255,9 @@ pub(crate) fn id(value: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"._:-".contains(&b))
 }
 
-/// Text shown to the user: nothing that hides or reorders what is on screen.
-fn text(value: &str) -> bool {
+/// Whether a value may be a name, site, tag or other text of a host: nothing
+/// that hides or reorders what is on screen.
+pub fn is_label(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 256
         && value.trim() == value

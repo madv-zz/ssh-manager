@@ -19,12 +19,14 @@ jump = "admin@jump.example.com"
 allow_old = ["ssh-rsa"]         # old algorithms this host needs
 folder = "core"
 site = "north"
+region = "west"
+role = "router"
 tags = ["router"]
 ```
 
 Only `id`, `name` and `address` are required. A list never holds secrets: there
 is no field for passwords, keys, key files or commands, and unknown fields are
-refused. The free text fields (name, folder, site, tags) are not checked for
+refused. The free text fields (name, folder, site, region, role, tags) are not checked for
 secrets: do not put any there.
 
 The path may be the file or a directory that holds `hosts.toml`.

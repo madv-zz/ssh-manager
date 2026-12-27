@@ -15,6 +15,14 @@ no certification and none is claimed.
 The program refuses to start when the module is not in FIPS mode; there is no
 fallback. Published AES-256-GCM and PBKDF2 test vectors run in CI.
 
+## NetBox connection
+
+Only on request, only `https`, only `GET`. TLS 1.2 or 1.3 through `rustls` on
+the same FIPS module; the server certificate is checked against the system's
+certificates (plus an own CA if given) and this cannot be turned off. No
+redirects or links from an answer are followed, so the API token goes to the
+entered server only. No proxy support.
+
 ## Open points
 
 - Match the tested operating environments of the certificates against the
