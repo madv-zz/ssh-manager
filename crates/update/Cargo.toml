@@ -1,0 +1,19 @@
+[package]
+name = "update"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# Nothing here that the program does not carry already: no new third party.
+[dependencies]
+# Ed25519 signatures and SHA-256, from the same FIPS module as the rest.
+aws-lc-rs = { version = "1.20", default-features = false, features = ["fips"] }
+# HTTPS only, on the FIPS provider. No openssl, no HTTP library.
+rustls = { version = "0.23", default-features = false, features = ["std", "tls12", "fips"] }
+# The certificates the operating system trusts.
+rustls-native-certs = "0.8"
