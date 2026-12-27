@@ -8,6 +8,7 @@ use highlight::Highlighter;
 use termscreen::Terminal;
 use tokio::sync::oneshot;
 
+use crate::files_window::FilesWindow;
 use crate::lang::{Texts, fill};
 use crate::line_panel::LinePanel;
 use crate::logging::SessionLog;
@@ -67,6 +68,8 @@ pub struct View {
     /// The session ended; Enter may start a new one.
     pub ended: bool,
     pub lines: LinePanel,
+    /// The file window of this session, when open.
+    pub files: Option<Box<FilesWindow>>,
     pub prefs: Prefs,
     /// There is a vault to remember things in.
     pub can_remember: bool,
@@ -103,6 +106,7 @@ impl Default for View {
             pointer: Pointer::default(),
             ended: false,
             lines: LinePanel::default(),
+            files: None,
             prefs: Prefs::default(),
             can_remember: false,
             remember: Vec::new(),
@@ -115,6 +119,9 @@ impl View {
     /// Handle what the session sent. Also for tabs that are not shown.
     pub fn receive(&mut self, ui: &Ui) {
         self.receive_events(ui);
+        if let Some(files) = &mut self.files {
+            files.receive(self.prefs.texts());
+        }
         // Sending goes on also while another tab is shown.
         if let Some(session) = &self.session {
             let now = std::time::Instant::now();
@@ -189,6 +196,7 @@ impl View {
             self.ask(ui);
         } else if self.to_paste.is_some() {
             self.confirm_paste(ui);
+        } else if self.files.as_ref().is_some_and(|files| files.asking()) {
         } else if self.pointer.has_keys || self.search.is_some() {
             self.keyboard(ui);
         }

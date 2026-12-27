@@ -38,6 +38,7 @@ fn workspace() -> (Harness<'static, Workspace>, Remotes) {
             input,
             size,
             breaks: None,
+            files: None,
         }
     }));
     let harness = Harness::builder()

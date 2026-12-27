@@ -8,6 +8,7 @@ use hostlist::ssh_config::{Config, Context};
 use linesender::Vendor;
 
 use crate::cli::Target;
+use crate::files_window::FilesWindow;
 use crate::gate::{Choice, Gate, describe};
 use crate::import_window::ImportWindow;
 use crate::keys_window::KeysWindow;
@@ -164,6 +165,7 @@ impl Workspace {
                 None => {}
             }
         }
+        tab.view.files = None;
         tab.view.status.clear();
         let line = format!("\r\n--- {} ---\r\n", self.prefs.texts().connecting_again);
         tab.view.terminal.feed(line.as_bytes());
@@ -236,7 +238,13 @@ impl Workspace {
         }
         let active = self.active;
         match self.tabs.get_mut(active) {
-            Some(tab) => tab.view.ui(ui),
+            Some(tab) => {
+                tab.view.ui(ui);
+                let texts = tab.view.prefs.texts();
+                if let Some(files) = &mut tab.view.files {
+                    files.show(ui, &tab.title, tab.production, texts);
+                }
+            }
             None => {
                 CentralPanel::default().show_inside(ui, |ui| {
                     ui.label(self.prefs.texts().pick_host);
@@ -564,7 +572,8 @@ impl Workspace {
             ui.horizontal_wrapped(|ui| {
                 for (index, tab) in self.tabs.iter().enumerate() {
                     // A mark shows that a background tab needs an answer.
-                    let mark = if tab.view.question.is_some() {
+                    let files = tab.view.files.as_ref().is_some_and(|f| f.asking());
+                    let mark = if tab.view.question.is_some() || files {
                         "? "
                     } else {
                         ""
@@ -589,6 +598,20 @@ impl Workspace {
                     && ui.button(texts.send_break).clicked()
                 {
                     let _ = breaks.send(());
+                }
+                if let Some(tab) = self.tabs.get_mut(self.active)
+                    && let Some(session) = &tab.view.session
+                    && let Some(opener) = &session.files
+                    && (tab.view.files.is_some() || !tab.view.ended)
+                    && ui
+                        .selectable_label(tab.view.files.is_some(), texts.files)
+                        .clicked()
+                {
+                    // Closing it cancels what it was doing.
+                    tab.view.files = match tab.view.files {
+                        Some(_) => None,
+                        None => Some(Box::new(FilesWindow::open(opener))),
+                    };
                 }
             });
         });

@@ -4754,6 +4754,7 @@ dependencies = [
  "termscreen",
  "tokio",
  "toml",
+ "transfer",
  "vault",
  "vnc",
  "zeroize",

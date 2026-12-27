@@ -16,6 +16,7 @@ use zeroize::Zeroizing;
 
 use crate::cli::Target;
 use crate::console_session::{self, Address};
+use crate::files::{self, Opener};
 use crate::lang::{Texts, fill};
 use crate::resolve::{self, Environment, Hop, Plan, Problem};
 use crate::storage::StoredPassword;
@@ -62,6 +63,8 @@ pub struct Session {
     pub size: watch::Sender<(u32, u32)>,
     /// Send a Break; only a serial line has it.
     pub breaks: Option<mpsc::UnboundedSender<()>>,
+    /// Open a file window; only SSH has it.
+    pub files: Option<Opener>,
 }
 
 impl Session {
@@ -79,6 +82,8 @@ impl Session {
         let (breaks, breaks_out) = mpsc::unbounded_channel();
         let other = console_session::address(&target.host);
         let breaks = matches!(other, Some(Address::Serial { .. })).then_some(breaks);
+        let (files, files_out) = mpsc::unbounded_channel();
+        let files = other.is_none().then_some(files);
         let report = Report {
             events: events_in,
             wake: Arc::new(wake),
@@ -103,7 +108,7 @@ impl Session {
                             )
                             .await
                         }
-                        None => run(target, &environment, size, input, report).await,
+                        None => run(target, &environment, size, input, files_out, report).await,
                     }
                 }),
                 Err(error) => Err(error.to_string()),
@@ -119,6 +124,7 @@ impl Session {
             input,
             size,
             breaks,
+            files,
         }
     }
 }
@@ -147,6 +153,7 @@ async fn run(
     environment: &Environment,
     mut size: watch::Receiver<(u32, u32)>,
     mut input: mpsc::UnboundedReceiver<Vec<u8>>,
+    files: mpsc::UnboundedReceiver<files::Link>,
     report: Report,
 ) -> Result<(), String> {
     let texts = environment.language.texts();
@@ -214,18 +221,27 @@ async fn run(
             }
         }
     });
-    loop {
-        let output = tokio::select! {
-            output = reader.read() => output,
-            // The window closed this session: hang up, do not wait for output.
-            () = report.events.closed() => break,
-        };
-        let Some(output) = output else { break };
-        if !report.send(Event::Output(output)).await {
-            break;
+    let showing = async {
+        loop {
+            let output = tokio::select! {
+                output = reader.read() => output,
+                // The window closed this session: hang up, do not wait for output.
+                () = report.events.closed() => break,
+            };
+            let Some(output) = output else { break };
+            if !report.send(Event::Output(output)).await {
+                break;
+            }
         }
+    };
+    let mut files = files::Service::new(files);
+    tokio::select! {
+        () = showing => {}
+        () = files.serve(connection, &report.wake) => {}
     }
     sending.abort();
+    // Running transfers are cancelled while the connection still stands.
+    files.finish().await;
     // Tell each server, the destination first.
     while let Some(connection) = chain.pop() {
         let _ = connection.close().await;

@@ -28,6 +28,7 @@ sessionlog = { path = "../sessionlog" }
 linesender = { path = "../linesender" }
 # Reading the session lists of other programs.
 import = { path = "../import" }
+transfer = { path = "../transfer" }
 # Remote Desktop, left out unless asked for: `--features rdp`.
 rdp = { path = "../rdp", optional = true }
 sys-locale = "0.3"
@@ -39,7 +40,7 @@ egui = { version = "0.34", default-features = false, features = ["default_fonts"
 egui_software_backend = "0.0.3"
 # Without this feature copy and paste would stay inside the program.
 egui-winit = { version = "0.34", default-features = false, features = ["clipboard"] }
-tokio = { version = "1", default-features = false, features = ["rt", "macros", "sync", "process", "io-util", "net"] }
+tokio = { version = "1", default-features = false, features = ["rt", "macros", "sync", "process", "io-util", "net", "time"] }
 
 [dev-dependencies]
 serial2 = { version = "0.2", default-features = false, features = ["unix"] }

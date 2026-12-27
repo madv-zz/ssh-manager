@@ -98,6 +98,7 @@ fn view() -> (
         input,
         size,
         breaks: None,
+        files: None,
     };
     let view = View {
         session: Some(session),

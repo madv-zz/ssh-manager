@@ -10,6 +10,8 @@ pub use rdp;
 pub mod cli;
 pub mod console_session;
 pub mod date;
+pub mod files;
+pub mod files_window;
 pub mod gate;
 pub mod import_window;
 pub mod imported;
