@@ -14,6 +14,7 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4"
 termscreen = { path = "../crates/termscreen" }
 hostlist = { path = "../crates/hostlist" }
+console = { path = "../crates/console" }
 # The FIPS module cannot be built with the fuzzer's instrumentation, so the
 # known_hosts reader is compiled from its source file against the normal build.
 aws-lc-rs = "1.20"
@@ -41,5 +42,11 @@ doc = false
 [[bin]]
 name = "vault_format"
 path = "fuzz_targets/vault_format.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "telnet"
+path = "fuzz_targets/telnet.rs"
 test = false
 doc = false
