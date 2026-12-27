@@ -174,6 +174,11 @@ texts! {
     restored: "Restored. Open it with the password of that backup.", "Teruggezet. Open hem met het wachtwoord van die back-up.";
     lock_now: "Lock now", "Nu vergrendelen";
     drop_key_file: "Stop using the key file", "Sleutelbestand niet meer gebruiken";
+    telnet_needs_exception: "{}: telnet sends everything readable. It only works with an exception that has not ended (Settings, Vault).", "{}: telnet verstuurt alles leesbaar. Het werkt alleen met een uitzondering die niet verlopen is (Instellingen, Kluis).";
+    serial_port: "Serial port", "Seriële poort";
+    serial_refresh: "Search ports", "Poorten zoeken";
+    serial_none: "No serial ports found.", "Geen seriële poorten gevonden.";
+    send_break: "Break", "Break";
     too_many_jumps: "Too many jump hosts, or a loop.", "Te veel tussenstations, of een lus.";
     bad_jump: "Cannot read ProxyJump {}.", "ProxyJump {} is niet te lezen.";
     unsafe_name: "The host or user name has characters that are not safe in a command.", "De host- of gebruikersnaam bevat tekens die niet veilig zijn in een commando.";

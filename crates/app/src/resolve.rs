@@ -262,10 +262,7 @@ fn hop(environment: &Environment, target: &Target, settings: &Settings) -> Hop {
     };
 
     let tag = settings.tag.clone().unwrap_or_default();
-    let today = date::date(date::now());
-    let excepted = environment.exceptions.iter().any(|e| {
-        names(&e.hosts, &target.host, &tag) && date::is_date(&e.until) && e.until >= today
-    });
+    let excepted = excepted(environment, &target.host, &tag);
     let (security, needs_exception) = allowed(security(settings), excepted);
     Hop {
         name: target.host.clone(),
@@ -311,6 +308,15 @@ fn security(settings: &Settings) -> Security {
         policy: Policy::Strict,
         allow_old,
     }
+}
+
+/// Whether an exception that has not ended names this host.
+pub fn excepted(environment: &Environment, host: &str, tag: &str) -> bool {
+    let today = date::date(date::now());
+    environment
+        .exceptions
+        .iter()
+        .any(|e| names(&e.hosts, host, tag) && date::is_date(&e.until) && e.until >= today)
 }
 
 /// Old algorithms only with an exception. With one and nothing named in the

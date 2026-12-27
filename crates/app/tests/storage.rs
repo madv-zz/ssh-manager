@@ -84,6 +84,7 @@ fn workspace(data: &Dir) -> Harness<'static, Workspace> {
             events,
             input,
             size,
+            breaks: None,
         }
     }));
     workspace.use_data(data.0.clone());

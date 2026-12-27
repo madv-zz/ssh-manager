@@ -485,6 +485,15 @@ impl Workspace {
                     }
                     ui.separator();
                 }
+                let session = self
+                    .tabs
+                    .get(self.active)
+                    .and_then(|t| t.view.session.as_ref());
+                if let Some(breaks) = session.and_then(|s| s.breaks.as_ref())
+                    && ui.button(texts.send_break).clicked()
+                {
+                    let _ = breaks.send(());
+                }
             });
         });
         if let Some(index) = close {

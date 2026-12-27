@@ -13,6 +13,7 @@ workspace = true
 vault = { path = "../vault" }
 ssh = { path = "../ssh" }
 termscreen = { path = "../termscreen" }
+console = { path = "../console" }
 hostlist = { path = "../hostlist" }
 linesender = { path = "../linesender" }
 sys-locale = "0.3"
@@ -27,5 +28,6 @@ egui-winit = { version = "0.34", default-features = false, features = ["clipboar
 tokio = { version = "1", default-features = false, features = ["rt", "macros", "sync", "process", "io-util", "net"] }
 
 [dev-dependencies]
+serial2 = { version = "0.2", default-features = false, features = ["unix"] }
 russh = { version = "0.67.1", default-features = false, features = ["aws-lc-rs"] }
 egui_kittest = { version = "0.34", default-features = false }

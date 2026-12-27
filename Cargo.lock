@@ -3620,6 +3620,7 @@ dependencies = [
 name = "ssh-manager"
 version = "0.0.1"
 dependencies = [
+ "console",
  "egui",
  "egui-winit",
  "egui_kittest",
@@ -3628,6 +3629,7 @@ dependencies = [
  "linesender",
  "russh",
  "serde",
+ "serial2",
  "ssh",
  "sys-locale",
  "termscreen",

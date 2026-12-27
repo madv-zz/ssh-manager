@@ -97,6 +97,7 @@ fn view() -> (
         events,
         input,
         size,
+        breaks: None,
     };
     let view = View {
         session: Some(session),

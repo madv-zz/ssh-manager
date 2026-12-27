@@ -124,6 +124,9 @@ pub struct Sidebar {
     pub recent: Vec<String>,
     /// A star that was clicked.
     pub toggled: Option<String>,
+    /// Serial ports found by the last search.
+    ports: Option<Vec<String>>,
+    speed: Option<u32>,
 }
 
 impl Sidebar {
@@ -138,6 +141,33 @@ impl Sidebar {
             chosen = Some((target, String::new()));
             self.quick.clear();
         }
+        ui.collapsing(texts.serial_port, |ui| {
+            let mut speed = self.speed.unwrap_or(9600);
+            egui::ComboBox::from_id_salt("speed")
+                .selected_text(speed.to_string())
+                .show_ui(ui, |ui| {
+                    for &rate in console::serial::COMMON_BAUD_RATES {
+                        ui.selectable_value(&mut speed, rate, rate.to_string());
+                    }
+                });
+            self.speed = Some(speed);
+            if ui.button(texts.serial_refresh).clicked() {
+                let found = console::serial::ports().unwrap_or_default();
+                self.ports = Some(found.iter().map(|p| p.display().to_string()).collect());
+            }
+            if self.ports.as_ref().is_some_and(Vec::is_empty) {
+                ui.label(texts.serial_none);
+            }
+            for port in self.ports.iter().flatten() {
+                if ui.button(port).clicked() {
+                    let target = Target {
+                        host: format!("serial:{port}@{speed}"),
+                        ..Target::default()
+                    };
+                    chosen = Some((target, String::new()));
+                }
+            }
+        });
         ui.add(TextEdit::singleline(&mut self.search).hint_text(texts.search_hosts));
         ui.horizontal(|ui| {
             ui.label(texts.group_by);

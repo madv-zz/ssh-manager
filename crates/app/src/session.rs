@@ -15,6 +15,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use zeroize::Zeroizing;
 
 use crate::cli::Target;
+use crate::console_session::{self, Address};
 use crate::lang::{Texts, fill};
 use crate::resolve::{self, Environment, Hop, Plan, Problem};
 use crate::storage::StoredPassword;
@@ -59,6 +60,8 @@ pub struct Session {
     pub input: mpsc::UnboundedSender<Vec<u8>>,
     /// Columns and rows of the terminal.
     pub size: watch::Sender<(u32, u32)>,
+    /// Send a Break; only a serial line has it.
+    pub breaks: Option<mpsc::UnboundedSender<()>>,
 }
 
 impl Session {
@@ -73,6 +76,9 @@ impl Session {
         let (events_in, events) = mpsc::channel(64);
         let (input, input_out) = mpsc::unbounded_channel();
         let (size, size_out) = watch::channel(size);
+        let (breaks, breaks_out) = mpsc::unbounded_channel();
+        let other = console_session::address(&target.host);
+        let breaks = matches!(other, Some(Address::Serial { .. })).then_some(breaks);
         let report = Report {
             events: events_in,
             wake: Arc::new(wake),
@@ -83,13 +89,23 @@ impl Session {
                 .build();
             let texts = environment.language.texts();
             let reason = match runtime {
-                Ok(runtime) => runtime.block_on(run(
-                    target,
-                    &environment,
-                    size_out,
-                    input_out,
-                    report.clone(),
-                )),
+                Ok(runtime) => runtime.block_on(async {
+                    let (size, input, report) = (size_out, input_out, report.clone());
+                    match other {
+                        Some(other) => {
+                            console_session::run(
+                                other,
+                                &environment,
+                                size,
+                                input,
+                                breaks_out,
+                                report,
+                            )
+                            .await
+                        }
+                        None => run(target, &environment, size, input, report).await,
+                    }
+                }),
                 Err(error) => Err(error.to_string()),
             };
             let reason = reason
@@ -102,19 +118,24 @@ impl Session {
             events,
             input,
             size,
+            breaks,
         }
     }
 }
 
 #[derive(Clone)]
-struct Report {
+pub(crate) struct Report {
     events: mpsc::Sender<Event>,
     wake: Arc<dyn Fn() + Send + Sync>,
 }
 
 impl Report {
+    pub(crate) async fn closed(&self) {
+        self.events.closed().await;
+    }
+
     /// Returns false when the window is gone.
-    async fn send(&self, event: Event) -> bool {
+    pub(crate) async fn send(&self, event: Event) -> bool {
         let sent = self.events.send(event).await.is_ok();
         (self.wake)();
         sent

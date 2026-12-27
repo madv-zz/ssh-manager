@@ -390,3 +390,65 @@ fn old_algorithms_need_a_valid_exception() {
     send(&session, "exit");
     assert_eq!(closing_reason(&mut session), "Session ended.");
 }
+
+/// 3D.2: telnet only with an exception.
+#[test]
+fn telnet_needs_an_exception() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("listen");
+    let port = listener.local_addr().expect("address").port();
+    let server = std::thread::spawn(move || {
+        let (mut client, _) = listener.accept().expect("accept");
+        std::io::Write::write_all(&mut client, b"login: ").expect("write");
+    });
+    let mut environment = telnet_home();
+    let destination = format!("telnet://127.0.0.1:{port}");
+    let mut session = start(&destination, &environment);
+    assert!(closing_reason(&mut session).contains("only works with an exception"));
+
+    environment.exceptions = vec![Exception {
+        hosts: "127.0.0.1".to_owned(),
+        reason: "console server".to_owned(),
+        until: "2999-01-01".to_owned(),
+    }];
+    let mut session = start(&destination, &environment);
+    assert!(session.breaks.is_none());
+    read_until(&mut session, "login: ");
+    server.join().expect("server");
+    assert_eq!(closing_reason(&mut session), "Session ended.");
+}
+
+fn telnet_home() -> Environment {
+    Environment {
+        home: std::env::temp_dir().join("no-such-home"),
+        local_user: user(),
+        agent: None,
+        language: Language::English,
+        known_hosts: String::new(),
+        keys: Vec::new(),
+        passwords: Vec::new(),
+        exceptions: Vec::new(),
+    }
+}
+
+/// 3C: a serial port, on a pseudo terminal.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_serial_port_is_a_session() {
+    let (mut device, port) = serial2::SerialPort::pair().expect("pair");
+    let name = std::fs::read_link(format!(
+        "/proc/self/fd/{}",
+        std::os::fd::AsRawFd::as_raw_fd(&port)
+    ))
+    .expect("name");
+    device
+        .set_read_timeout(std::time::Duration::from_secs(10))
+        .expect("timeout");
+    let mut session = start(&format!("serial:{}", name.display()), &telnet_home());
+    assert!(session.breaks.is_some());
+    send(&session, "display version");
+    let mut got = vec![0; "display version\r".len()];
+    device.read_exact(&mut got).expect("read");
+    assert_eq!(got, b"display version\r");
+    std::io::Write::write_all(&mut device, b"switch>").expect("write");
+    read_until(&mut session, "switch>");
+}

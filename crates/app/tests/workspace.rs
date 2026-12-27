@@ -37,6 +37,7 @@ fn workspace() -> (Harness<'static, Workspace>, Remotes) {
             events,
             input,
             size,
+            breaks: None,
         }
     }));
     let harness = Harness::builder()

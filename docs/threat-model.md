@@ -59,3 +59,10 @@ Version for the basics phase. It is updated at the end of every block.
 - A recovery code stays valid after a change of password, until a new one is
   made.
 - On Windows a sleep shorter than 15 minutes is not noticed.
+
+## Serial and telnet
+
+- Telnet sends everything readable; it only starts with an exception in the
+  vault that names the host and has not ended.
+- A serial console has no login of its own: whoever uses the port has what the
+  device shows there.
