@@ -1,4 +1,4 @@
-//! Looking at and fetching files over SFTP.
+//! Looking at, fetching, and sending files over SFTP.
 //!
 //! Everything the server sends is treated as hostile: names, sizes, the length
 //! of a directory and the text of its error messages.
@@ -6,6 +6,8 @@
 mod download;
 mod list;
 mod name;
+mod remote;
+mod upload;
 
 use std::sync::Arc;
 
@@ -18,6 +20,7 @@ use tokio::sync::watch;
 pub use download::{Existing, Progress};
 pub use list::{Entry, Kind, Listing};
 pub use name::{destination_in, printable};
+pub use remote::remote_path;
 
 /// The version of the protocol spoken here, which is what OpenSSH speaks.
 const VERSION: u32 = 3;
@@ -39,13 +42,13 @@ pub enum Error {
     Timeout,
     /// The server broke the rules of the protocol.
     Protocol,
-    /// Only regular files are fetched.
+    /// Only regular files are fetched, sent or replaced.
     NotAFile,
     /// The server does not say how large the file is, so it cannot be checked.
     NoSize,
     /// The name cannot safely be used for a local file.
     UnsafeName,
-    /// The local file exists and replacing it was not asked for.
+    /// The destination exists and replacing it was not asked for.
     Exists,
     Cancelled,
     /// The file ended before the size the server had given.
@@ -53,10 +56,13 @@ pub enum Error {
         expected: u64,
         received: u64,
     },
-    /// The file turned out longer than the size the server had given.
+    /// The file turned out longer than the size it had at the start.
     Changed {
         expected: u64,
     },
+    /// The server cannot replace a file in one step, and removing the old one
+    /// first could lose it.
+    CannotReplace,
     /// Reading or writing on this computer failed.
     Local(std::io::Error),
 }
@@ -145,6 +151,7 @@ impl Sftp {
         OpenHandle {
             raw: self.raw.clone(),
             handle,
+            closed: false,
         }
     }
 }
@@ -154,10 +161,23 @@ impl Sftp {
 struct OpenHandle {
     raw: Arc<RawSftpSession>,
     handle: SftpHandle,
+    closed: bool,
+}
+
+impl OpenHandle {
+    /// Close now, and hear whether the server could keep what was written.
+    async fn close(mut self) -> Result<(), Error> {
+        self.closed = true;
+        self.raw.close(self.handle.clone()).await?;
+        Ok(())
+    }
 }
 
 impl Drop for OpenHandle {
     fn drop(&mut self) {
+        if self.closed {
+            return;
+        }
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
             let (raw, handle) = (self.raw.clone(), self.handle.clone());
             runtime.spawn(async move {

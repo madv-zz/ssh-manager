@@ -33,6 +33,8 @@ pub enum Existing {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Progress {
+    /// Bytes that have arrived: here for a download, at the server for an
+    /// upload.
     pub received: u64,
     pub total: u64,
 }

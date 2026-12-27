@@ -283,3 +283,101 @@ async fn says_why_a_file_cannot_be_fetched() {
     assert!(nowhere.is_err());
     assert_eq!(names(&here), [""; 0]);
 }
+
+async fn send(sftp: &Sftp, from: &Path, to: &Path, existing: Existing) -> Result<u64, Error> {
+    let cancel = Cancel::default();
+    sftp.upload(from, bytes(to), existing, &cancel, |_| {})
+        .await
+}
+
+/// #138: the same bytes arrive, with progress on the way.
+#[tokio::test]
+async fn uploads_with_an_equal_checksum() {
+    let (_server, _connection, sftp, there, here) = sftp().await;
+    let chunk = 32 * 1024;
+    for length in [0, 1, chunk - 1, chunk, chunk + 1, 16 * chunk, 3_000_001] {
+        let name = format!("file-{length}");
+        let data = content(length);
+        fs::write(here.join(&name), &data).expect("write");
+        let mut seen = Vec::new();
+        let size = sftp
+            .upload(
+                &here.join(&name),
+                bytes(&there.join(&name)),
+                Existing::Refuse,
+                &Cancel::default(),
+                |progress| seen.push(progress),
+            )
+            .await
+            .expect("upload");
+        let got = fs::read(there.join(&name)).expect("read");
+        assert_eq!(size, length as u64);
+        assert_eq!(
+            digest(&SHA256, &got).as_ref(),
+            digest(&SHA256, &data).as_ref()
+        );
+        let total = length as u64;
+        assert_eq!(seen.first(), Some(&Progress { received: 0, total }));
+        assert_eq!(
+            seen.last(),
+            Some(&Progress {
+                received: total,
+                total
+            })
+        );
+        assert_eq!(names(&there), [name.as_str()], "no .part files stay behind");
+        fs::remove_file(there.join(&name)).expect("remove");
+    }
+}
+
+#[tokio::test]
+async fn uploading_replaces_a_file_only_when_asked() {
+    let (_server, _connection, sftp, there, here) = sftp().await;
+    let from = here.join("f");
+    fs::write(&from, b"new").expect("write");
+    fs::write(there.join("f"), b"old").expect("write");
+    fs::set_permissions(there.join("f"), fs::Permissions::from_mode(0o666)).expect("chmod");
+
+    let out = send(&sftp, &from, &there.join("f"), Existing::Refuse).await;
+    assert!(matches!(out, Err(Error::Exists)), "{out:?}");
+    assert_eq!(fs::read(there.join("f")).expect("read"), b"old");
+
+    send(&sftp, &from, &there.join("f"), Existing::Replace)
+        .await
+        .expect("replace");
+    assert_eq!(fs::read(there.join("f")).expect("read"), b"new");
+    let mode = fs::metadata(there.join("f")).expect("there").permissions();
+    assert_eq!(mode.mode() & 0o777, 0o666, "kept, whatever the umask");
+
+    // A link or directory in the way is neither written through nor replaced.
+    fs::write(there.join("target"), b"keep").expect("write");
+    symlink("target", there.join("link")).expect("link");
+    symlink("nowhere", there.join("dangling")).expect("link");
+    fs::create_dir(there.join("dir")).expect("dir");
+    for name in ["link", "dangling", "dir"] {
+        for existing in [Existing::Refuse, Existing::Replace] {
+            let out = send(&sftp, &from, &there.join(name), existing).await;
+            let right = match existing {
+                Existing::Refuse => matches!(out, Err(Error::Exists)),
+                Existing::Replace => matches!(out, Err(Error::NotAFile)),
+            };
+            assert!(right, "{name} {existing:?}: {out:?}");
+        }
+    }
+    assert_eq!(fs::read(there.join("target")).expect("read"), b"keep");
+    assert_eq!(names(&there), ["dangling", "dir", "f", "link", "target"]);
+}
+
+#[tokio::test]
+async fn only_the_picked_ordinary_file_is_sent() {
+    let (_server, _connection, sftp, there, here) = sftp().await;
+    fs::write(here.join("secret"), b"x").expect("write");
+    symlink("secret", here.join("link")).expect("link");
+    let pipe = Command::new("mkfifo").arg(here.join("pipe")).status();
+    assert!(pipe.expect("mkfifo").success());
+    for name in ["link", "pipe", "."] {
+        let out = send(&sftp, &here.join(name), &there.join("f"), Existing::Refuse).await;
+        assert!(matches!(out, Err(Error::NotAFile)), "{name}: {out:?}");
+    }
+    assert_eq!(names(&there), [""; 0]);
+}
