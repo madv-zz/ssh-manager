@@ -21,3 +21,5 @@ fallback. Published AES-256-GCM and PBKDF2 test vectors run in CI.
   platforms in use. Until then, do not describe a build as "FIPS validated".
 - Confirm that module version 4.x is what the pinned crate builds: the crate
   documentation is inconsistent about this.
+- The window library brings `ttf-parser`, which is no longer maintained
+  (RUSTSEC-2026-0192, no known vulnerability). Accepted until it can be removed.

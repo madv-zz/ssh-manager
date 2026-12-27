@@ -1,0 +1,168 @@
+//! The window without a screen: keys, the command line and the questions.
+
+use std::path::PathBuf;
+
+use egui::{Event, Key, Modifiers};
+use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
+use ssh_manager::cli::{self, Command};
+use ssh_manager::input::to_bytes;
+use ssh_manager::session::{Event as FromSession, Session};
+use ssh_manager::window::{Question, View};
+use tokio::sync::{mpsc, oneshot, watch};
+
+fn press(key: Key, modifiers: Modifiers) -> Event {
+    Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers,
+    }
+}
+
+/// 1A.3
+#[test]
+fn keys_become_terminal_bytes() {
+    let none = Modifiers::NONE;
+    let ctrl = Modifiers::CTRL;
+    let bytes = |events: &[Event], held| to_bytes(events, held, false);
+    assert_eq!(bytes(&[Event::Text("ls".into())], none), b"ls");
+    assert_eq!(bytes(&[press(Key::Enter, none)], none), b"\r");
+    assert_eq!(bytes(&[press(Key::Tab, none)], none), b"\t");
+    assert_eq!(bytes(&[press(Key::D, ctrl)], ctrl), [4]);
+    assert_eq!(bytes(&[Event::Copy], ctrl), [3], "Ctrl+C interrupts");
+    assert_eq!(bytes(&[Event::Cut], ctrl), [0x18]);
+    assert_eq!(bytes(&[Event::Paste("rm\n".into())], ctrl), [0x16]);
+    assert_eq!(bytes(&[Event::Text("b".into())], Modifiers::ALT), b"\x1bb");
+    // AltGr arrives as Ctrl with Alt and must type the character.
+    let altgr = Modifiers::CTRL | Modifiers::ALT;
+    assert_eq!(
+        bytes(&[press(Key::E, altgr), Event::Text("€".into())], altgr),
+        "€".as_bytes()
+    );
+    // A letter key alone sends nothing; its text event does.
+    assert_eq!(bytes(&[press(Key::A, none)], none), b"");
+}
+
+#[test]
+fn pasting_with_shift_sends_nothing_yet() {
+    let held = Modifiers::CTRL | Modifiers::SHIFT;
+    let events = [Event::Paste("reload\n".into()), Event::Copy];
+    assert_eq!(to_bytes(&events, held, false), b"");
+}
+
+#[test]
+fn reads_the_command_line() {
+    let parse = |args: &[&str]| cli::parse(&args.iter().map(|&a| a.to_owned()).collect::<Vec<_>>());
+    assert_eq!(parse(&[]), Some(Command::Open));
+    assert_eq!(
+        parse(&["show", "a.txt"]),
+        Some(Command::Show(PathBuf::from("a.txt")))
+    );
+    let Some(Command::Connect(target)) = parse(&["connect", "a@b@192.0.2.1", "-i", "k"]) else {
+        panic!("connect");
+    };
+    assert_eq!(
+        (target.user.as_str(), target.host.as_str(), target.port),
+        ("a@b", "192.0.2.1", 22)
+    );
+    for wrong in [
+        &["connect", "192.0.2.1", "-i", "k"][..],
+        &["connect", "a@", "-i", "k"],
+        &["connect", "a@h"],
+        &["connect", "a@h", "-i"],
+        &["connect", "a@h", "-p", "0", "-i", "k"],
+        &["connect", "a@h", "-p", "70000", "-i", "k"],
+        &["connect", "a@h", "-i", "k", "--password", "x"],
+    ] {
+        assert_eq!(parse(wrong), None, "{wrong:?}");
+    }
+}
+
+/// A view with a session whose events the test sends itself.
+fn view() -> (
+    View,
+    mpsc::Sender<FromSession>,
+    mpsc::UnboundedReceiver<Vec<u8>>,
+) {
+    let (events_in, events) = mpsc::channel(8);
+    let (input, input_out) = mpsc::unbounded_channel();
+    let (size, _) = watch::channel((80, 24));
+    let session = Session {
+        events,
+        input,
+        size,
+    };
+    let view = View {
+        session: Some(session),
+        ..View::default()
+    };
+    (view, events_in, input_out)
+}
+
+fn ask_host_key(events: &mpsc::Sender<FromSession>) -> oneshot::Receiver<bool> {
+    let (answer, decision) = oneshot::channel();
+    let question = FromSession::HostKey {
+        fingerprint: "SHA256:test".to_owned(),
+        answer,
+    };
+    events.try_send(question).expect("room");
+    decision
+}
+
+/// 1A.5: the key is only trusted after a click, and typing goes nowhere while
+/// the question is open.
+#[test]
+fn an_unknown_host_key_is_asked() {
+    for (button, trusted) in [("Trust this once", true), ("Do not connect", false)] {
+        let (view, events, mut typed) = view();
+        let mut harness = Harness::new_ui_state(|ui, view: &mut View| view.ui(ui), view);
+        let mut decision = ask_host_key(&events);
+        harness.run();
+        harness.event(Event::Text("y".into()));
+        harness.key_press(Key::Enter);
+        harness.run();
+        assert!(decision.try_recv().is_err(), "Enter must not answer");
+        assert!(
+            typed.try_recv().is_err(),
+            "nothing typed reaches the session"
+        );
+        harness.get_by_label(button).click();
+        harness.run();
+        assert_eq!(decision.try_recv(), Ok(trusted));
+        assert!(harness.state().question.is_none());
+    }
+}
+
+#[test]
+fn escape_refuses_the_host_key() {
+    let (view, events, _typed) = view();
+    let mut harness = Harness::new_ui_state(|ui, view: &mut View| view.ui(ui), view);
+    let mut decision = ask_host_key(&events);
+    harness.run();
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert_eq!(decision.try_recv(), Ok(false));
+}
+
+#[test]
+fn output_is_shown_and_device_questions_are_answered() {
+    let (view, events, mut typed) = view();
+    let mut harness = Harness::new_ui_state(|ui, view: &mut View| view.ui(ui), view);
+    events
+        .try_send(FromSession::Output(b"hello\x1b[6n".to_vec()))
+        .expect("room");
+    harness.run();
+    assert_eq!(harness.state().terminal.row_text(0), "hello");
+    assert_eq!(typed.try_recv().ok(), Some(b"\x1b[1;6R".to_vec()));
+    events
+        .try_send(FromSession::Closed("Session ended.".to_owned()))
+        .expect("room");
+    harness.run();
+    harness.get_by_label("Session ended.");
+    assert!(!matches!(
+        harness.state().question,
+        Some(Question::HostKey { .. })
+    ));
+}

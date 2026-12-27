@@ -17,12 +17,12 @@ if command -v cygpath >/dev/null; then
     for dir in "${dirs[@]}"; do dirs+=("$(cygpath -w "$dir")"); done
 fi
 for dir in "${dirs[@]}"; do
-    if grep -qaF -- "$dir" "$@"; then
+    if grep -qaF -e "$dir/" -e "$dir\\" -- "$@"; then
         echo "a shipped file contains a build path under $dir:" >&2
         # Show what was found, so the cause can be fixed rather than guessed.
         for file in "$@"; do
-            { grep -aoF -- "$dir" "$file" || true; } | wc -l | sed "s|$| times in ${file##*/}|" >&2
-            tr -c '[:print:]' '\n' <"$file" | grep -F -- "$dir" | cut -c1-160 | sort -u | head -4 >&2 || true
+            { grep -aoF -e "$dir/" -e "$dir\\" -- "$file" || true; } | wc -l | sed "s|$| times in ${file##*/}|" >&2
+            tr -c '[:print:]' '\n' <"$file" | grep -F -e "$dir/" -e "$dir\\" | cut -c1-160 | sort -u | head -4 >&2 || true
         done
         fail=1
     fi

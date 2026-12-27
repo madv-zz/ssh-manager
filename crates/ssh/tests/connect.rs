@@ -90,7 +90,7 @@ async fn an_untrusted_host_key_stops_before_logging_in() {
         "127.0.0.1",
         server.port,
         Policy::Strict,
-        Box::new(|_| false),
+        ssh::HostCheck::new(|_| false),
     )
     .await;
     assert!(matches!(out, Err(Error::HostKeyRefused)));

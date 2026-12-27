@@ -7,11 +7,11 @@
 //! never appears in the process list. The input is not hidden: pipe it in.
 
 use std::io::BufRead;
-use std::path::PathBuf;
 use std::process::ExitCode;
 
-use ssh::keys::{check_known_hosts_path, load_secret_key};
-use ssh::{Connection, Error, Policy};
+use ssh::keys::load_secret_key;
+use ssh::known_hosts::{Recorded, Verdict};
+use ssh::{Connection, Error, HostCheck, Policy};
 
 const USAGE: &str = "usage: probe [--legacy] HOST PORT USER KNOWN_HOSTS KEY|- COMMAND";
 
@@ -53,14 +53,11 @@ async fn probe(
     key: &str,
     command: &str,
 ) -> Result<Vec<u8>, Error> {
-    let (name, file) = (host.to_owned(), PathBuf::from(known_hosts));
-    let trusted = Box::new(move |presented: &_| {
-        matches!(
-            check_known_hosts_path(&name, port, presented, &file),
-            Ok(true)
-        )
-    });
-    let mut connection = Connection::open(host, port, policy, trusted).await?;
+    let text = std::fs::read_to_string(known_hosts).unwrap_or_default();
+    let recorded = Recorded::find(&text, host, port);
+    let prefer = recorded.algorithms();
+    let check = HostCheck::new(move |key| recorded.judge(key) == Verdict::Trusted);
+    let mut connection = Connection::open(host, port, policy, check.prefer(prefer)).await?;
     if key == "-" {
         let mut password = String::new();
         std::io::stdin()

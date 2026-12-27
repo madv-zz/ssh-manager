@@ -1,8 +1,15 @@
 [advisories]
+ignore = [
+    # ttf-parser is unmaintained (not a known vulnerability). It reads system
+    # fonts for window borders on Wayland, pulled in by the window library.
+    "RUSTSEC-2026-0192",
+]
 yanked = "deny"
 
 [licenses]
-allow = ["MIT", "Apache-2.0", "ISC", "BSD-3-Clause", "Unicode-3.0", "OpenSSL"]
+allow = ["MIT", "Apache-2.0", "ISC", "BSD-2-Clause", "BSD-3-Clause", "Zlib", "Unicode-3.0", "OpenSSL",
+    # The fonts built into the window library. Releases must carry their notices.
+    "OFL-1.1", "Ubuntu-font-1.0"]
 
 [bans]
 wildcards = "deny"

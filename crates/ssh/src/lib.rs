@@ -1,8 +1,13 @@
 //! SSH connections.
 
 mod algorithms;
+pub mod known_hosts;
+mod shell;
 
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use russh::client::{self, AuthResult, Handle};
@@ -14,6 +19,7 @@ use tokio::io::{AsyncRead, AsyncWrite};
 
 pub use algorithms::{Policy, preferred};
 pub use russh::keys;
+pub use shell::{ShellReader, ShellWriter};
 
 /// Smallest RSA key accepted by the strict policy.
 const MIN_RSA_BITS: usize = 3072;
@@ -40,12 +46,49 @@ impl From<russh::Error> for Error {
     }
 }
 
+type Decision = Pin<Box<dyn Future<Output = bool> + Send>>;
+
 /// Decides whether a server's host key is trusted.
-pub type HostKeyCheck = Box<dyn Fn(&PublicKey) -> bool + Send>;
+pub struct HostCheck {
+    /// Key types to ask the server for first.
+    prefer: Vec<Algorithm>,
+    decide: Box<dyn FnMut(PublicKey) -> Decision + Send>,
+}
+
+impl HostCheck {
+    /// Decide at once.
+    pub fn new(mut decide: impl FnMut(&PublicKey) -> bool + Send + 'static) -> Self {
+        Self::asking(move |key| {
+            let answer = decide(&key);
+            async move { answer }
+        })
+    }
+
+    /// Decide later, for example after asking the user. The time this takes
+    /// does not count towards the connection timeout.
+    pub fn asking<F>(mut decide: impl FnMut(PublicKey) -> F + Send + 'static) -> Self
+    where
+        F: Future<Output = bool> + Send + 'static,
+    {
+        Self {
+            prefer: Vec::new(),
+            decide: Box::new(move |key| Box::pin(decide(key))),
+        }
+    }
+
+    /// Ask for these key types first, normally the ones already on record.
+    #[must_use]
+    pub fn prefer(mut self, algorithms: Vec<Algorithm>) -> Self {
+        self.prefer = algorithms;
+        self
+    }
+}
 
 pub struct Verifier {
     policy: Policy,
-    trusted: HostKeyCheck,
+    check: HostCheck,
+    /// Set while waiting for the decision.
+    deciding: Arc<AtomicBool>,
 }
 
 impl client::Handler for Verifier {
@@ -59,7 +102,13 @@ impl client::Handler for Verifier {
         let PublicKeyOrCertificate::PublicKey { key, .. } = presented else {
             return Ok(false);
         };
-        Ok(strong_enough(self.policy, key) && (self.trusted)(key))
+        if !strong_enough(self.policy, key) {
+            return Ok(false);
+        }
+        self.deciding.store(true, Ordering::Release);
+        let trusted = (self.check.decide)(key.clone()).await;
+        self.deciding.store(false, Ordering::Release);
+        Ok(trusted)
     }
 }
 
@@ -68,6 +117,12 @@ fn strong_enough(policy: Policy, key: &PublicKey) -> bool {
         (Policy::Strict, Some(rsa)) => bits(rsa.n().as_bytes()) >= MIN_RSA_BITS,
         _ => true,
     }
+}
+
+/// Whether two names stand for the same kind of key. RSA keys are one kind,
+/// whatever hash signs with them.
+fn same_type(a: &Algorithm, b: &Algorithm) -> bool {
+    matches!((a, b), (Algorithm::Rsa { .. }, Algorithm::Rsa { .. })) || a == b
 }
 
 /// Number of significant bits of a big-endian number.
@@ -90,7 +145,7 @@ impl Connection {
         host: &str,
         port: u16,
         policy: Policy,
-        trusted: HostKeyCheck,
+        check: HostCheck,
     ) -> Result<Self, Error> {
         let stream = tokio::time::timeout(
             CONNECT_TIMEOUT,
@@ -99,7 +154,7 @@ impl Connection {
         .await
         .map_err(|_| Error::Timeout)?
         .map_err(|error| Error::Protocol(error.into()))?;
-        Self::over(stream, policy, trusted).await
+        Self::over(stream, policy, check).await
     }
 
     /// Connect to a server that can be reached from this one (a jump host).
@@ -108,29 +163,52 @@ impl Connection {
         host: &str,
         port: u16,
         policy: Policy,
-        trusted: HostKeyCheck,
+        check: HostCheck,
     ) -> Result<Self, Error> {
         let channel = self
             .handle
             .channel_open_direct_tcpip(host, u32::from(port), "127.0.0.1", 0)
             .await?;
-        Self::over(channel.into_stream(), policy, trusted).await
+        Self::over(channel.into_stream(), policy, check).await
     }
 
-    async fn over<S>(stream: S, policy: Policy, trusted: HostKeyCheck) -> Result<Self, Error>
+    async fn over<S>(stream: S, policy: Policy, check: HostCheck) -> Result<Self, Error>
     where
         S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     {
         let mut config = client::Config::default();
         config.preferred = preferred(policy);
-        let verifier = Verifier { policy, trusted };
-        let handle = tokio::time::timeout(
-            CONNECT_TIMEOUT,
-            client::connect_stream(Arc::new(config), stream, verifier),
-        )
-        .await
-        .map_err(|_| Error::Timeout)??;
+        // Stable sort: known key types first, otherwise the order stays.
+        let keys = config.preferred.key.to_mut();
+        keys.sort_by_key(|offered| !check.prefer.iter().any(|known| same_type(known, offered)));
+        let deciding = Arc::new(AtomicBool::new(false));
+        let verifier = Verifier {
+            policy,
+            check,
+            deciding: deciding.clone(),
+        };
+        let handshake = client::connect_stream(Arc::new(config), stream, verifier);
+        tokio::pin!(handshake);
+        let handle = loop {
+            tokio::select! {
+                handle = &mut handshake => break handle?,
+                () = tokio::time::sleep(CONNECT_TIMEOUT) => {
+                    if !deciding.load(Ordering::Acquire) {
+                        return Err(Error::Timeout);
+                    }
+                }
+            }
+        };
         Ok(Self { handle, policy })
+    }
+
+    /// Start an interactive shell in a terminal of the given size.
+    pub async fn shell(
+        &self,
+        columns: u32,
+        rows: u32,
+    ) -> Result<(ShellReader, ShellWriter), Error> {
+        shell::open(&self.handle, columns, rows).await
     }
 
     pub async fn login_with_key(&mut self, user: &str, key: PrivateKey) -> Result<(), Error> {

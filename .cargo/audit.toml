@@ -1,0 +1,3 @@
+# Keep in step with the ignore list in deny.toml, which gives the reasons.
+[advisories]
+ignore = ["RUSTSEC-2026-0192"]

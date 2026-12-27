@@ -30,6 +30,9 @@ impl Server {
         fs::create_dir_all(&dir).expect("temp dir");
         keygen(&dir.join("host"), host_key.0, host_key.1);
         fs::write(dir.join("authorized_keys"), "").expect("authorized_keys");
+        // A second host key, served only when `options` names it.
+        keygen(&dir.join("host2"), "ecdsa", 256);
+        let options = options.replace("{dir}", &dir.display().to_string());
 
         let port = free_port();
         let base = dir.display();
@@ -81,9 +84,9 @@ impl Server {
     }
 
     /// A check that trusts exactly this server's host key.
-    pub fn trust(&self) -> ssh::HostKeyCheck {
+    pub fn trust(&self) -> ssh::HostCheck {
         let expected = self.host_public_key();
-        Box::new(move |key| key.key_data() == expected.key_data())
+        ssh::HostCheck::new(move |key| key.key_data() == expected.key_data())
     }
 
     pub fn log(&self) -> String {
