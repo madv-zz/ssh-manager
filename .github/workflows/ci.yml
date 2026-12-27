@@ -44,7 +44,8 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install
-      - run: cargo test --workspace --locked
+      # The FIPS module does not support debug builds on Windows.
+      - run: cargo test --workspace --locked ${{ runner.os == 'Windows' && '--release' || '' }}
       - name: Tests pass without any network
         if: runner.os == 'Linux'
         run: |
@@ -68,11 +69,11 @@ jobs:
       - run: rustup toolchain install
       - name: Build without local paths
         shell: bash
-        run: |
-          export RUSTFLAGS="--remap-path-prefix=$PWD=. --remap-path-prefix=$HOME=~"
-          cargo build --release --locked
+        run: scripts/build-release.sh
       - shell: bash
-        run: scripts/check-budgets.sh "${{ matrix.binary }}"
+        run: |
+          shopt -s nullglob
+          scripts/check-budgets.sh "${{ matrix.binary }}" target/release/*.dll
 
   supply-chain:
     runs-on: ubuntu-24.04
