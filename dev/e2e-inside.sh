@@ -21,12 +21,18 @@ sleep 1
 # A few hosts for the list on the left.
 mkdir -p ~/.ssh
 printf 'Host core-router\n  Tag production\nHost lab-switch\n  Tag vrp\n' >~/.ssh/config
+# The first screen offers a vault; Escape goes on without one.
 "$@" "$program" connect "$(id -un)@127.0.0.1" -p 2222 -i "$tmp/user" & app=$!
 trap 'kill $app $screen $sshd 2>/dev/null || true' EXIT
 shot() { xwd -root -silent | convert xwd:- -crop 1100x640+0+0 "target/e2e/$1.png"; }
 type_line() { xdotool type --delay 30 "$1"; xdotool key Return; sleep 1; }
 
 sleep 4
+# Without a window manager the window has to be given the keyboard.
+xdotool windowfocus "$(xdotool search --name ssh-manager | head -1)"
+sleep 1
+xdotool key Escape # the first screen: go on without a vault
+sleep 3
 shot 1-host-key
 xdotool mousemove 533 371 click 1 # "Trust this once"
 sleep 3

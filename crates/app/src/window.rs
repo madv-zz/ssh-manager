@@ -22,6 +22,7 @@ pub enum Question {
     HostKey {
         host: String,
         fingerprint: String,
+        line: String,
         answer: oneshot::Sender<bool>,
     },
     Command {
@@ -57,6 +58,10 @@ pub struct View {
     pub ended: bool,
     pub lines: LinePanel,
     pub prefs: Prefs,
+    /// There is a vault to remember things in.
+    pub can_remember: bool,
+    /// Host key lines the user chose to remember, to be stored.
+    pub remember: Vec<String>,
 }
 
 /// What the mouse handling remembers between frames.
@@ -83,6 +88,8 @@ impl Default for View {
             ended: false,
             lines: LinePanel::default(),
             prefs: Prefs::default(),
+            can_remember: false,
+            remember: Vec::new(),
         }
     }
 }
@@ -351,11 +358,13 @@ impl View {
                 Event::HostKey {
                     host,
                     fingerprint,
+                    line,
                     answer,
                 } => {
                     self.question = Some(Question::HostKey {
                         host,
                         fingerprint,
+                        line,
                         answer,
                     });
                 }
@@ -413,9 +422,11 @@ impl View {
             Question::HostKey {
                 host,
                 fingerprint,
+                line,
                 answer,
             } => {
                 let mut decision = cancelled.then_some(false);
+                let mut keep = false;
                 dialog(ui, texts.host_key_title, |ui| {
                     ui.label(fill(texts.host_key_is, &[&host]));
                     ui.monospace(&fingerprint);
@@ -428,16 +439,27 @@ impl View {
                         if ui.button(texts.trust_once).clicked() {
                             decision = Some(true);
                         }
+                        if self.can_remember
+                            && !line.is_empty()
+                            && ui.button(texts.trust_remember).clicked()
+                        {
+                            decision = Some(true);
+                            keep = true;
+                        }
                     });
                 });
                 match decision {
                     Some(trust) => {
+                        if keep {
+                            self.remember.push(line);
+                        }
                         let _ = answer.send(trust);
                         None
                     }
                     None => Some(Question::HostKey {
                         host,
                         fingerprint,
+                        line,
                         answer,
                     }),
                 }

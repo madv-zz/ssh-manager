@@ -24,6 +24,7 @@ fn home(server: &Server, config: &str) -> Environment {
         local_user: user(),
         agent: None,
         language: Language::English,
+        known_hosts: String::new(),
     }
 }
 
@@ -105,6 +106,7 @@ fn asks_once_then_runs_a_shell() {
         host,
         fingerprint,
         answer,
+        line,
     } = next(&mut session)
     else {
         panic!("expected the host key question");
@@ -122,6 +124,13 @@ fn asks_once_then_runs_a_shell() {
     std::thread::sleep(Duration::from_millis(300));
     send(&session, "stty size");
     read_until(&mut session, "21 71");
+    send(&session, "exit");
+    assert_eq!(closing_reason(&mut session), "Session ended.");
+
+    // The remembered line is enough: no question the next time.
+    let mut remembered = environment.clone();
+    remembered.known_hosts = line;
+    let mut session = start("box", &remembered);
     send(&session, "exit");
     assert_eq!(closing_reason(&mut session), "Session ended.");
 }

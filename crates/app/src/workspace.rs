@@ -5,11 +5,13 @@ use inventory::ssh_config::{Config, Context};
 use linesender::Vendor;
 
 use crate::cli::Target;
+use crate::gate::{Choice, Gate, describe};
 use crate::lang::fill;
 use crate::prefs::{Language, Prefs, Profile};
 use crate::resolve::Environment;
 use crate::session::Session;
 use crate::sidebar::{self, Sidebar};
+use crate::storage::{Appearance, Storage};
 use crate::window::{View, dialog};
 
 const PRODUCTION: Color32 = Color32::from_rgb(0xb0, 0x20, 0x20);
@@ -21,8 +23,14 @@ pub struct Tab {
     pub view: View,
 }
 
+/// What a new session takes from the window.
+pub struct Extras {
+    pub language: Language,
+    pub known_hosts: String,
+}
+
 /// Starts a session for a target; tests use one that only records.
-pub type Connect = Box<dyn FnMut(&Target, Language) -> Session>;
+pub type Connect = Box<dyn FnMut(&Target, Extras) -> Session>;
 
 pub struct Workspace {
     pub tabs: Vec<Tab>,
@@ -31,6 +39,12 @@ pub struct Workspace {
     pub prefs: Prefs,
     /// Ask once which program the user is used to.
     pub ask_profile: bool,
+    /// Shown before anything else when there is a data directory.
+    pub gate: Option<Gate>,
+    pub storage: Option<Storage>,
+    /// Something about storing that the user has to know.
+    pub notice: Option<String>,
+    saved_appearance: Option<Appearance>,
     connect: Connect,
 }
 
@@ -42,6 +56,10 @@ impl Workspace {
             sidebar: Sidebar::default(),
             prefs: Prefs::default(),
             ask_profile: false,
+            gate: None,
+            storage: None,
+            notice: None,
+            saved_appearance: None,
             connect,
         }
     }
@@ -50,8 +68,10 @@ impl Workspace {
     /// The tag of the host decides the mark for production and the kind of
     /// device for sending line by line.
     pub fn open(&mut self, target: Target, tag: &str) {
+        let extras = self.gate.is_none().then(|| self.extras());
+        let session = extras.map(|extras| (self.connect)(&target, extras));
         let mut view = View {
-            session: Some((self.connect)(&target, self.prefs.language)),
+            session,
             ..View::default()
         };
         view.lines.vendor = Vendor::from_tag(tag);
@@ -86,11 +106,12 @@ impl Workspace {
 
     /// Start the session of an ended tab again. Nothing typed is repeated.
     fn reconnect(&mut self, index: usize) {
+        let extras = self.extras();
         let Some(tab) = self.tabs.get_mut(index) else {
             return;
         };
         let Some(target) = &tab.target else { return };
-        tab.view.session = Some((self.connect)(target, self.prefs.language));
+        tab.view.session = Some((self.connect)(target, extras));
         tab.view.ended = false;
         tab.view.status.clear();
         let line = format!("\r\n--- {} ---\r\n", self.prefs.texts().connecting_again);
@@ -99,11 +120,27 @@ impl Workspace {
 
     pub fn ui(&mut self, ui: &mut Ui) {
         ui.ctx().set_theme(self.prefs.theme);
+        if self.gate.is_some() {
+            self.unlock(ui);
+            return;
+        }
         for tab in &mut self.tabs {
             tab.view.prefs = self.prefs;
+            tab.view.can_remember = self.storage.is_some();
             tab.view.receive(ui);
         }
         self.shortcuts(ui);
+        if let Some(notice) = self.notice.clone() {
+            let close = self.prefs.texts().close;
+            Panel::top("notice").show_inside(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(notice);
+                    if ui.button(close).clicked() {
+                        self.notice = None;
+                    }
+                });
+            });
+        }
         let chosen = Panel::left("hosts")
             .default_size(200.0)
             .show_inside(ui, |ui| {
@@ -133,6 +170,87 @@ impl Workspace {
         // Not while a session may be asking something.
         if self.ask_profile && self.tabs.is_empty() {
             self.profile_question(ui);
+        }
+        self.store();
+    }
+
+    fn extras(&self) -> Extras {
+        Extras {
+            language: self.prefs.language,
+            known_hosts: self
+                .storage
+                .as_ref()
+                .map(|s| s.data.known_hosts.clone())
+                .unwrap_or_default(),
+        }
+    }
+
+    /// Show the first screen of a data directory.
+    pub fn use_data(&mut self, directory: std::path::PathBuf) {
+        Appearance::read(&directory).apply(&mut self.prefs);
+        self.gate = Some(Gate::new(directory));
+    }
+
+    fn unlock(&mut self, ui: &mut Ui) {
+        let texts = self.prefs.texts();
+        let choice = CentralPanel::default()
+            .show_inside(ui, |ui| {
+                self.gate.as_mut().and_then(|gate| gate.ui(ui, texts))
+            })
+            .inner;
+        let Some(choice) = choice else { return };
+        self.gate = None;
+        if let Choice::Opened(storage) = choice {
+            match storage.data.profile() {
+                Some(profile) => {
+                    self.prefs.profile = profile;
+                    self.ask_profile = false;
+                }
+                None => self.ask_profile = true,
+            }
+            if storage.recovered() {
+                self.notice = Some(texts.vault_recovered.to_owned());
+            }
+            self.storage = Some(*storage);
+        }
+        // Tabs from the command line waited for this.
+        let waiting: Vec<usize> = (0..self.tabs.len()).collect();
+        for index in waiting {
+            if self.tabs[index].view.session.is_none() {
+                let extras = self.extras();
+                if let Some(target) = &self.tabs[index].target {
+                    self.tabs[index].view.session = Some((self.connect)(target, extras));
+                }
+            }
+        }
+        ui.ctx().request_repaint();
+    }
+
+    /// Write what changed to the vault.
+    fn store(&mut self) {
+        let remember: String = self
+            .tabs
+            .iter_mut()
+            .flat_map(|tab| tab.view.remember.drain(..))
+            .collect();
+        let Some(storage) = &mut self.storage else {
+            return;
+        };
+        let mut changed = !remember.is_empty();
+        storage.data.known_hosts.push_str(&remember);
+        if !self.ask_profile {
+            let profile = Some(self.prefs.profile.name().to_owned());
+            changed |= storage.data.profile != profile;
+            storage.data.profile = profile;
+        }
+        let appearance = Appearance::of(self.prefs);
+        changed |= self.saved_appearance.as_ref() != Some(&appearance);
+        if changed {
+            if let Err(error) = storage.save(self.prefs) {
+                self.notice = Some(describe(&error, self.prefs.texts()));
+            }
+            // Also after a failure: not again on every frame.
+            self.saved_appearance = Some(appearance);
         }
     }
 

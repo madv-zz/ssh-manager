@@ -5,6 +5,7 @@ use ssh_manager::cli::{self, Command};
 use ssh_manager::resolve::Environment;
 use ssh_manager::session::Session;
 use ssh_manager::sidebar;
+use ssh_manager::storage;
 use ssh_manager::window::View;
 use ssh_manager::workspace::{Tab, Workspace, tag_of};
 
@@ -59,10 +60,11 @@ fn run(start: Start) -> ExitCode {
     let result = egui_software_backend::run_app_with_software_backend(config, move |context| {
         let environment = Environment::of_this_user();
         let (wake, surroundings) = (context.clone(), environment.clone());
-        let mut workspace = Workspace::new(Box::new(move |target, language| {
+        let mut workspace = Workspace::new(Box::new(move |target, extras| {
             let wake = wake.clone();
             let surroundings = Environment {
-                language,
+                language: extras.language,
+                known_hosts: extras.known_hosts,
                 ..surroundings.clone()
             };
             Session::start(target.clone(), surroundings, (80, 24), move || {
@@ -72,6 +74,10 @@ fn run(start: Start) -> ExitCode {
         workspace.prefs.language = environment.language;
         // Until the choice can be stored it is asked at every start.
         workspace.ask_profile = true;
+        // Without a data directory nothing is kept.
+        if let Some(directory) = storage::data_directory() {
+            workspace.use_data(directory);
+        }
         workspace.sidebar.hosts = sidebar::from_ssh_config(&environment);
         match start.clone() {
             Start::Nothing => {}

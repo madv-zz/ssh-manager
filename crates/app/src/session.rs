@@ -22,6 +22,8 @@ pub enum Event {
     HostKey {
         host: String,
         fingerprint: String,
+        /// The line for `known_hosts`, to remember the key.
+        line: String,
         answer: oneshot::Sender<bool>,
     },
     /// A key file is encrypted.
@@ -236,12 +238,18 @@ type Refusal = Arc<Mutex<Option<&'static str>>>;
 fn host_check(hop: &Hop, report: &Report, texts: &'static Texts) -> (HostCheck, Refusal) {
     let (name, port) = &hop.known_as;
     let recorded = Recorded::find(&hop.known_hosts, name, *port);
+    let listed = if *port == 22 {
+        name.clone()
+    } else {
+        format!("[{name}]:{port}")
+    };
     let prefer = recorded.algorithms();
     let refusal = Refusal::default();
     let (asker, why, host) = (report.clone(), refusal.clone(), hop.name.clone());
     let check = HostCheck::asking(move |presented| {
         let verdict = recorded.judge(&presented);
         let (asker, why, host) = (asker.clone(), why.clone(), host.clone());
+        let listed = listed.clone();
         async move {
             let message = match verdict {
                 Verdict::Trusted => return true,
@@ -250,9 +258,15 @@ fn host_check(hop: &Hop, report: &Report, texts: &'static Texts) -> (HostCheck, 
                 Verdict::Unknown => {
                     let (answer, decision) = oneshot::channel();
                     let fingerprint = presented.fingerprint(keys::HashAlg::Sha256).to_string();
+                    // A key that cannot be written down cannot be remembered.
+                    let line = presented
+                        .to_openssh()
+                        .map(|key| format!("{listed} {key}\n"))
+                        .unwrap_or_default();
                     let question = Event::HostKey {
                         host,
                         fingerprint,
+                        line,
                         answer,
                     };
                     if asker.send(question).await && decision.await == Ok(true) {

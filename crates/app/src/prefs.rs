@@ -21,6 +21,13 @@ impl Language {
         }
     }
 
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::English => "en",
+            Self::Dutch => "nl",
+        }
+    }
+
     /// Each language names itself.
     pub fn name(self) -> &'static str {
         match self {
@@ -101,5 +108,21 @@ impl Default for Prefs {
 impl Prefs {
     pub fn texts(self) -> &'static Texts {
         self.language.texts()
+    }
+}
+
+pub fn theme_name(theme: ThemePreference) -> &'static str {
+    match theme {
+        ThemePreference::Light => "light",
+        ThemePreference::Dark => "dark",
+        ThemePreference::System => "system",
+    }
+}
+
+pub fn theme_from_name(name: &str) -> ThemePreference {
+    match name {
+        "light" => ThemePreference::Light,
+        "dark" => ThemePreference::Dark,
+        _ => ThemePreference::System,
     }
 }

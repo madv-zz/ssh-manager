@@ -22,6 +22,8 @@ pub struct Environment {
     pub agent: Option<String>,
     /// For the messages of a connection.
     pub language: Language,
+    /// Host keys remembered by this program, besides the files of the user.
+    pub known_hosts: String,
 }
 
 impl Environment {
@@ -37,6 +39,7 @@ impl Environment {
             local_user: variable(user).unwrap_or_default(),
             agent: variable("SSH_AUTH_SOCK"),
             language: Language::of_this_system(),
+            known_hosts: String::new(),
         }
     }
 }
@@ -251,7 +254,7 @@ fn hop(environment: &Environment, target: &Target, settings: &Settings) -> Hop {
         identities_only: settings.identities_only.unwrap_or(false) || target.key.is_some(),
         agent,
         security: security(settings),
-        known_hosts: known_hosts(&files),
+        known_hosts: known_hosts(&files) + &environment.known_hosts,
         known_as,
     }
 }

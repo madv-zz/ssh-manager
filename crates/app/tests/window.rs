@@ -110,6 +110,7 @@ fn ask_host_key(events: &mpsc::Sender<FromSession>) -> oneshot::Receiver<bool> {
     let question = FromSession::HostKey {
         host: "h".to_owned(),
         fingerprint: "SHA256:test".to_owned(),
+        line: "h ssh-ed25519 AAAA\n".to_owned(),
         answer,
     };
     events.try_send(question).expect("room");

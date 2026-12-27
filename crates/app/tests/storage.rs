@@ -1,0 +1,158 @@
+//! The data directory and the first screen.
+
+use std::fs;
+use std::path::PathBuf;
+
+use egui::{Key, ThemePreference};
+use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
+use ssh_manager::cli::Target;
+use ssh_manager::prefs::{Language, Prefs, Profile};
+use ssh_manager::session::Session;
+use ssh_manager::storage::{Appearance, Storage};
+use ssh_manager::workspace::Workspace;
+use tokio::sync::{mpsc, watch};
+
+const PASSWORD: &str = "a long enough password";
+
+struct Dir(PathBuf);
+
+impl Dir {
+    fn new(name: &str) -> Self {
+        let path = std::env::temp_dir().join(format!("app-data-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&path);
+        Self(path)
+    }
+}
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// 1H.1 and 1H.2: everything is in the data directory, and only language and
+/// theme are readable.
+#[test]
+fn settings_and_host_keys_are_stored_encrypted() {
+    let dir = Dir::new("store");
+    let data = dir.0.join("data");
+    assert!(!Storage::exists(&data));
+    let mut storage = Storage::create(&data, PASSWORD).expect("create");
+    storage.data.known_hosts = "secret-host.example.com ssh-ed25519 AAAA\n".to_owned();
+    storage.data.profile = Some(Profile::Putty.name().to_owned());
+    let prefs = Prefs {
+        language: Language::Dutch,
+        theme: ThemePreference::Light,
+        ..Prefs::default()
+    };
+    storage.save(prefs).expect("save");
+    drop(storage);
+
+    let mut names: Vec<String> = fs::read_dir(&data)
+        .expect("dir")
+        .map(|e| e.expect("entry").file_name().into_string().expect("name"))
+        .collect();
+    names.sort();
+    assert_eq!(names, ["appearance.toml", "vault", "vault.lock"]);
+    for name in names {
+        let bytes = fs::read(data.join(name)).expect("read");
+        assert!(!bytes.windows(11).any(|w| w == b"secret-host"));
+    }
+    let appearance = Appearance::read(&data);
+    assert_eq!(appearance.language.as_deref(), Some("nl"));
+    assert_eq!(appearance.theme.as_deref(), Some("light"));
+
+    let storage = Storage::open(&data, PASSWORD).expect("open");
+    assert_eq!(storage.data.profile(), Some(Profile::Putty));
+    assert!(storage.data.known_hosts.starts_with("secret-host"));
+}
+
+fn workspace(data: &Dir) -> Harness<'static, Workspace> {
+    let mut workspace = Workspace::new(Box::new(|_: &Target, _| {
+        let (_, events) = mpsc::channel(1);
+        let (input, _) = mpsc::unbounded_channel();
+        let (size, _) = watch::channel((80, 24));
+        Session {
+            events,
+            input,
+            size,
+        }
+    }));
+    workspace.use_data(data.0.clone());
+    Harness::builder()
+        .with_size(egui::vec2(900.0, 500.0))
+        .build_ui_state(|ui, w: &mut Workspace| w.ui(ui), workspace)
+}
+
+fn type_into(harness: &mut Harness<'_, Workspace>, text: &str) {
+    harness.event(egui::Event::Text(text.to_owned()));
+    harness.run();
+}
+
+#[test]
+fn a_vault_is_made_once_and_opened_later() {
+    let dir = Dir::new("gate");
+    let mut harness = workspace(&dir);
+    harness.run();
+    harness.get_by_label("Make a vault");
+    type_into(&mut harness, PASSWORD);
+    harness.key_press(Key::Tab);
+    harness.run();
+    type_into(&mut harness, "something else entirely");
+    harness.get_by_label("Create").click();
+    harness.run();
+    harness.get_by_label("The two passwords differ.");
+    assert!(!Storage::exists(&dir.0));
+
+    let mut harness = workspace(&dir);
+    harness.run();
+    type_into(&mut harness, PASSWORD);
+    harness.key_press(Key::Tab);
+    harness.run();
+    type_into(&mut harness, PASSWORD);
+    harness.get_by_label("Create").click();
+    harness.run();
+    assert!(harness.state().gate.is_none());
+    // Nothing chosen yet, so it is asked, and the answer is kept.
+    harness.get_by_label("Linux").click();
+    harness.run();
+    drop(harness);
+
+    let mut harness = workspace(&dir);
+    harness.run();
+    harness.get_by_label("Open the vault");
+    type_into(&mut harness, "not the password at all");
+    harness.get_by_label("Open").click();
+    harness.run();
+    harness.get_by_label("Wrong password.");
+    drop(harness);
+
+    let mut harness = workspace(&dir);
+    harness.run();
+    type_into(&mut harness, PASSWORD);
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert!(harness.state().gate.is_none());
+    assert_eq!(harness.state().prefs.profile, Profile::Linux);
+    assert!(!harness.state().ask_profile);
+}
+
+#[test]
+fn going_on_without_storing_writes_nothing() {
+    let dir = Dir::new("without");
+    let mut harness = workspace(&dir);
+    harness.run();
+    harness.get_by_label("Continue without storing").click();
+    harness.run();
+    assert!(harness.state().gate.is_none() && harness.state().storage.is_none());
+    assert!(!dir.0.exists());
+
+    // Escape does the same, also while the password field has the keyboard.
+    let mut harness = workspace(&dir);
+    harness.run();
+    type_into(&mut harness, "abc");
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert!(harness.state().gate.is_none());
+}

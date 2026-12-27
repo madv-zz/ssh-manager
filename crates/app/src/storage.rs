@@ -1,0 +1,140 @@
+//! What the program keeps: in the `data` directory beside the program, never
+//! in the user's profile. Everything is in the vault; only language and theme
+//! are readable, because the unlock screen needs them.
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use vault::Vault;
+use zeroize::Zeroizing;
+
+use crate::prefs::{Language, Prefs, Profile, theme_from_name, theme_name};
+
+const VAULT: &str = "vault";
+const APPEARANCE: &str = "appearance.toml";
+
+/// Beside the program, so that it travels with it on a USB drive.
+pub fn data_directory() -> Option<PathBuf> {
+    let program = std::env::current_exe().ok()?;
+    Some(program.parent()?.join("data"))
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Appearance {
+    pub language: Option<String>,
+    pub theme: Option<String>,
+}
+
+impl Appearance {
+    pub fn of(prefs: Prefs) -> Self {
+        Self {
+            language: Some(prefs.language.code().to_owned()),
+            theme: Some(theme_name(prefs.theme).to_owned()),
+        }
+    }
+
+    pub fn apply(&self, prefs: &mut Prefs) {
+        if let Some(code) = &self.language {
+            prefs.language = Language::from_locale(code);
+        }
+        if let Some(theme) = &self.theme {
+            prefs.theme = theme_from_name(theme);
+        }
+    }
+
+    /// Nothing there, or unreadable, means no preference.
+    pub fn read(directory: &Path) -> Self {
+        fs::read_to_string(directory.join(APPEARANCE))
+            .ok()
+            .and_then(|text| toml::from_str(&text).ok())
+            .unwrap_or_default()
+    }
+}
+
+/// The content of the vault.
+#[derive(Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Data {
+    /// Chosen keys and mouse behaviour; absent until asked.
+    pub profile: Option<String>,
+    /// Host keys the user chose to remember, in `known_hosts` form.
+    pub known_hosts: String,
+}
+
+impl Data {
+    pub fn profile(&self) -> Option<Profile> {
+        let wanted = self.profile.as_deref()?;
+        Profile::ALL.into_iter().find(|p| p.name() == wanted)
+    }
+}
+
+#[derive(Debug)]
+pub enum Error {
+    Vault(vault::Error),
+    Io(io::Error),
+    /// The vault opened but its content cannot be read by this version.
+    Content,
+}
+
+impl From<vault::Error> for Error {
+    fn from(error: vault::Error) -> Self {
+        Self::Vault(error)
+    }
+}
+
+impl From<io::Error> for Error {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+pub struct Storage {
+    directory: PathBuf,
+    vault: Vault,
+    pub data: Data,
+}
+
+impl Storage {
+    pub fn exists(directory: &Path) -> bool {
+        ["vault", "vault.new"]
+            .iter()
+            .any(|name| directory.join(name).exists())
+    }
+
+    pub fn create(directory: &Path, password: &str) -> Result<Self, Error> {
+        fs::create_dir_all(directory)?;
+        let vault = Vault::create(&directory.join(VAULT), password)?;
+        Ok(Self {
+            directory: directory.to_owned(),
+            vault,
+            data: Data::default(),
+        })
+    }
+
+    pub fn open(directory: &Path, password: &str) -> Result<Self, Error> {
+        let (vault, content) = Vault::open(&directory.join(VAULT), password)?;
+        let text = std::str::from_utf8(&content).map_err(|_| Error::Content)?;
+        // The error of the parser would quote the content.
+        let data = toml::from_str(text).map_err(|_| Error::Content)?;
+        Ok(Self {
+            directory: directory.to_owned(),
+            vault,
+            data,
+        })
+    }
+
+    pub fn recovered(&self) -> bool {
+        self.vault.recovered()
+    }
+
+    pub fn save(&self, prefs: Prefs) -> Result<(), Error> {
+        let content = Zeroizing::new(toml::to_string(&self.data).map_err(|_| Error::Content)?);
+        self.vault.save(content.as_bytes())?;
+        let appearance = toml::to_string(&Appearance::of(prefs)).map_err(|_| Error::Content)?;
+        fs::write(self.directory.join(APPEARANCE), appearance)?;
+        Ok(())
+    }
+}
