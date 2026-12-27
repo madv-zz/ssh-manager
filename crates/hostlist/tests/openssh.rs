@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::process::Command;
 
-use inventory::ssh_config::{Config, Context, Settings};
+use hostlist::ssh_config::{Config, Context, Settings};
 
 fn directory(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("config-{}-{name}", std::process::id()));

@@ -12,8 +12,8 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
-term = { path = "../crates/term" }
-inventory = { path = "../crates/inventory" }
+termscreen = { path = "../crates/termscreen" }
+hostlist = { path = "../crates/hostlist" }
 # The FIPS module cannot be built with the fuzzer's instrumentation, so the
 # known_hosts reader is compiled from its source file against the normal build.
 aws-lc-rs = "1.20"

@@ -12,8 +12,8 @@ workspace = true
 [dependencies]
 vault = { path = "../vault" }
 ssh = { path = "../ssh" }
-term = { path = "../term" }
-inventory = { path = "../inventory" }
+termscreen = { path = "../termscreen" }
+hostlist = { path = "../hostlist" }
 linesender = { path = "../linesender" }
 sys-locale = "0.3"
 serde = { version = "1", default-features = false, features = ["derive", "std"] }

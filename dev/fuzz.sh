@@ -4,7 +4,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 [ $# -eq 2 ] || { echo "usage: dev/fuzz.sh TARGET SECONDS" >&2; exit 2; }
 dev/run.sh true >/dev/null
-docker build -q -t ssh-manager-fuzz -f dev/Dockerfile.fuzz dev >/dev/null
+docker build -q --target fuzz --build-arg "UID=$(id -u)" --build-arg "GID=$(id -g)" \
+    -t ssh-manager-fuzz -f dev/Dockerfile dev >/dev/null
 exec docker run --rm --cap-drop ALL --security-opt no-new-privileges --memory 4g \
     -v ssh-manager-cargo:/cache/cargo -v ssh-manager-target-trixie:/cache/target -v "$PWD:/work" \
     -e CARGO_TARGET_DIR=/cache/target/fuzz ssh-manager-fuzz \

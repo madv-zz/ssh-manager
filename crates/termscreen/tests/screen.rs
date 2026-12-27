@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use term::{Key, Modifiers, Rgb, Terminal, encode_key};
+use termscreen::{Key, Modifiers, Rgb, Terminal, encode_key};
 
 fn screen(terminal: &Terminal) -> Vec<String> {
     (0..terminal.rows()).map(|r| terminal.row_text(r)).collect()

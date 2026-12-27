@@ -1,4 +1,4 @@
-use term::{Selecting, Terminal, paste_bytes};
+use termscreen::{Selecting, Terminal, paste_bytes};
 
 fn filled() -> Terminal {
     let mut terminal = Terminal::new(20, 3, 100);

@@ -1,8 +1,0 @@
-# The development image plus a nightly compiler and cargo-fuzz, for dev/fuzz.sh.
-FROM ssh-manager-dev
-USER root
-RUN export CARGO_HOME=/usr/local/cargo \
- && rustup toolchain install nightly-2026-12-20 --profile minimal \
- && cargo install --locked cargo-fuzz@0.13.2 \
- && rm -rf /usr/local/cargo/registry
-USER dev

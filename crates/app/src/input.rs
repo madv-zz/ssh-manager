@@ -1,7 +1,7 @@
 //! From window events to the bytes for the session.
 
 use egui::{Event, Key, Modifiers};
-use term::{Key as TermKey, encode_key};
+use termscreen::{Key as TermKey, encode_key};
 
 /// The bytes to send for these events. `held` are the modifiers held now, for
 /// events that do not carry their own.
@@ -23,7 +23,7 @@ pub fn to_bytes(events: &[Event], held: Modifiers, application_cursor: bool) -> 
                 modifiers,
                 ..
             } => {
-                let mods = term::Modifiers {
+                let mods = termscreen::Modifiers {
                     shift: modifiers.shift,
                     alt: modifiers.alt,
                     ctrl: modifiers.ctrl,

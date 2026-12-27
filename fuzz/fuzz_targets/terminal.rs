@@ -2,7 +2,7 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use term::{Selecting, Terminal};
+use termscreen::{Selecting, Terminal};
 
 fuzz_target!(|data: &[u8]| {
     let [columns, rows, column, row, rest @ ..] = data else {

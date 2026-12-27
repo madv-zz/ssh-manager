@@ -1,7 +1,7 @@
 //! Selecting, copying, scrolling and asking for a paste with the mouse.
 
 use egui::{PointerButton, Pos2, Response, Ui, Vec2, ViewportCommand};
-use term::{Selecting, Terminal};
+use termscreen::{Selecting, Terminal};
 
 use crate::prefs::Prefs;
 

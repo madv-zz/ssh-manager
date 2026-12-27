@@ -5,7 +5,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 dev/run.sh true >/dev/null
-docker build -q -t ssh-manager-e2e -f dev/Dockerfile.e2e dev >/dev/null
+docker build -q --target e2e --build-arg "UID=$(id -u)" --build-arg "GID=$(id -g)" \
+    -t ssh-manager-e2e -f dev/Dockerfile dev >/dev/null
 mkdir -p target/e2e
 exec docker run --rm --cap-drop ALL --security-opt no-new-privileges --memory 10g \
     -v ssh-manager-cargo:/cache/cargo -v ssh-manager-target-trixie:/cache/target -v "$PWD:/work" \

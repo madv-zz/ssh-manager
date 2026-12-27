@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 
-use inventory::ssh_config::{Config, Context};
+use hostlist::ssh_config::{Config, Context};
 
 fn config_file(name: &str, text: &str) -> (std::path::PathBuf, std::path::PathBuf) {
     let home = std::env::temp_dir().join(format!("rules-{}-{name}", std::process::id()));

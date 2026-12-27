@@ -1,7 +1,7 @@
 //! Drawing the terminal.
 
 use egui::{Align2, Color32, FontId, Pos2, Rect, Stroke, StrokeKind, Ui, Vec2};
-use term::{Rgb, Terminal};
+use termscreen::{Rgb, Terminal};
 
 const FONT_SIZE: f32 = 14.0;
 pub fn color(rgb: Rgb) -> Color32 {

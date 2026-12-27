@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use inventory::ssh_config::{Config, Context, Settings, expand_home};
+use hostlist::ssh_config::{Config, Context, Settings, expand_home};
 use ssh::{Policy, Security};
 
 use crate::cli::{Target, destination_of};

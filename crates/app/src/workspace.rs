@@ -1,7 +1,7 @@
 //! The whole window: the host list, the tabs and the terminal of the open tab.
 
 use egui::{CentralPanel, Color32, ComboBox, Key, Modifiers, Panel, RichText, ThemePreference, Ui};
-use inventory::ssh_config::{Config, Context};
+use hostlist::ssh_config::{Config, Context};
 use linesender::Vendor;
 
 use crate::cli::Target;

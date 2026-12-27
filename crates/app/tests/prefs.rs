@@ -69,10 +69,10 @@ fn the_terminal_follows_the_theme() {
     let mut harness = Harness::new_ui_state(|ui, view: &mut View| view.ui(ui), View::default());
     harness.ctx.set_theme(ThemePreference::Light);
     harness.run();
-    assert_eq!(harness.state().terminal.theme(), &term::LIGHT);
+    assert_eq!(harness.state().terminal.theme(), &termscreen::LIGHT);
     harness.ctx.set_theme(ThemePreference::Dark);
     harness.run();
-    assert_eq!(harness.state().terminal.theme(), &term::DARK);
+    assert_eq!(harness.state().terminal.theme(), &termscreen::DARK);
 }
 
 #[test]

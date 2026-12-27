@@ -4,7 +4,7 @@ use egui::{
     CentralPanel, Event as UiEvent, EventFilter, Frame, Key, Panel, ScrollArea, Sense, TextEdit,
     Ui, Window,
 };
-use term::Terminal;
+use termscreen::Terminal;
 use tokio::sync::oneshot;
 
 use crate::lang::{Texts, fill};
@@ -116,9 +116,9 @@ impl View {
         self.receive(ui);
         let texts = self.prefs.texts();
         self.terminal.set_theme(if ui.visuals().dark_mode {
-            &term::DARK
+            &termscreen::DARK
         } else {
-            &term::LIGHT
+            &termscreen::LIGHT
         });
         if !self.status.is_empty() {
             Panel::bottom("status").show_inside(ui, |ui| ui.label(&self.status));

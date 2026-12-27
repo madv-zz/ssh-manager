@@ -1,7 +1,7 @@
 //! Any text as an SSH configuration file.
 #![no_main]
 
-use inventory::ssh_config::{Config, Context};
+use hostlist::ssh_config::{Config, Context};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|text: &str| {

@@ -1,7 +1,7 @@
 //! The list of known hosts: search, grouping and quick connect.
 
 use egui::{Key, ScrollArea, TextEdit, Ui};
-use inventory::ssh_config::{Config, Context};
+use hostlist::ssh_config::{Config, Context};
 
 use crate::cli::{Target, destination_of};
 use crate::lang::Texts;

@@ -625,10 +625,10 @@ version = "0.0.0"
 dependencies = [
  "aws-lc-rs",
  "base64ct",
- "inventory",
+ "hostlist",
  "libfuzzer-sys",
  "russh",
- "term",
+ "termscreen",
 ]
 
 [[package]]
@@ -706,6 +706,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "hostlist"
+version = "0.0.1"
+
+[[package]]
 name = "hybrid-array"
 version = "0.4.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -725,10 +729,6 @@ checksum = "3a580c13f0ffc335ef42dd3f6b1a41b726051c5e1656d9a3aa6fddb3c5dfbbf9"
 dependencies = [
  "hybrid-array",
 ]
-
-[[package]]
-name = "inventory"
-version = "0.0.1"
 
 [[package]]
 name = "jobserver"
@@ -1562,7 +1562,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "term"
+name = "termscreen"
 version = "0.0.1"
 dependencies = [
  "alacritty_terminal",
