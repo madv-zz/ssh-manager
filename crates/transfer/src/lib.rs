@@ -13,6 +13,7 @@ use russh_sftp::client::RawSftpSession;
 use russh_sftp::client::error::Error as SftpError;
 use russh_sftp::protocol::{SftpHandle, StatusCode};
 use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::sync::watch;
 
 pub use download::{Existing, Progress};
 pub use list::{Entry, Kind, Listing};
@@ -46,6 +47,7 @@ pub enum Error {
     UnsafeName,
     /// The local file exists and replacing it was not asked for.
     Exists,
+    Cancelled,
     /// The file ended before the size the server had given.
     Incomplete {
         expected: u64,
@@ -85,6 +87,25 @@ impl From<SftpError> for Error {
 impl From<std::io::Error> for Error {
     fn from(error: std::io::Error) -> Self {
         Self::Local(error)
+    }
+}
+
+/// Stops a transfer from outside. Clones share the same switch.
+#[derive(Clone, Debug, Default)]
+pub struct Cancel(Arc<watch::Sender<bool>>);
+
+impl Cancel {
+    pub fn cancel(&self) {
+        self.0.send_replace(true);
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        *self.0.borrow()
+    }
+
+    async fn cancelled(&self) {
+        // Cannot fail: `self` holds the sending side.
+        let _ = self.0.subscribe().wait_for(|cancelled| *cancelled).await;
     }
 }
 

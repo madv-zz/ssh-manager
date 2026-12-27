@@ -15,7 +15,7 @@ use russh_sftp::client::error::Error as SftpError;
 use russh_sftp::protocol::{Data, FileAttributes, OpenFlags, SftpHandle, StatusCode};
 use tokio::task::JoinHandle;
 
-use crate::{Error, Kind, Sftp};
+use crate::{Cancel, Error, Kind, Sftp};
 
 /// Bytes asked for in one request.
 const CHUNK: u32 = 32 * 1024;
@@ -41,13 +41,29 @@ impl Sftp {
     /// Fetch a file and return its size. See [`crate::destination_in`] for a
     /// safe destination. A symbolic link is followed.
     ///
-    /// On any error, and when dropped, nothing is left at the destination and
-    /// the partial data is removed.
+    /// On any error, and when cancelled or dropped, nothing is left at the
+    /// destination and the partial data is removed.
     pub async fn download(
         &self,
         remote: &[u8],
         destination: &Path,
         existing: Existing,
+        cancel: &Cancel,
+        progress: impl FnMut(Progress),
+    ) -> Result<u64, Error> {
+        tokio::select! {
+            biased;
+            () = cancel.cancelled() => Err(Error::Cancelled),
+            result = self.fetch(remote, destination, existing, cancel, progress) => result,
+        }
+    }
+
+    async fn fetch(
+        &self,
+        remote: &[u8],
+        destination: &Path,
+        existing: Existing,
+        cancel: &Cancel,
         mut progress: impl FnMut(Progress),
     ) -> Result<u64, Error> {
         // Better to say so now than after the transfer.
@@ -92,6 +108,9 @@ impl Sftp {
             }
             file.write_all(&data)?;
             progress(Progress { received, total });
+            if cancel.is_cancelled() {
+                return Err(Error::Cancelled);
+            }
             // A short answer: what was asked beyond it starts too far.
             if length < chunk {
                 window.clear();

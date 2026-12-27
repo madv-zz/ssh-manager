@@ -14,7 +14,7 @@ use std::process::Command;
 use aws_lc_rs::digest::{SHA256, digest};
 use ssh::{Connection, Policy};
 use support::{Server, user};
-use transfer::{Error, Existing, Kind, Progress, Sftp, destination_in};
+use transfer::{Cancel, Error, Existing, Kind, Progress, Sftp, destination_in};
 
 async fn session(options: &str) -> (Server, Connection) {
     let server = Server::start(options, ("ed25519", 0));
@@ -134,6 +134,7 @@ async fn downloads_with_an_equal_checksum() {
                 bytes(&there.join(&name)),
                 &to,
                 Existing::Refuse,
+                &Cancel::default(),
                 |progress| seen.push(progress),
             )
             .await
@@ -166,7 +167,10 @@ async fn replaces_a_file_only_when_asked() {
     fs::write(here.join("f"), b"old").expect("write");
     let fetch = |existing| {
         let (sftp, remote, to) = (&sftp, there.join("f"), here.join("f"));
-        async move { sftp.download(bytes(&remote), &to, existing, |_| {}).await }
+        async move {
+            sftp.download(bytes(&remote), &to, existing, &Cancel::default(), |_| {})
+                .await
+        }
     };
     let refused = fetch(Existing::Refuse).await;
     assert!(matches!(refused, Err(Error::Exists)), "{refused:?}");
@@ -182,11 +186,55 @@ async fn replaces_a_file_only_when_asked() {
             bytes(&there.join("f")),
             &here.join("g"),
             Existing::Refuse,
+            &Cancel::default(),
             |_| {},
         )
         .await;
     assert!(matches!(out, Err(Error::Exists)), "{out:?}");
     assert_eq!(names(&here), ["f", "g"]);
+}
+
+/// #137: cancelled halfway, nothing stays and the session still works.
+#[tokio::test]
+async fn a_cancelled_download_leaves_nothing() {
+    let (_server, _connection, sftp, there, here) = sftp().await;
+    fs::write(there.join("f"), content(4_000_000)).expect("write");
+    let cancel = Cancel::default();
+    let mut most = 0;
+    let out = sftp
+        .download(
+            bytes(&there.join("f")),
+            &here.join("f"),
+            Existing::Refuse,
+            &cancel,
+            |progress| {
+                most = progress.received;
+                if progress.received > 0 {
+                    assert!(!here.join("f").exists(), "not there before it is whole");
+                    cancel.cancel();
+                }
+            },
+        )
+        .await;
+    assert!(matches!(out, Err(Error::Cancelled)), "{out:?}");
+    assert!(most > 0 && most < 4_000_000, "{most}");
+    assert_eq!(names(&here), [""; 0]);
+    assert!(sftp.list(bytes(&there)).await.is_ok());
+
+    // Dropping the future cleans up as well.
+    let (to, remote, fresh) = (here.join("f"), there.join("f"), Cancel::default());
+    let started = tokio::sync::Notify::new();
+    let download = sftp.download(bytes(&remote), &to, Existing::Refuse, &fresh, |progress| {
+        if progress.received > 0 {
+            started.notify_one();
+        }
+    });
+    tokio::select! {
+        biased;
+        () = started.notified() => {}
+        out = download => panic!("finished first: {out:?}"),
+    }
+    assert_eq!(names(&here), [""; 0]);
 }
 
 #[tokio::test]
@@ -205,6 +253,7 @@ async fn says_why_a_file_cannot_be_fetched() {
                 bytes(&there.join(name)),
                 &here.join(name),
                 Existing::Refuse,
+                &Cancel::default(),
                 |_| {},
             )
             .await;
@@ -227,6 +276,7 @@ async fn says_why_a_file_cannot_be_fetched() {
             bytes(&there.join("secret")),
             &here.join("no/such/dir"),
             Existing::Refuse,
+            &Cancel::default(),
             |_| {},
         )
         .await;
