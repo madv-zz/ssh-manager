@@ -2,6 +2,7 @@
 
 mod keys;
 mod palette;
+mod select;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -9,13 +10,14 @@ use std::time::Instant;
 
 use alacritty_terminal::event::{Event, EventListener};
 use alacritty_terminal::grid::Dimensions;
-use alacritty_terminal::index::{Column, Line, Point};
+use alacritty_terminal::index::{Column, Point};
 use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::{Config, Term, TermMode};
 use alacritty_terminal::vte::ansi::{CursorShape, Processor};
 
 pub use keys::{Key, Modifiers, encode_key};
 pub use palette::{BACKGROUND, Rgb};
+pub use select::{Selecting, paste_bytes};
 
 /// Collects the answers the terminal owes the other side.
 #[derive(Clone, Default)]
@@ -60,6 +62,7 @@ pub struct Run {
     pub foreground: Rgb,
     pub background: Rgb,
     pub underline: bool,
+    pub selected: bool,
 }
 
 pub struct Terminal {
@@ -119,6 +122,9 @@ impl Terminal {
 
     /// The cursor as (column, row), if it should be drawn.
     pub fn cursor(&self) -> Option<(usize, usize)> {
+        if self.scrolled_back() > 0 {
+            return None;
+        }
         let content = self.term.renderable_content();
         if content.cursor.shape == CursorShape::Hidden {
             return None;
@@ -141,18 +147,22 @@ impl Terminal {
     /// One row on screen as runs of equal style.
     pub fn runs(&self, row: usize) -> Vec<Run> {
         let grid = self.term.grid();
-        let Ok(line) = i32::try_from(row) else {
-            return Vec::new();
-        };
         if row >= self.rows() {
             return Vec::new();
         }
+        let line = self.line_of(row);
+        let selection = self
+            .term
+            .selection
+            .as_ref()
+            .and_then(|s| s.to_range(&self.term));
         let mut runs: Vec<Run> = Vec::new();
         // A run stops after a character that may not be exactly one column
         // wide in the font, so that what follows stays in its own column.
         let mut closed = true;
         for column in 0..self.columns() {
-            let cell = &grid[Point::new(Line(line), Column(column))];
+            let point = Point::new(line, Column(column));
+            let cell = &grid[point];
             if cell.flags.contains(Flags::WIDE_CHAR_SPACER) {
                 if let Some(run) = runs.last_mut() {
                     run.width += 1;
@@ -167,13 +177,15 @@ impl Terminal {
                 cell.c
             };
             let simple = character.is_ascii();
+            let selected = selection.is_some_and(|range| range.contains(point));
             match runs.last_mut() {
                 Some(run)
                     if !closed
                         && simple
                         && run.foreground == foreground
                         && run.background == background
-                        && run.underline == underline =>
+                        && run.underline == underline
+                        && run.selected == selected =>
                 {
                     run.text.push(character);
                     run.width += 1;
@@ -185,6 +197,7 @@ impl Terminal {
                     foreground,
                     background,
                     underline,
+                    selected,
                 }),
             }
             if let Some(extra) = cell.zerowidth()

@@ -8,5 +8,5 @@ dev/run.sh true >/dev/null
 docker build -q -t ssh-manager-e2e -f dev/Dockerfile.e2e dev >/dev/null
 mkdir -p target/e2e
 exec docker run --rm --cap-drop ALL --security-opt no-new-privileges --memory 10g \
-    -v ssh-manager-cargo:/cache/cargo -v ssh-manager-target:/cache/target -v "$PWD:/work" \
+    -v ssh-manager-cargo:/cache/cargo -v ssh-manager-target-trixie:/cache/target -v "$PWD:/work" \
     ssh-manager-e2e dev/e2e-inside.sh "$@"

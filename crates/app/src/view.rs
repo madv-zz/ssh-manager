@@ -11,7 +11,8 @@ fn color(rgb: Rgb) -> Color32 {
     Color32::from_rgb(rgb.0, rgb.1, rgb.2)
 }
 
-fn cell(ui: &Ui) -> Vec2 {
+/// The size of one character cell.
+pub fn cell(ui: &Ui) -> Vec2 {
     let font = FontId::monospace(FONT_SIZE);
     ui.ctx()
         .fonts_mut(|fonts| Vec2::new(fonts.glyph_width(&font, 'M'), fonts.row_height(&font)))
@@ -41,10 +42,16 @@ pub fn draw(ui: &Ui, terminal: &Terminal) {
     for row in 0..terminal.rows() {
         for run in terminal.runs(row) {
             let area = Rect::from_min_max(at(run.column, row), at(run.column + run.width, row + 1));
-            if run.background != term::BACKGROUND {
-                painter.rect_filled(area, 0.0, color(run.background));
+            // A selection swaps the two colours.
+            let (foreground, background) = if run.selected {
+                (run.background, run.foreground)
+            } else {
+                (run.foreground, run.background)
+            };
+            if background != term::BACKGROUND {
+                painter.rect_filled(area, 0.0, color(background));
             }
-            let foreground = color(run.foreground);
+            let foreground = color(foreground);
             if run.underline {
                 painter.hline(
                     area.x_range(),

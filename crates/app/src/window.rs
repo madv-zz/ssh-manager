@@ -1,11 +1,13 @@
 //! The window: a terminal, the questions a session asks, and a status line.
 
-use egui::{CentralPanel, Frame, Key, Panel, TextEdit, Ui, Window};
+use egui::{
+    CentralPanel, Event as UiEvent, Frame, Key, Panel, ScrollArea, Sense, TextEdit, Ui, Window,
+};
 use term::Terminal;
 use tokio::sync::oneshot;
 
 use crate::session::{Event, Session};
-use crate::{input, view};
+use crate::{input, mouse, view};
 
 pub const SCROLLBACK: usize = 10_000;
 /// Output handled per frame, so that the window keeps reacting during a flood.
@@ -23,12 +25,33 @@ pub enum Question {
     },
 }
 
+/// The search bar, when open.
+#[derive(Default)]
+pub struct Search {
+    pub wanted: String,
+    /// The last search found nothing further.
+    pub nothing: bool,
+}
+
 pub struct View {
     pub terminal: Terminal,
     pub session: Option<Session>,
     pub question: Option<Question>,
     /// Shown below the terminal when not empty.
     pub status: String,
+    pub search: Option<Search>,
+    /// Pasted text of several lines, waiting for a yes.
+    pub to_paste: Option<String>,
+    pub pointer: Pointer,
+}
+
+/// What the mouse handling remembers between frames.
+#[derive(Default)]
+pub struct Pointer {
+    /// A right click asked the window system for the clipboard.
+    paste_asked: bool,
+    /// Scrolling not yet turned into whole lines.
+    wheel: f32,
 }
 
 impl Default for View {
@@ -38,6 +61,9 @@ impl Default for View {
             session: None,
             question: None,
             status: String::new(),
+            search: None,
+            to_paste: None,
+            pointer: Pointer::default(),
         }
     }
 }
@@ -48,15 +74,176 @@ impl View {
         if !self.status.is_empty() {
             Panel::bottom("status").show_inside(ui, |ui| ui.label(&self.status));
         }
+        if self.search.is_some() {
+            Panel::bottom("search").show_inside(ui, |ui| self.search_bar(ui));
+        }
         let frame = Frame::NONE.fill(view::BACKGROUND);
         CentralPanel::default().frame(frame).show_inside(ui, |ui| {
             self.fit(ui);
+            let cell = view::cell(ui);
+            let response = ui.allocate_rect(ui.max_rect(), Sense::click_and_drag());
+            if self.question.is_none() && self.to_paste.is_none() {
+                self.pointer.paste_asked |= mouse::handle(
+                    ui,
+                    &response,
+                    &mut self.terminal,
+                    cell,
+                    &mut self.pointer.wheel,
+                );
+            }
             view::draw(ui, &self.terminal);
         });
         if self.question.is_some() {
             self.ask(ui);
+        } else if self.to_paste.is_some() {
+            self.confirm_paste(ui);
         } else {
-            self.type_keys(ui);
+            self.keyboard(ui);
+        }
+    }
+
+    /// Keys that belong to the program, then the rest to the session.
+    fn keyboard(&mut self, ui: &Ui) {
+        let (events, held) = ui.input(|i| (i.events.clone(), i.modifiers));
+        let mut rest = Vec::with_capacity(events.len());
+        for event in events {
+            match event {
+                UiEvent::Key {
+                    key,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } if key == Key::F && modifiers.ctrl && modifiers.shift => {
+                    self.search.get_or_insert_default();
+                }
+                UiEvent::Key {
+                    key: key @ (Key::PageUp | Key::PageDown),
+                    pressed: true,
+                    modifiers,
+                    ..
+                } if modifiers.shift => {
+                    let page = i32::try_from(self.terminal.rows()).unwrap_or(1);
+                    let lines = if key == Key::PageUp { page } else { -page };
+                    self.terminal.scroll(lines);
+                }
+                UiEvent::Copy if held.shift => {
+                    if let Some(text) = self.terminal.selected_text() {
+                        ui.ctx().copy_text(text);
+                    }
+                }
+                // A paste that was asked for, or with Shift. Plain Ctrl+V is
+                // a control character.
+                UiEvent::Paste(text) if held.shift || self.pointer.paste_asked => {
+                    self.pointer.paste_asked = false;
+                    self.paste(text);
+                }
+                event => {
+                    if matches!(event, UiEvent::Key { pressed: true, .. }) {
+                        self.pointer.paste_asked = false;
+                    }
+                    rest.push(event);
+                }
+            }
+        }
+        // While searching, typing goes to the search bar.
+        if self.search.is_some() {
+            return;
+        }
+        let cursor_keys = self.terminal.application_cursor_keys();
+        let bytes = input::to_bytes(&rest, held, cursor_keys);
+        if !bytes.is_empty() {
+            self.send(bytes);
+        }
+    }
+
+    fn send(&mut self, bytes: Vec<u8>) {
+        if let Some(session) = &self.session {
+            self.terminal.scroll_to_newest();
+            let _ = session.input.send(bytes);
+        }
+    }
+
+    /// Paste at once when it is one line, otherwise show it first.
+    pub fn paste(&mut self, text: String) {
+        if text.trim_end_matches(['\r', '\n']).contains(['\r', '\n']) {
+            self.to_paste = Some(text);
+        } else {
+            let bytes = self.terminal.paste(&text);
+            self.send(bytes);
+        }
+    }
+
+    fn confirm_paste(&mut self, ui: &Ui) {
+        let Some(text) = self.to_paste.take() else {
+            return;
+        };
+        let mut decision = ui.input(|i| i.key_pressed(Key::Escape)).then_some(false);
+        let lines = text.lines().count();
+        dialog(ui, "Paste several lines?", |ui| {
+            ui.label(format!("{lines} lines will be sent to the session:"));
+            ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
+                // Show what would be sent, including what Enter would run.
+                for line in text.lines().take(500) {
+                    ui.monospace(line);
+                }
+                if lines > 500 {
+                    ui.label(format!("and {} more", lines - 500));
+                }
+            });
+            ui.horizontal(|ui| {
+                if ui.button("Cancel").clicked() {
+                    decision = Some(false);
+                }
+                if ui.button("Paste").clicked() {
+                    decision = Some(true);
+                }
+            });
+        });
+        match decision {
+            Some(true) => {
+                let bytes = self.terminal.paste(&text);
+                self.send(bytes);
+            }
+            Some(false) => {}
+            None => self.to_paste = Some(text),
+        }
+    }
+
+    fn search_bar(&mut self, ui: &mut Ui) {
+        let Some(search) = &mut self.search else {
+            return;
+        };
+        let mut close = ui.input(|i| i.key_pressed(Key::Escape));
+        let mut direction = None;
+        ui.horizontal(|ui| {
+            ui.label("Search:");
+            let field = ui.text_edit_singleline(&mut search.wanted);
+            if field.changed() {
+                search.nothing = false;
+            }
+            if field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                // Enter goes back in time, Shift+Enter forward.
+                direction = Some(!ui.input(|i| i.modifiers.shift));
+            }
+            if !close {
+                field.request_focus();
+            }
+            if ui.button("Older").clicked() {
+                direction = Some(true);
+            }
+            if ui.button("Newer").clicked() {
+                direction = Some(false);
+            }
+            close |= ui.button("Close").clicked();
+            if search.nothing {
+                ui.label("Not found");
+            }
+        });
+        if let Some(older) = direction {
+            search.nothing = !self.terminal.search(&search.wanted, older);
+        }
+        if close {
+            self.search = None;
         }
     }
 
@@ -121,17 +308,6 @@ impl View {
                 *old = size;
                 changed
             });
-        }
-    }
-
-    fn type_keys(&mut self, ui: &Ui) {
-        let Some(session) = &self.session else {
-            return;
-        };
-        let cursor_keys = self.terminal.application_cursor_keys();
-        let bytes = ui.input(|i| input::to_bytes(&i.events, i.modifiers, cursor_keys));
-        if !bytes.is_empty() {
-            let _ = session.input.send(bytes);
         }
     }
 

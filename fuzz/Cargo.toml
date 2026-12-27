@@ -1,0 +1,32 @@
+[package]
+name = "fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+term = { path = "../crates/term" }
+# The FIPS module cannot be built with the fuzzer's instrumentation, so the
+# known_hosts reader is compiled from its source file against the normal build.
+aws-lc-rs = "1.20"
+base64ct = { version = "1", features = ["alloc"] }
+russh = { version = "0.67.1", default-features = false, features = ["aws-lc-rs", "key-ecdsa", "key-rsa"] }
+
+[[bin]]
+name = "terminal"
+path = "fuzz_targets/terminal.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "known_hosts"
+path = "fuzz_targets/known_hosts.rs"
+test = false
+doc = false

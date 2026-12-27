@@ -14,5 +14,5 @@ if [ "$want" != "$have" ]; then
 fi
 exec docker run --rm "${network[@]}" \
     --cap-drop ALL --security-opt no-new-privileges --memory 10g \
-    -v "$root:/work" -v ssh-manager-cargo:/cache/cargo -v ssh-manager-target:/cache/target \
+    -v "$root:/work" -v ssh-manager-cargo:/cache/cargo -v ssh-manager-target-trixie:/cache/target \
     "$image" "$@"

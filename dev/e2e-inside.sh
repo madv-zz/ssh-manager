@@ -33,6 +33,23 @@ type_line 'sleep 100'
 xdotool key ctrl+c
 type_line 'echo after-interrupt'
 shot 2-shell
+
+# Triple click the output line, then read the clipboard from outside.
+xdotool mousemove 40 220 click --repeat 3 --delay 80 1
+sleep 1
+echo "clipboard after triple click: $(timeout 5 xclip -o -selection clipboard | head -1)"
+# Right click pastes what another program put there; one line runs at once.
+printf 'echo from-outside\n' | xclip -i -selection clipboard
+xdotool mousemove 500 400 click 3
+sleep 2
+shot 3-pasted
+# Several lines are shown first.
+printf 'echo one\necho two\n' | xclip -i -selection clipboard
+xdotool click 3
+sleep 2
+shot 4-confirm
+xdotool key Escape
+sleep 1
 ticks() { awk '{print $14+$15}' "/proc/$app/stat"; }
 before=$(ticks); sleep 10
 echo "idle processor ticks in 10 s: $(($(ticks) - before))"

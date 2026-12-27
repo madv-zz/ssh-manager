@@ -166,3 +166,56 @@ fn output_is_shown_and_device_questions_are_answered() {
         Some(Question::HostKey { .. })
     ));
 }
+
+fn harness<'a>(view: View) -> Harness<'a, View> {
+    Harness::new_ui_state(|ui, view: &mut View| view.ui(ui), view)
+}
+
+/// 1E.6: several lines are only sent after a yes; one line goes at once.
+#[test]
+fn pasting_several_lines_asks_first() {
+    let (view, _events, mut typed) = view();
+    let mut harness = harness(view);
+    harness.state_mut().paste("show version\n".to_owned());
+    harness.run();
+    assert_eq!(typed.try_recv().ok(), Some(b"show version\r".to_vec()));
+
+    for (button, sent) in [("Cancel", None), ("Paste", Some(b"a\rb\r".to_vec()))] {
+        harness.state_mut().paste("a\nb\n".to_owned());
+        harness.run();
+        harness.event(Event::Text("x".into()));
+        harness.run();
+        assert!(typed.try_recv().is_err(), "nothing before the answer");
+        harness.get_by_label(button).click();
+        harness.run();
+        assert_eq!(typed.try_recv().ok(), sent, "{button}");
+        assert!(harness.state().to_paste.is_none());
+    }
+}
+
+/// 1B.4: typing in the search bar does not reach the session.
+#[test]
+fn the_search_bar_keeps_the_keys() {
+    let (mut view, _events, mut typed) = view();
+    view.terminal.feed(b"needle\r\n");
+    let mut harness = harness(view);
+    let keys = Modifiers::CTRL | Modifiers::SHIFT;
+    harness.key_press_modifiers(keys, Key::F);
+    harness.run();
+    harness.event(Event::Text("need".into()));
+    harness.run();
+    assert_eq!(
+        harness.state().search.as_ref().expect("open").wanted,
+        "need"
+    );
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(
+        harness.state().terminal.selected_text().as_deref(),
+        Some("need")
+    );
+    assert!(typed.try_recv().is_err());
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert!(harness.state().search.is_none());
+}

@@ -23,3 +23,17 @@ fallback. Published AES-256-GCM and PBKDF2 test vectors run in CI.
   documentation is inconsistent about this.
 - The window library brings `ttf-parser`, which is no longer maintained
   (RUSTSEC-2026-0192, no known vulnerability). Accepted until it can be removed.
+
+## Controls (ISO 27001:2022 annex A)
+
+The application supports these; an organisation still has to operate them.
+
+| Control | How | State |
+|---|---|---|
+| 8.5 Secure authentication | key logins, host key checking | in place |
+| 8.24 Use of cryptography | strict SSH lists; FIPS module for storage | SSH in place; storage with the vault |
+| 5.17 Authentication information | master password, second factor | planned (1G, 1I) |
+| 8.10 Information deletion | wipe function | planned (1J) |
+| 8.15 Logging | audit log without secrets | planned (1H) |
+| 8.8, 5.21 Vulnerabilities and suppliers | audit, deny, Dependabot, dependency review | in place |
+| 8.25, 8.28, 8.32 Secure development | tests with every change, CodeQL, fuzzing, protected main | in place |

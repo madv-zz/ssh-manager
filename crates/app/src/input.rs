@@ -37,6 +37,7 @@ pub fn to_bytes(events: &[Event], held: Modifiers, application_cursor: bool) -> 
             // In a terminal they are ordinary control characters; copying and
             // pasting get their own keys.
             Event::Copy if !held.shift => out.push(0x03),
+            // With Shift, Copy and Paste are what they say; see `window`.
             Event::Cut if !held.shift => out.push(0x18),
             Event::Paste(_) if !held.shift => out.push(0x16),
             _ => {}
@@ -79,6 +80,10 @@ fn special(key: Key) -> Option<TermKey> {
 
 fn control(key: Key, modifiers: Modifiers) -> Option<TermKey> {
     if !modifiers.ctrl || modifiers.alt {
+        return None;
+    }
+    // Ctrl+Shift with a letter is for shortcuts of this program.
+    if modifiers.shift && key.name().len() == 1 && key.name().as_bytes()[0].is_ascii_alphabetic() {
         return None;
     }
     let character = match key {

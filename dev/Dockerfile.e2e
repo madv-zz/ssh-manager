@@ -2,7 +2,7 @@
 FROM ssh-manager-dev
 USER root
 RUN apt-get update \
- && apt-get install -y --no-install-recommends xvfb xauth x11-apps imagemagick xdotool \
+ && apt-get install -y --no-install-recommends xvfb xauth x11-apps imagemagick xdotool xclip \
     libxkbcommon-x11-0 libxkbcommon0 libxcursor1 libxrandr2 libxi6 libx11-xcb1 qemu-user \
  && rm -rf /var/lib/apt/lists/*
 USER dev
