@@ -18,7 +18,7 @@ MINGW* | MSYS*)
     ;;
 esac
 export RUSTFLAGS="--remap-path-prefix=$repo=. --remap-path-prefix=$cargo_home=cargo --remap-path-prefix=$home=~"
-cargo build --release --locked
+cargo build --release --locked -p ssh-manager
 
 # Collect exactly what gets shipped in dist/. On Windows the FIPS module is a
 # pair of shared libraries that cargo leaves in the build directory.
