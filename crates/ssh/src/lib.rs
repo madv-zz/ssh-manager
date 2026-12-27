@@ -14,12 +14,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use russh::client::KeyboardInteractiveAuthResponse;
-use russh::client::{self, AuthResult, Handle};
+use russh::client::{self, AuthResult, ChannelOpenHandle, Handle, Msg};
 use russh::keys::agent::client::AgentClient;
 use russh::keys::{
     Algorithm, HashAlg, PrivateKey, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate,
 };
-use russh::{ChannelMsg, Disconnect};
+use russh::{Channel, ChannelMsg, Disconnect};
 use russh::{MethodKind, MethodSet};
 use tokio::io::{AsyncRead, AsyncWrite};
 
@@ -95,6 +95,8 @@ pub struct Verifier {
     check: HostCheck,
     /// Set while waiting for the decision.
     deciding: Arc<AtomicBool>,
+    /// The remote forwards asked for on this connection.
+    remotes: forward::Remotes,
 }
 
 impl client::Handler for Verifier {
@@ -115,6 +117,27 @@ impl client::Handler for Verifier {
         let trusted = (self.check.decide)(key.clone()).await;
         self.deciding.store(false, Ordering::Release);
         Ok(trusted)
+    }
+
+    async fn server_channel_open_forwarded_tcpip(
+        &mut self,
+        channel: Channel<Msg>,
+        connected_address: &str,
+        connected_port: u32,
+        _originator_address: &str,
+        _originator_port: u32,
+        reply: ChannelOpenHandle,
+        _session: &mut client::Session,
+    ) -> Result<(), Self::Error> {
+        forward::incoming(
+            &self.remotes,
+            connected_address,
+            connected_port,
+            channel,
+            reply,
+        )
+        .await;
+        Ok(())
     }
 }
 
@@ -144,6 +167,7 @@ pub struct Connection {
     security: Security,
     /// The ways to log in the server still offers, once it has said.
     offered: Option<MethodSet>,
+    remotes: forward::Remotes,
 }
 
 impl Connection {
@@ -195,10 +219,12 @@ impl Connection {
         let keys = config.preferred.key.to_mut();
         keys.sort_by_key(|offered| !check.prefer.iter().any(|known| same_type(known, offered)));
         let deciding = Arc::new(AtomicBool::new(false));
+        let remotes = forward::Remotes::default();
         let verifier = Verifier {
             weak_rsa: security.allows_weak_rsa(),
             check,
             deciding: deciding.clone(),
+            remotes: remotes.clone(),
         };
         let handshake = client::connect_stream(Arc::new(config), stream, verifier);
         tokio::pin!(handshake);
@@ -216,6 +242,7 @@ impl Connection {
             handle,
             security,
             offered: None,
+            remotes,
         })
     }
 

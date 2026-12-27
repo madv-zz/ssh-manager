@@ -3,6 +3,8 @@
 //! A [`Tunnel`] runs in its own task on the current tokio runtime. Stopping or
 //! dropping it closes its listener and the connections that go through it.
 
+mod remote;
+
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
@@ -13,6 +15,9 @@ use tokio::sync::oneshot;
 use tokio::task::{JoinHandle, JoinSet};
 
 use crate::{Connection, Error};
+
+pub use remote::{RemoteListen, remote};
+pub(crate) use remote::{Remotes, incoming};
 
 /// Most connections one tunnel carries at the same time. Further ones wait.
 pub const MAX_CONNECTIONS: usize = 64;
