@@ -17,6 +17,7 @@ Version for the basics phase. It is updated at the end of every block.
 |---|---|---|
 | Someone between client and server | host keys checked; changed or revoked keys refused; strict algorithms; strict key exchange (Terrapin) | host certificates not supported (refused) |
 | A hostile or compromised server sends crafted output | the terminal never fills or reads the clipboard; no title or file actions; output parser fuzzed | |
+| A hostile server or program on it uses the forwarded X11 display | off unless asked for per shell; the server only gets a random cookie, replaced here by the real one; channels without a forwarding or without that cookie are closed before the local X server is reached; at most 64 at a time, 10 seconds to present the cookie; dropping the forwarding ends them | whoever gets through can do what any local X program can: read keys and windows (as `ssh -Y`); the restricted mode of the X SECURITY extension is not used |
 | A hostile server floods output | bounded queue and scrollback | |
 | A hostile SFTP server names a file so that it lands elsewhere or looks like something else | a name must be one ordinary file name; control and direction characters are refused for local files and replaced on screen | names that only look alike (other alphabets) |
 | A hostile SFTP server sends an endless directory or file | at most 100,000 names; a file longer than announced is refused | a server can announce a huge file and fill the disk; the user sees the progress and can cancel |

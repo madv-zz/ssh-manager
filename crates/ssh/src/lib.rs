@@ -6,6 +6,7 @@ pub mod keygen;
 pub mod known_hosts;
 mod shell;
 mod subsystem;
+pub mod x11;
 
 use std::future::Future;
 use std::pin::Pin;
@@ -97,6 +98,7 @@ pub struct Verifier {
     deciding: Arc<AtomicBool>,
     /// The remote forwards asked for on this connection.
     remotes: forward::Remotes,
+    x11: x11::Forwards,
 }
 
 impl client::Handler for Verifier {
@@ -139,6 +141,18 @@ impl client::Handler for Verifier {
         .await;
         Ok(())
     }
+
+    async fn server_channel_open_x11(
+        &mut self,
+        channel: Channel<Msg>,
+        _originator_address: &str,
+        _originator_port: u32,
+        reply: ChannelOpenHandle,
+        _session: &mut client::Session,
+    ) -> Result<(), Self::Error> {
+        x11::incoming(&self.x11, channel, reply).await;
+        Ok(())
+    }
 }
 
 fn strong_enough(key: &PublicKey) -> bool {
@@ -168,6 +182,7 @@ pub struct Connection {
     /// The ways to log in the server still offers, once it has said.
     offered: Option<MethodSet>,
     remotes: forward::Remotes,
+    x11: x11::Forwards,
 }
 
 impl Connection {
@@ -237,11 +252,13 @@ impl Connection {
         keys.sort_by_key(|offered| !check.prefer.iter().any(|known| same_type(known, offered)));
         let deciding = Arc::new(AtomicBool::new(false));
         let remotes = forward::Remotes::default();
+        let x11 = x11::Forwards::default();
         let verifier = Verifier {
             weak_rsa: security.allows_weak_rsa(),
             check,
             deciding: deciding.clone(),
             remotes: remotes.clone(),
+            x11: x11.clone(),
         };
         let handshake = client::connect_stream(Arc::new(config), stream, verifier);
         tokio::pin!(handshake);
@@ -260,6 +277,7 @@ impl Connection {
             security,
             offered: None,
             remotes,
+            x11,
         })
     }
 

@@ -1,7 +1,7 @@
 //! An interactive shell, split in a reading and a writing half.
 
 use russh::client::{Handle, Msg};
-use russh::{ChannelMsg, ChannelReadHalf, ChannelWriteHalf};
+use russh::{Channel, ChannelMsg, ChannelReadHalf, ChannelWriteHalf};
 
 use crate::{Error, Verifier};
 
@@ -10,10 +10,23 @@ pub(crate) async fn open(
     columns: u32,
     rows: u32,
 ) -> Result<(ShellReader, ShellWriter), Error> {
+    start(terminal(handle, columns, rows).await?).await
+}
+
+/// A channel with a terminal asked for.
+pub(crate) async fn terminal(
+    handle: &Handle<Verifier>,
+    columns: u32,
+    rows: u32,
+) -> Result<Channel<Msg>, Error> {
     let channel = handle.channel_open_session().await?;
     channel
         .request_pty(true, "xterm-256color", columns, rows, 0, 0, &[])
         .await?;
+    Ok(channel)
+}
+
+pub(crate) async fn start(channel: Channel<Msg>) -> Result<(ShellReader, ShellWriter), Error> {
     channel.request_shell(true).await?;
     let (reader, writer) = channel.split();
     Ok((ShellReader(reader), ShellWriter(writer)))
