@@ -1,0 +1,16 @@
+[package]
+name = "sessionlog"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# The same FIPS build of AWS-LC as the vault.
+aws-lc-rs = { version = "1.20", default-features = false, features = ["fips"] }
+# Wipes keys and logged text from memory after use.
+zeroize = { version = "1", default-features = false, features = ["alloc"] }

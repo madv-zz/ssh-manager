@@ -62,6 +62,23 @@ Version for the basics phase. It is updated at the end of every block.
   made.
 - On Windows a sleep shorter than 15 minutes is not noticed.
 
+## Session logs
+
+Built as a library (`crates/sessionlog`); the program does not log yet.
+
+- A log may hold secrets a device echoed. It is AES-256-GCM encrypted per
+  record under a key per file, derived from a log key of its own. File names
+  are random; the host name is inside the encryption. Sizes, the number of
+  records and file times stay visible.
+- Changed, reordered, left out or borrowed records are refused. A log that was
+  cut off at the end, also between records, shows as unfinished, like one of a
+  crashed program. Deleting a log, or putting an older copy back, is not
+  noticed: there is no state outside the file.
+- Records reach the operating system at once but the disk only on sync and at
+  the end, so a power cut can lose the last part.
+- Files are made readable for the owner only (on Windows: the rights of the
+  folder).
+
 ## Serial and telnet
 
 - Telnet sends everything readable; it only starts with an exception in the
