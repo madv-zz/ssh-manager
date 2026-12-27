@@ -114,3 +114,31 @@ fn heavy_patterns_on_long_lines_do_not_hang() {
     let _ = highlighter.spans(&line);
     assert!(start.elapsed() < Duration::from_secs(20));
 }
+
+#[test]
+fn empty_matches_count_towards_the_limit() {
+    // `\b` alone matches nothing at every word boundary.
+    let rules = [rule(r"zz|\b", Colour::Magenta)];
+    let near = "a zz";
+    assert_eq!(
+        coloured(&rules, Vendor::Other, near),
+        [("zz", Colour::Magenta)]
+    );
+    let far = format!("{}zz", "a ".repeat(300));
+    assert_eq!(coloured(&rules, Vendor::Other, &far), []);
+}
+
+#[test]
+fn all_rules_together_have_one_budget_per_line() {
+    // Each rule for `x` searches the whole long line many times.
+    let mut rules = vec![rule("x", Colour::Red); 10];
+    rules.push(rule("zz", Colour::Magenta));
+    let short = "x zz";
+    assert!(coloured(&rules, Vendor::Other, short).contains(&("zz", Colour::Magenta)));
+    let long = format!("{}{} zz", "x ".repeat(256), "-".repeat(3000));
+    let found = coloured(&rules, Vendor::Other, &long);
+    assert!(found.contains(&("x", Colour::Red)));
+    assert!(!found.contains(&("zz", Colour::Magenta)));
+    // The budget is per line: the next one starts afresh.
+    assert!(coloured(&rules, Vendor::Other, short).contains(&("zz", Colour::Magenta)));
+}

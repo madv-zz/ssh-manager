@@ -7,6 +7,8 @@
 mod own;
 mod vendor;
 
+use std::time::{Duration, Instant};
+
 use regex::Regex;
 
 pub use linesender::Vendor;
@@ -16,6 +18,18 @@ pub use own::{MAX_PATTERN, MAX_RULES, Rule, RuleError};
 pub const MAX_LINE: usize = 4096;
 /// Per rule and line.
 const MAX_MATCHES: usize = 256;
+/// One search of the matcher can take as long as the rest of the line times
+/// the size of the pattern, and finding all matches repeats it. So all rules
+/// together get this much per line: bytes still ahead, summed over searches.
+const WORK: usize = 512 * MAX_LINE;
+/// And this much time, for patterns where a byte is expensive.
+const TIME: Duration = Duration::from_millis(50);
+
+/// What is left for one line.
+struct Budget {
+    work: usize,
+    until: Instant,
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Colour {
@@ -72,10 +86,18 @@ impl Highlighter {
     /// Spans in order, without overlap. An error line of the device is red,
     /// except where a rule of the user says otherwise.
     pub fn spans(&self, line: &str) -> Vec<Span> {
+        self.spans_within(line, TIME)
+    }
+
+    fn spans_within(&self, line: &str, time: Duration) -> Vec<Span> {
+        let mut budget = Budget {
+            work: WORK,
+            until: Instant::now() + time,
+        };
         let line = &line[..line.floor_char_boundary(MAX_LINE)];
         let mut paint = vec![None; line.len()];
         for (pattern, colour) in &self.own {
-            mark(&mut paint, pattern, *colour, line);
+            mark(&mut paint, pattern, *colour, line, &mut budget);
         }
         if self.vendor.is_error(line) {
             for cell in &mut paint {
@@ -83,19 +105,34 @@ impl Highlighter {
             }
         }
         for (pattern, colour) in &self.built_in {
-            mark(&mut paint, pattern, *colour, line);
+            mark(&mut paint, pattern, *colour, line, &mut budget);
         }
         collect(&paint)
     }
 }
 
-/// Colour the matches that nothing has coloured yet.
-fn mark(paint: &mut [Option<Colour>], pattern: &Regex, colour: Colour, line: &str) {
-    for found in pattern
-        .find_iter(line)
-        .filter(|found| !found.is_empty())
-        .take(MAX_MATCHES)
-    {
+/// Colour the matches that nothing has coloured yet, while the budget lasts.
+/// An empty match colours nothing but counts, as it costs a search.
+fn mark(
+    paint: &mut [Option<Colour>],
+    pattern: &Regex,
+    colour: Colour,
+    line: &str,
+    budget: &mut Budget,
+) {
+    let mut matches = pattern.find_iter(line);
+    let mut from = 0;
+    for _ in 0..MAX_MATCHES {
+        let cost = line.len() - from + 1;
+        if budget.work < cost || Instant::now() >= budget.until {
+            budget.work = 0;
+            return;
+        }
+        budget.work -= cost;
+        let Some(found) = matches.next() else {
+            return;
+        };
+        from = found.end();
         let part = &mut paint[found.range()];
         if part.iter().all(Option::is_none) {
             part.fill(Some(colour));
@@ -114,4 +151,21 @@ fn collect(paint: &[Option<Colour>]) -> Vec<Span> {
         start = end;
     }
     spans
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nothing_is_searched_after_the_time_is_up() {
+        let highlighter = Highlighter::new(Vendor::Other);
+        assert_eq!(
+            highlighter
+                .spans_within("up", Duration::from_secs(60))
+                .len(),
+            1
+        );
+        assert_eq!(highlighter.spans_within("up", Duration::ZERO), []);
+    }
 }

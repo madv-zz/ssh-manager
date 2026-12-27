@@ -12,8 +12,9 @@ workspace = true
 [dependencies]
 # The kinds of device and what their error lines look like.
 linesender = { path = "../linesender" }
-# Matching that stays linear in the length of what a server sends; a
-# backtracking matcher could be made to hang. Already locked for a build tool.
+# A matcher without backtracking: one search is bounded by line length times
+# pattern size. Finding all matches can repeat that, so the crate keeps its own
+# budget per line. Already locked for a build tool.
 regex = { version = "1.13", default-features = false, features = ["std", "perf", "unicode-case", "unicode-perl"] }
 
 # Only for the test that copying and logging stay uncoloured.
