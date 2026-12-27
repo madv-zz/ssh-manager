@@ -16,6 +16,18 @@ A small SSH session manager for Linux and Windows. Working name.
 - Built to support ISO 27001 and NIS2 audits with NIST-approved algorithms.
   The application itself is not certified.
 
+## Building
+
+Only Docker is needed; nothing else is installed on your system.
+
+```sh
+dev/run.sh cargo test --workspace            # build and test
+dev/run.sh --offline cargo test --offline    # the same without any network
+```
+
+Enable the checks that run before each commit and push:
+`git config core.hooksPath .githooks`.
+
 ## Contributing
 
 Bug reports and ideas are welcome. Code contributions are not accepted before
