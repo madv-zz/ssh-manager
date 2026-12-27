@@ -34,6 +34,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
   test:
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -52,8 +53,12 @@ jobs:
           test -x /usr/sbin/sshd || { sudo apt-get update && sudo apt-get install -y openssh-server; }
           sudo usermod -p '*' "$USER"
           sudo mkdir -p /run/sshd
-      # The FIPS module does not support debug builds on Windows.
-      - run: cargo test --workspace --locked ${{ runner.os == 'Windows' && '--release' || '' }}
+      # The FIPS module does not support debug builds on Windows. Linking every
+      # test program with full LTO would take far longer than the tests.
+      - env:
+          CARGO_PROFILE_RELEASE_LTO: "off"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+        run: cargo test --workspace --locked ${{ runner.os == 'Windows' && '--release' || '' }}
       - name: Tests pass without any network
         if: runner.os == 'Linux'
         run: |
