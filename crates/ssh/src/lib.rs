@@ -1,6 +1,7 @@
 //! SSH connections.
 
 mod algorithms;
+pub mod forward;
 pub mod keygen;
 pub mod known_hosts;
 mod shell;
