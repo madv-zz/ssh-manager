@@ -16,11 +16,12 @@ termscreen = { path = "../crates/termscreen" }
 hostlist = { path = "../crates/hostlist" }
 console = { path = "../crates/console" }
 sync = { path = "../crates/sync" }
+import = { path = "../crates/import" }
 # The FIPS module cannot be built with the fuzzer's instrumentation, so the
 # known_hosts reader is compiled from its source file against the normal build.
 aws-lc-rs = "1.20"
 base64ct = { version = "1", features = ["alloc"] }
-russh = { version = "0.67.1", default-features = false, features = ["aws-lc-rs", "key-ecdsa", "key-rsa"] }
+russh = { version = "0.67.1", default-features = false, features = ["aws-lc-rs", "key-ecdsa", "key-rsa", "key-encryption"] }
 
 [[bin]]
 name = "terminal"
@@ -53,7 +54,31 @@ test = false
 doc = false
 
 [[bin]]
+name = "import_putty"
+path = "fuzz_targets/import_putty.rs"
+test = false
+doc = false
+
+[[bin]]
 name = "shared_list"
 path = "fuzz_targets/shared_list.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "import_mobaxterm"
+path = "fuzz_targets/import_mobaxterm.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "import_xshell"
+path = "fuzz_targets/import_xshell.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "ppk"
+path = "fuzz_targets/ppk.rs"
 test = false
 doc = false

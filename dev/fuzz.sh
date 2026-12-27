@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Usage: dev/fuzz.sh TARGET SECONDS   (targets: terminal, known_hosts, ssh_config, vault_format, telnet, shared_list)
+# Usage: dev/fuzz.sh TARGET SECONDS   (targets: terminal, known_hosts, ssh_config, vault_format, telnet, shared_list, the names in fuzz/fuzz_targets)
 # SSH_MANAGER_TARGET selects the build volume, as for dev/run.sh.
+# SSH_MANAGER_TARGET chooses the build volume, as with dev/run.sh.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [ $# -eq 2 ] || { echo "usage: dev/fuzz.sh TARGET SECONDS" >&2; exit 2; }
