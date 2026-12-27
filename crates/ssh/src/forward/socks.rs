@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
-use super::{Listen, Tunnel, listener, open, pipe};
+use super::{Failure, Listen, Tunnel, listener, open, pipe};
 use crate::Connection;
 
 /// How long a client has to say where it wants to go.
@@ -33,21 +33,24 @@ pub async fn socks(
     connection: Arc<Connection>,
     listen: impl Into<Listen>,
 ) -> std::result::Result<Tunnel, crate::Error> {
-    listener(listen.into(), move |mut stream, peer| {
+    let watched = connection.clone();
+    listener(listen.into(), watched, move |mut stream, peer| {
         let connection = connection.clone();
         async move {
             let asked = tokio::time::timeout(HANDSHAKE_TIMEOUT, request(&mut stream)).await;
             let Ok(Ok((host, port))) = asked else {
-                return;
+                return Some(Failure::BadRequest);
             };
             match open(&connection, &host, port, peer).await {
                 Ok(channel) => {
                     if reply(&mut stream, SUCCEEDED).await.is_ok() {
                         pipe(stream, channel).await;
                     }
+                    None
                 }
-                Err(_) => {
+                Err(error) => {
                     let _ = reply(&mut stream, FAILED).await;
+                    Some(Failure::from(&error))
                 }
             }
         }

@@ -2,9 +2,12 @@
 //!
 //! A [`Tunnel`] runs in its own task on the current tokio runtime. Stopping or
 //! dropping it closes its listener and the connections that go through it.
+//! It also ends when the SSH connection does; [`Tunnel::status`] tells.
 
 mod remote;
 mod socks;
+mod spec;
+mod status;
 
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
@@ -12,7 +15,7 @@ use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, watch};
 use tokio::task::{JoinHandle, JoinSet};
 
 use crate::{Connection, Error};
@@ -20,11 +23,16 @@ use crate::{Connection, Error};
 pub use remote::{RemoteListen, remote};
 pub(crate) use remote::{Remotes, incoming};
 pub use socks::socks;
+pub use spec::{Forward, SpecError};
+use status::Report;
+pub use status::{Failure, State, Status};
 
 /// Most connections one tunnel carries at the same time. Further ones wait.
 pub const MAX_CONNECTIONS: usize = 64;
 /// How long the other side may take to open a connection.
 const OPEN_TIMEOUT: Duration = Duration::from_secs(20);
+/// How often a tunnel looks whether its connection is still there.
+const CHECK_EVERY: Duration = Duration::from_millis(500);
 
 /// Where a tunnel listens on this computer. A bare port number means the
 /// loopback interface; anything else has to be asked for with an address.
@@ -50,6 +58,7 @@ pub struct Tunnel {
     local: Option<SocketAddr>,
     port: u16,
     stop: oneshot::Sender<()>,
+    status: watch::Receiver<Status>,
     task: JoinHandle<()>,
 }
 
@@ -62,6 +71,17 @@ impl Tunnel {
     /// The address listened on, for a tunnel that listens on this computer.
     pub fn local_address(&self) -> Option<SocketAddr> {
         self.local
+    }
+
+    /// What it is doing now.
+    pub fn status(&self) -> Status {
+        *self.status.borrow()
+    }
+
+    /// Follow the status. The last one stays readable after the tunnel is
+    /// gone.
+    pub fn watch(&self) -> watch::Receiver<Status> {
+        self.status.clone()
     }
 
     /// Stop, and wait until the listener and the connections are gone.
@@ -81,51 +101,73 @@ pub async fn local(
     port: u16,
 ) -> Result<Tunnel, Error> {
     let host: Arc<str> = host.into();
-    listener(listen.into(), move |stream, peer| {
+    let watched = connection.clone();
+    listener(listen.into(), watched, move |stream, peer| {
         let connection = connection.clone();
         let host = host.clone();
         async move {
-            if let Ok(channel) = open(&connection, &host, port, peer).await {
-                pipe(stream, channel).await;
+            match open(&connection, &host, port, peer).await {
+                Ok(channel) => {
+                    pipe(stream, channel).await;
+                    None
+                }
+                Err(error) => Some(Failure::from(&error)),
             }
         }
     })
     .await
 }
 
-/// Listen here and hand every accepted connection to `serve`.
-async fn listener<F, S>(listen: Listen, serve: F) -> Result<Tunnel, Error>
+/// Listen here and hand every accepted connection to `serve`, which says why
+/// it could not be carried, if it could not.
+async fn listener<F, S>(
+    listen: Listen,
+    connection: Arc<Connection>,
+    serve: F,
+) -> Result<Tunnel, Error>
 where
     F: Fn(TcpStream, SocketAddr) -> S + Send + 'static,
-    S: Future<Output = ()> + Send + 'static,
+    S: Future<Output = Option<Failure>> + Send + 'static,
 {
     let listener = TcpListener::bind(listen.0).await.map_err(io_error)?;
     let address = listener.local_addr().map_err(io_error)?;
     let (stop, mut stopped) = oneshot::channel();
+    let (report, status) = Report::new();
     let task = tokio::spawn(async move {
         let mut connections = JoinSet::new();
-        loop {
+        let mut check = tokio::time::interval(CHECK_EVERY);
+        let end = loop {
             tokio::select! {
-                _ = &mut stopped => break,
-                Some(_) = connections.join_next() => {}
+                _ = &mut stopped => break State::Stopped,
+                _ = check.tick() => {
+                    if connection.handle.is_closed() {
+                        break State::ConnectionLost;
+                    }
+                }
+                Some(done) = connections.join_next() => {
+                    report.ended(connections.len(), done.unwrap_or(Some(Failure::Other)));
+                }
                 accepted = listener.accept(), if connections.len() < MAX_CONNECTIONS => {
                     match accepted {
                         Ok((stream, peer)) => {
                             connections.spawn(serve(stream, peer));
+                            report.accepted(connections.len());
                         }
                         // Out of file descriptors, for example. Do not spin.
                         Err(_) => tokio::time::sleep(Duration::from_millis(100)).await,
                     }
                 }
             }
-        }
+        };
         drop(listener);
         connections.shutdown().await;
+        report.over(end);
     });
     Ok(Tunnel {
         local: Some(address),
         port: address.port(),
         stop,
+        status,
         task,
     })
 }

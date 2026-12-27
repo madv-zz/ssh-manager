@@ -227,7 +227,7 @@ async fn a_server_cannot_open_more_than_the_limit() {
     let keys = Server::start("", ("ed25519", 0));
     let service = echo().await;
     let (connection, mut handles) = rogue(&keys).await;
-    let _tunnel = forward::remote(connection, 0, "127.0.0.1", service.port())
+    let tunnel = forward::remote(connection, 0, "127.0.0.1", service.port())
         .await
         .expect("tunnel");
     let server = soon(handles.recv()).await.expect("handle");
@@ -241,4 +241,10 @@ async fn a_server_cannot_open_more_than_the_limit() {
         open(&server, "localhost", GIVEN).await,
         Err(ChannelOpenFailure::ResourceShortage)
     );
+    let mut watch = tunnel.watch();
+    let full = soon(watch.wait_for(|status| status.failed == 1))
+        .await
+        .expect("status");
+    assert_eq!(full.last_failure, Some(forward::Failure::Full));
+    assert_eq!(full.open, forward::MAX_CONNECTIONS);
 }

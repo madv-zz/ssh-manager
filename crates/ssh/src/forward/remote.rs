@@ -12,7 +12,9 @@ use tokio::net::TcpStream;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinSet;
 
-use super::{MAX_CONNECTIONS, OPEN_TIMEOUT, Tunnel, io_error, pipe};
+use super::{
+    CHECK_EVERY, Failure, MAX_CONNECTIONS, OPEN_TIMEOUT, Report, State, Tunnel, io_error, pipe,
+};
 use crate::{Connection, Error};
 
 /// Where a tunnel listens on the server. A bare port number means the
@@ -175,11 +177,15 @@ pub async fn remote(
     let (stop, stopped) = oneshot::channel();
     let port_there = listen.port;
     let target: Arc<(String, u16)> = Arc::new((host.to_owned(), port));
-    let task = tokio::spawn(serve(connection, listen, target, entry, arrivals, stopped));
+    let (report, status) = Report::new();
+    let task = tokio::spawn(serve(
+        connection, listen, target, entry, arrivals, stopped, report,
+    ));
     Ok(Tunnel {
         local: None,
         port: port_there,
         stop,
+        status,
         task,
     })
 }
@@ -191,22 +197,34 @@ async fn serve(
     entry: Entry,
     mut arrivals: mpsc::Receiver<Incoming>,
     mut stopped: oneshot::Receiver<()>,
+    report: Report,
 ) {
     let mut connections = JoinSet::new();
-    loop {
+    let mut check = tokio::time::interval(CHECK_EVERY);
+    let end = loop {
         tokio::select! {
-            _ = &mut stopped => break,
-            Some(_) = connections.join_next() => {}
+            _ = &mut stopped => break State::Stopped,
+            _ = check.tick() => {
+                if connection.handle.is_closed() {
+                    break State::ConnectionLost;
+                }
+            }
+            Some(done) = connections.join_next() => {
+                report.ended(connections.len(), done.unwrap_or(Some(Failure::Other)));
+            }
             arrival = arrivals.recv() => {
-                let Some((channel, reply)) = arrival else { break };
+                let Some((channel, reply)) = arrival else { break State::ConnectionLost };
                 if connections.len() < MAX_CONNECTIONS {
                     connections.spawn(carry(target.clone(), channel, reply));
+                    report.accepted(connections.len());
                 } else {
+                    report.accepted(connections.len());
+                    report.ended(connections.len(), Some(Failure::Full));
                     reply.reject(ChannelOpenFailure::ResourceShortage).await;
                 }
             }
         }
-    }
+    };
     drop(entry);
     drop(arrivals);
     connections.shutdown().await;
@@ -218,10 +236,15 @@ async fn serve(
             .cancel_tcpip_forward(listen.address, u32::from(listen.port)),
     )
     .await;
+    report.over(end);
 }
 
 /// Join one channel to the local target.
-async fn carry(target: Arc<(String, u16)>, channel: Channel<Msg>, reply: ChannelOpenHandle) {
+async fn carry(
+    target: Arc<(String, u16)>,
+    channel: Channel<Msg>,
+    reply: ChannelOpenHandle,
+) -> Option<Failure> {
     let connect = TcpStream::connect((target.0.as_str(), target.1));
     let connected = tokio::time::timeout(OPEN_TIMEOUT, connect)
         .await
@@ -231,7 +254,14 @@ async fn carry(target: Arc<(String, u16)>, channel: Channel<Msg>, reply: Channel
         Ok(stream) => {
             reply.accept().await;
             pipe(stream, channel.into_stream()).await;
+            None
         }
-        Err(_) => reply.reject(ChannelOpenFailure::ConnectFailed).await,
+        Err(error) => {
+            reply.reject(ChannelOpenFailure::ConnectFailed).await;
+            Some(match error {
+                Error::Timeout => Failure::Timeout,
+                _ => Failure::Unreachable,
+            })
+        }
     }
 }
