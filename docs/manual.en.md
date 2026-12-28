@@ -66,10 +66,15 @@ nothing is read then.
 
 Later starts show **Open the vault**: type the password and click **Open**.
 
-**Settings** at the bottom left has **Language**, **Theme** (System, Light,
-Dark), **Text size**, **Use my SSH configuration**, **Choose where hosts come
-from…**, **Keys and mouse**, **Updates**, **Wipe all** and, with a vault, **Session logs**,
-**Commands**, **Vault**, **Import hosts**, **Shared list…** and **NetBox**.
+The window has a menu, a toolbar, the host list on the left, tabs above the
+terminal and a status line with the session and the size of the terminal.
+
+- **View:** **Theme** (System, Light, Dark), **Text size**, **Language**, **Keys
+  and mouse**.
+- **Tools:** **Use my SSH configuration**, **Choose where hosts come from…** and,
+  with a vault, **Session logs**, **Commands**, **Vault**, **Profiles**, **Aliases**, **Import
+  hosts**, **Shared list…** and **NetBox**.
+- **Help:** **Updates**, **Wipe all** and the version.
 
 ## Connecting
 
@@ -88,7 +93,7 @@ accepted from a shared list or NetBox. The program has no form to add a single
 host: add it to your SSH configuration and restart.
 
 The SSH configuration is only read when you chose that, in the setup or under
-Settings. Without it, nothing below applies.
+Tools. Without it, nothing below applies.
 
 ```
 Host switch1
@@ -132,7 +137,7 @@ An unknown one shows **Unknown host key** with the fingerprint. Compare it with 
 trusted source, then **Do not connect**, **Trust this once** or **Trust and
 remember**. A changed or revoked key is refused; there is no button to override
 it. For a key in `known_hosts`, remove the old line there after you have checked.
-A key remembered in the vault is removed in **Settings, Vault**, under
+A key remembered in the vault is removed in **Tools, Vault**, under
 **Remembered host keys**: **Remove**, then **Remove this host key**.
 
 ### Logging in
@@ -153,7 +158,7 @@ When a session ends, press Enter to connect again.
 ## Profiles
 
 A profile gives a group of hosts a default user, key and device type, for those
-who do not keep that in an SSH configuration. Click **Settings**, **Profiles**.
+who do not keep that in an SSH configuration. Click **Tools**, **Profiles**.
 Give a **Profile name** and **Host patterns** (such as `sw-*, *.er*, *-olt-*`)
 and/or a **Tag**, and as wanted a **User name**, a **Key from the vault** and a
 **Device type**. The form says how many hosts in the list it matches. Click
@@ -227,14 +232,14 @@ production host in the group you are asked first (**Send to these hosts**).
 
 ### Saved commands
 
-**Settings, Commands**: give a name and a command and click **Add**. Fields
+**Tools, Commands**: give a name and a command and click **Add**. Fields
 written as `{{name}}` are asked for. Choosing a command puts it in the line panel;
 nothing is sent until you do that. Under **Shared commands** you can read a
 [command file](shared-lists.md#shared-commands) and accept its commands.
 
 ### Command aliases
 
-One way of typing for several vendors. **Settings, Command aliases**: tick
+One way of typing for several vendors. **Tools, Command aliases**: tick
 **Replace aliases on Enter** (off by default). Each alias has a command per device
 type; the starter set has read-only `show` commands such as `sh ip route`, which
 becomes `display ip routing-table` on Huawei and H3C, `show route` on Juniper and
@@ -316,7 +321,7 @@ when you click them.
 
 ## The vault
 
-**Settings, Vault** holds:
+**Tools, Vault** holds:
 
 - **Keys.** Give a **Name**, choose Ed25519, ECDSA P-256 or P-384 and click
   **Generate**; or give the path of a private key file (OpenSSH or PuTTY `.ppk`)
@@ -351,14 +356,14 @@ click **Add**. See [SSH algorithms](ssh-algorithms.md).
 
 ## Session logs
 
-Off unless you name hosts. **Settings, Session logs**: fill in host patterns and
+Off unless you name hosts. **Tools, Session logs**: fill in host patterns and
 **Days to keep** (90 by default). Logs are encrypted in `data`; **Export** writes
 one as readable text into the `data` folder. It applies to sessions opened after
 you set it.
 
 ## Shared host lists
 
-**Settings, Shared list…**: give the path of the list file or its folder and click
+**Tools, Shared list…**: give the path of the list file or its folder and click
 **Fetch**. Nothing is taken over until you **Accept** or **Reject** each change (or
 **Accept all without warnings**) and click **Apply**. The program only reads the
 file; there is no screen for publishing, so edit it with a text editor. Format:
@@ -380,7 +385,7 @@ typing: from the vault, the SSH agent, or a key file without a passphrase.
 
 ## NetBox
 
-**Settings, NetBox**: fill in **Address** (`https://netbox.example.com`), **API
+**Tools, NetBox**: fill in **Address** (`https://netbox.example.com`), **API
 token** (read only is enough) and, if needed, **Extra CA file**; click **Save**,
 then **Fetch**, and accept the changes as for a shared list. Devices and virtual
 machines with a primary IP address are offered. NetBox is only read, only when you
@@ -388,7 +393,7 @@ ask. Accepted hosts also work without a network.
 
 ## Updates
 
-**Updates** (under Settings and on the start screen) is meant to look for a newer
+**Updates** (under Help and on the start screen) is meant to look for a newer
 release (**Check for updates**) or read a downloaded one (**Update from this
 folder**), and to install it only after you click **Install version**.
 **It does not work yet:** there is no release key, so every build says it has
@@ -397,7 +402,7 @@ it again. See [releases](releasing.md) for how it is meant to work.
 
 ## Wipe all
 
-**Wipe all** (under Settings and on the start screen) destroys the vault, the
+**Wipe all** (under Help and on the start screen) destroys the vault, the
 program's data and the program itself after you type `destroy everything`.
 From a terminal: `ssh-manager --destroy`. Read the limits shown on that screen.
 

@@ -264,7 +264,7 @@ fn profiles_are_added_changed_ordered_and_removed() {
     storage.save(Default::default()).expect("save");
     drop(storage);
     let (mut harness, _) = window(&dir.0, &password);
-    click(&mut harness, "Settings");
+    click(&mut harness, "Tools");
     click(&mut harness, "Profiles");
     harness.get_by_label("No profiles yet.");
 

@@ -289,7 +289,7 @@ fn a_line_sent_at_a_question_stays_as_it_is() {
 #[test]
 fn the_window_switches_on_edits_and_restores() {
     let (mut harness, _remotes, _dir) = workspace("window", false, &[]);
-    harness.get_by_label("Settings").click();
+    harness.get_by_label("Tools").click();
     harness.run();
     harness.get_by_label("Command aliases").click();
     harness.run();

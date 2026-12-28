@@ -70,11 +70,15 @@ De eerste start is een instelling in vijf stappen. Met **Instellen overslaan**
 
 Latere starts tonen **Kluis openen**: typ het wachtwoord en klik **Openen**.
 
-**Instellingen** linksonder heeft **Taal**, **Thema** (Systeem, Licht, Donker),
-**Tekstgrootte**, **Mijn SSH-configuratie gebruiken**, **Kies waar hosts vandaan
-komen…**, **Toetsen en muis**, **Updates**, **Alles wissen** en, met een kluis, **Sessielogs**,
-**Commando's**, **Kluis**, **Hosts importeren**, **Gedeelde lijst…** en
-**NetBox**.
+Het venster heeft een menubalk, een werkbalk, links de hostlijst, tabbladen
+boven de terminal en een statusregel met de sessie en de grootte van de terminal.
+
+- **Beeld:** **Thema** (Systeem, Licht, Donker), **Tekstgrootte**, **Taal**,
+  **Toetsen en muis**.
+- **Extra:** **Mijn SSH-configuratie gebruiken**, **Kies waar hosts vandaan
+  komen…** en, met een kluis, **Sessielogs**, **Commando's**, **Kluis**,
+  **Profielen**, **Aliassen**, **Hosts importeren**, **Gedeelde lijst…** en **NetBox**.
+- **Help:** **Updates**, **Alles wissen** en de versie.
 
 ## Verbinden
 
@@ -93,7 +97,7 @@ uit een gedeelde lijst of NetBox hebt geaccepteerd. Het programma heeft geen
 formulier om één host toe te voegen: zet hem in je SSH-configuratie en herstart.
 
 De SSH-configuratie wordt alleen gelezen als je daarvoor koos, bij het
-instellen of bij Instellingen. Zonder die keuze geldt het onderstaande niet.
+instellen of bij Extra. Zonder die keuze geldt het onderstaande niet.
 
 ```
 Host switch1
@@ -139,7 +143,7 @@ vingerafdruk. Vergelijk die met een vertrouwde bron en kies **Niet verbinden**,
 **Deze keer vertrouwen** of **Vertrouwen en onthouden**. Een gewijzigde of
 ingetrokken sleutel wordt geweigerd; er is geen knop om dat te omzeilen. Staat de
 sleutel in `known_hosts`, haal daar dan de oude regel weg nadat je dit hebt
-gecontroleerd. Een in de kluis onthouden sleutel verwijder je in **Instellingen,
+gecontroleerd. Een in de kluis onthouden sleutel verwijder je in **Extra,
 Kluis**, onder **Onthouden hostsleutels**: **Verwijderen**, daarna **Deze
 hostsleutel verwijderen**.
 
@@ -162,7 +166,7 @@ Is een sessie beëindigd, dan verbind je opnieuw met Enter.
 
 Een profiel geeft een groep hosts een standaard gebruiker, sleutel en
 apparaattype, voor wie dat niet in een SSH-configuratie heeft staan. Klik
-**Instellingen**, **Profielen**. Geef een **Profielnaam** en **Hostpatronen**
+**Extra**, **Profielen**. Geef een **Profielnaam** en **Hostpatronen**
 (zoals `sw-*, *.er*, *-olt-*`) en/of een **Tag**, en naar wens een
 **Gebruikersnaam**, een **Sleutel uit de kluis** en een **Apparaattype**. Het
 formulier zegt bij hoeveel hosts in de lijst het past. Klik **Toevoegen**.
@@ -240,7 +244,7 @@ blokken.
 
 ### Bewaarde commando's
 
-**Instellingen, Commando's**: geef een naam en een commando en klik
+**Extra, Commando's**: geef een naam en een commando en klik
 **Toevoegen**. Velden als `{{naam}}` worden gevraagd. Een gekozen commando komt in
 het regelpaneel; er wordt niets verstuurd tot je dat zelf doet. Onder **Gedeelde
 commando's** lees je een [commandobestand](shared-lists.md#shared-commands) en
@@ -248,7 +252,7 @@ accepteer je de commando's.
 
 ### Commando-aliassen
 
-Eén manier van typen voor meerdere merken. **Instellingen, Commando-aliassen**:
+Eén manier van typen voor meerdere merken. **Extra, Commando-aliassen**:
 vink **Aliassen vervangen bij Enter** aan (standaard uit). Elke alias heeft een
 commando per apparaattype; de startset bevat alleen-lezen `show`-commando's zoals
 `sh ip route`, dat `display ip routing-table` wordt op Huawei en H3C, `show route`
@@ -334,7 +338,7 @@ tekst, alleen als je erop klikt.
 
 ## De kluis
 
-**Instellingen, Kluis** bevat:
+**Extra, Kluis** bevat:
 
 - **Sleutels.** Geef een **Naam**, kies Ed25519, ECDSA P-256 of P-384 en klik
   **Maken**; of geef het pad van een privésleutelbestand (OpenSSH of PuTTY
@@ -374,14 +378,14 @@ Oude SSH-algoritmes en telnet werken alleen met een uitzondering: geef onder
 
 ## Sessielogs
 
-Uit, tenzij je hosts noemt. **Instellingen, Sessielogs**: vul hostpatronen in en
+Uit, tenzij je hosts noemt. **Extra, Sessielogs**: vul hostpatronen in en
 **Dagen bewaren** (standaard 90). De logs staan versleuteld in `data`;
 **Exporteren** schrijft er een als leesbare tekst in de map `data`. Het geldt voor
 sessies die je na het instellen opent.
 
 ## Gedeelde hostlijsten
 
-**Instellingen, Gedeelde lijst…**: geef het pad van het lijstbestand of de map en
+**Extra, Gedeelde lijst…**: geef het pad van het lijstbestand of de map en
 klik **Ophalen**. Niets wordt overgenomen tot je per wijziging **Accepteren** of
 **Weigeren** kiest (of **Alles zonder waarschuwing accepteren**) en op
 **Toepassen** klikt. Het programma leest het bestand alleen; er is geen scherm
@@ -407,7 +411,7 @@ SSH-agent, of een sleutelbestand zonder wachtwoordzin.
 
 ## NetBox
 
-**Instellingen, NetBox**: vul **Adres** (`https://netbox.example.com`),
+**Extra, NetBox**: vul **Adres** (`https://netbox.example.com`),
 **API-token** (alleen lezen is genoeg) en eventueel **Extra CA-bestand** in; klik
 **Opslaan**, dan **Ophalen**, en accepteer de wijzigingen zoals bij een gedeelde
 lijst. Devices en virtuele machines met een primair IP-adres worden aangeboden.
@@ -416,7 +420,7 @@ ook zonder netwerk.
 
 ## Updates
 
-**Updates** (onder Instellingen en op het startscherm) is bedoeld om naar een
+**Updates** (onder Help en op het startscherm) is bedoeld om naar een
 nieuwere uitgave te zoeken (**Controleer op updates**) of een gedownloade te
 lezen (**Bijwerken uit deze map**), en die pas te installeren nadat je op
 **Versie installeren** klikt. **Het werkt nog niet:** er is geen releasesleutel,
@@ -426,7 +430,7 @@ installeren. Voor een nieuwere versie bouw je opnieuw. Zie
 
 ## Alles wissen
 
-**Alles wissen** (onder Instellingen en op het startscherm) vernietigt de kluis,
+**Alles wissen** (onder Help en op het startscherm) vernietigt de kluis,
 de gegevens van het programma en het programma zelf, nadat je
 `alles vernietigen` hebt getypt. Vanaf de opdrachtregel: `ssh-manager --destroy`.
 Lees de grenzen die dat scherm noemt.

@@ -577,12 +577,12 @@ fn the_screen_follows_the_window() {
     connect(&mut window);
     trust(&mut window);
     window.set_size(egui::vec2(1500.0, 900.0));
-    let spot = pos2(1450.0, 850.0);
+    let spot = pos2(1450.0, 830.0);
     let start = Instant::now();
     let beyond = || {
         remote.inputs().iter().any(|e| {
             matches!(e, FastPathInputEvent::MouseEvent(m)
-                if m.x_position > 1100 && m.y_position > 750)
+                if m.x_position > 1100 && m.y_position > 690)
         })
     };
     while !beyond() {

@@ -598,4 +598,15 @@ texts! {
     aliases_on: "Replace aliases on Enter", "Aliassen vervangen bij Enter";
     alias_typed: "Alias", "Alias";
     aliases_restore: "Restore starter set", "Startset herstellen";
+    menu_file: "File", "Bestand";
+    menu_view: "View", "Beeld";
+    menu_tools: "Tools", "Extra";
+    menu_help: "Help", "Help";
+    new_connection: "New connection", "Nieuwe verbinding";
+    close_tab: "Close tab", "Tabblad sluiten";
+    quit: "Quit", "Afsluiten";
+    no_session: "No session", "Geen sessie";
+    state_open: "Session", "Sessie";
+    state_ended: "Ended", "Beëindigd";
+    terminal_size: "{}×{}", "{}×{}";
 }

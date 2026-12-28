@@ -3,13 +3,12 @@
 use highlight::Highlighter;
 use std::time::{Duration, Instant, SystemTime};
 
-use egui::{CentralPanel, Color32, ComboBox, Key, Modifiers, Panel, RichText, ThemePreference, Ui};
+use egui::{CentralPanel, Color32, Key, Modifiers, Panel, RichText, Ui};
 use hostlist::ssh_config::{Config, Context, Settings};
 use linesender::Vendor;
 
 use crate::aliases_window::AliasesWindow;
 use crate::cli::Target;
-use crate::files_window::FilesWindow;
 use crate::gate::{Choice, Gate, describe};
 use crate::import_window::ImportWindow;
 use crate::keys_window::KeysWindow;
@@ -329,10 +328,10 @@ impl Workspace {
                 });
             });
         }
+        self.bars(ui);
         let chosen = Panel::left("hosts")
             .default_size(200.0)
             .show_inside(ui, |ui| {
-                Panel::bottom("settings").show_inside(ui, |ui| self.settings(ui));
                 let texts = self.prefs.texts();
                 CentralPanel::default()
                     .frame(egui::Frame::NONE)
@@ -899,9 +898,10 @@ impl Workspace {
         }
     }
 
-    fn settings(&mut self, ui: &mut Ui) {
+    /// The Tools menu.
+    pub(crate) fn settings(&mut self, ui: &mut Ui) {
         let texts = self.prefs.texts();
-        ui.collapsing(texts.settings, |ui| {
+        ui.scope(|ui| {
             if self.storage.is_some() && ui.button(texts.session_logs).clicked() {
                 self.logs.open = true;
             }
@@ -926,9 +926,6 @@ impl Workspace {
             if self.storage.is_some() && ui.button("NetBox").clicked() {
                 self.netbox.open = true;
             }
-            if ui.button(texts.updates).clicked() {
-                self.updates.open = true;
-            }
             if self.wipe.directory.is_some() && ui.button(texts.wizard_again).clicked() {
                 // With the vault there already, its step is passed.
                 let mut wizard = Wizard::only_hosts();
@@ -940,43 +937,6 @@ impl Workspace {
                 self.set_ssh_config(read);
                 self.dirty = true;
             }
-            ComboBox::from_label(texts.text_size)
-                .selected_text(self.prefs.text_size.name(texts))
-                .show_ui(ui, |ui| {
-                    for size in TextSize::ALL {
-                        ui.selectable_value(&mut self.prefs.text_size, size, size.name(texts));
-                    }
-                });
-            if self.wipe.directory.is_some() && ui.button(texts.wipe_all).clicked() {
-                self.wipe.open = true;
-            }
-            ComboBox::from_label(texts.language)
-                .selected_text(self.prefs.language.name())
-                .show_ui(ui, |ui| {
-                    for language in Language::ALL {
-                        ui.selectable_value(&mut self.prefs.language, language, language.name());
-                    }
-                });
-            let themes = [
-                (ThemePreference::System, texts.theme_system),
-                (ThemePreference::Light, texts.theme_light),
-                (ThemePreference::Dark, texts.theme_dark),
-            ];
-            let current = themes.iter().find(|(t, _)| *t == self.prefs.theme);
-            ComboBox::from_label(texts.theme)
-                .selected_text(current.map_or("", |(_, name)| name))
-                .show_ui(ui, |ui| {
-                    for (theme, name) in themes {
-                        ui.selectable_value(&mut self.prefs.theme, theme, name);
-                    }
-                });
-            ComboBox::from_label(texts.keys_and_mouse)
-                .selected_text(self.prefs.profile.name())
-                .show_ui(ui, |ui| {
-                    for profile in Profile::ALL {
-                        ui.selectable_value(&mut self.prefs.profile, profile, profile.name());
-                    }
-                });
         });
     }
 
@@ -1055,40 +1015,6 @@ impl Workspace {
                     }
                     ui.separator();
                 }
-                let session = self
-                    .tabs
-                    .get(self.active)
-                    .and_then(|t| t.view.session.as_ref());
-                if let Some(breaks) = session.and_then(|s| s.breaks.as_ref())
-                    && ui.button(texts.send_break).clicked()
-                {
-                    let _ = breaks.send(());
-                }
-                if let Some(tab) = self.tabs.get_mut(self.active)
-                    && let Some(session) = &tab.view.session
-                    && let Some(opener) = &session.files
-                    && (tab.view.files.is_some() || !tab.view.ended)
-                    && ui
-                        .selectable_label(tab.view.files.is_some(), texts.files)
-                        .clicked()
-                {
-                    // Closing it cancels what it was doing.
-                    tab.view.files = match tab.view.files {
-                        Some(_) => None,
-                        None => Some(Box::new(FilesWindow::open(opener))),
-                    };
-                }
-                // Only SSH has files, and only SSH has tunnels.
-                if let Some(tab) = self.tabs.get_mut(self.active)
-                    && tab.view.session.as_ref().is_some_and(|s| s.files.is_some())
-                    && !tab.view.ended
-                    && ui
-                        .selectable_label(tab.view.tunnels.open, texts.tunnels)
-                        .clicked()
-                {
-                    tab.view.tunnels.open = !tab.view.tunnels.open;
-                }
-                self.pane_buttons(ui);
             });
         });
         if let Some(index) = close {

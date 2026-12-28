@@ -1,6 +1,8 @@
 //! The list of known hosts: search, grouping and quick connect.
 
-use egui::{Key, ScrollArea, TextEdit, Ui};
+use std::collections::BTreeSet;
+
+use egui::{Button, Key, ScrollArea, TextEdit, Ui};
 use hostlist::ssh_config::{Config, Context};
 use sync::State;
 
@@ -141,6 +143,10 @@ pub struct Sidebar {
     /// Names of hosts, kept by the window.
     pub favourites: Vec<String>,
     pub recent: Vec<String>,
+    /// Folders that are closed.
+    pub collapsed: BTreeSet<String>,
+    /// Put the keyboard in the field for a new connection.
+    pub focus_quick: bool,
     /// A star that was clicked.
     pub toggled: Option<String>,
     /// Serial ports found by the last search.
@@ -268,6 +274,9 @@ impl Sidebar {
     pub fn ui(&mut self, ui: &mut Ui, texts: &Texts) -> Option<(Target, String)> {
         let mut chosen = None;
         let field = ui.add(TextEdit::singleline(&mut self.quick).hint_text(texts.quick_hint));
+        if std::mem::take(&mut self.focus_quick) {
+            field.request_focus();
+        }
         if field.lost_focus()
             && ui.input(|i| i.key_pressed(Key::Enter))
             && let Some(target) = destination_of(self.quick.trim())
@@ -326,6 +335,17 @@ impl Sidebar {
             first.extend(pick(texts.recent, &self.recent));
             lines.splice(0..0, first);
         }
+        // Closed folders hide their hosts; a search shows everything.
+        if self.search.trim().is_empty() {
+            let mut closed = false;
+            lines.retain(|line| match line {
+                Line::Group(name) => {
+                    closed = self.collapsed.contains(name);
+                    true
+                }
+                Line::Host(_) => !closed,
+            });
+        }
         let height = ui.spacing().interact_size.y;
         let first = self.configured().len();
         // Only the visible lines are built, so a long list costs little.
@@ -336,9 +356,22 @@ impl Sidebar {
             |ui, visible| {
                 for line in &lines[visible] {
                     match line {
-                        Line::Group(name) => {
-                            let name = if name == "other" { texts.other } else { name };
-                            ui.strong(name);
+                        Line::Group(group) => {
+                            let name = if group == "other" { texts.other } else { group };
+                            let mark = if self.collapsed.contains(group) {
+                                "⏵"
+                            } else {
+                                "⏷"
+                            };
+                            let mut toggle = false;
+                            ui.horizontal(|ui| {
+                                toggle |= ui.add(Button::new(mark).frame(false)).clicked();
+                                let title = egui::RichText::new(name).strong();
+                                toggle |= ui.add(Button::new(title).frame(false)).clicked();
+                            });
+                            if toggle && !self.collapsed.remove(group) {
+                                self.collapsed.insert(group.clone());
+                            }
                         }
                         Line::Host(index) => {
                             let host = &self.hosts[*index];
@@ -348,10 +381,13 @@ impl Sidebar {
                                 } else {
                                     "☆"
                                 };
-                                if ui.small_button(star).clicked() {
+                                ui.add_space(8.0);
+                                if ui.add(Button::new(star).frame(false)).clicked() {
                                     self.toggled = Some(host.name.clone());
                                 }
-                                let button = ui.button(&host.name).on_hover_text(&host.address);
+                                let button = ui
+                                    .selectable_label(false, &host.name)
+                                    .on_hover_text(&host.address);
                                 let mut screen = false;
                                 if cfg!(feature = "vnc") {
                                     button.context_menu(|ui| {
