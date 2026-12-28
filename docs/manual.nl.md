@@ -422,6 +422,34 @@ lijst. Devices en virtuele machines met een primair IP-adres worden aangeboden.
 NetBox wordt alleen gelezen, alleen als je erom vraagt. Geaccepteerde hosts werken
 ook zonder netwerk.
 
+### Kiezen wat wordt geïmporteerd
+
+Na **Ophalen** zegt het venster hoeveel hosts geselecteerd zijn. Open
+**Selectie** om dat te beperken; er wordt niet opnieuw opgehaald en in de
+hostlijst verandert niets tot je de wijzigingen accepteert.
+
+- Kies een soort: **Sitegroep**, **Rol**, **Regio**, **Site**, **NetBox-tag** of
+  **Fabrikant**. Bij elke waarde staat hoeveel hosts die hebben.
+- Vink een waarde aan om alleen die te importeren; **Weglaten** haalt haar weg
+  en gaat altijd voor. Met vinkjes in meer soorten moet een host in elk van die
+  soorten passen; binnen een soort is één vinkje genoeg. Een waarde neemt haar
+  subgroepen of subregio's niet mee.
+- **Alleen sites met een apparaat met de naam** neemt patronen met `*` en `?`,
+  gescheiden door komma's of spaties, zoals `*.er*, *.ups*`: alles op een site
+  met een apparaat dat bij een ervan past. Hoofdletters maken niet uit. Ook dit
+  moet samen met de vinkjes kloppen.
+- Niets aangevinkt en geen patroon: alles.
+
+De selectie wordt met de NetBox-instellingen in de kluis bewaard. Een host die je
+eerder accepteerde en er nu buiten valt, wordt als verwijdering aangeboden, en
+het venster zegt hoeveel van de verwijderingen van die soort zijn.
+
+In de hostlijst staan NetBox-hosts onder hun sitegroep en dan hun site. Beginnen
+de apparaatnamen van een site hetzelfde, dan staat dat begin naast de sitenaam:
+`101 (ex.abc)` voor `ex.abc.er1` en `ex.abc.ups1`. Een apparaat van Huawei, H3C,
+Cisco of Juniper krijgt dat apparaattype (voor regel voor regel plakken en
+commando-aliassen), tenzij een tag of profiel iets anders zegt.
+
 ## Updates
 
 **Updates** (onder Help en op het startscherm) is bedoeld om naar een

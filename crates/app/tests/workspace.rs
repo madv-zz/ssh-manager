@@ -61,6 +61,7 @@ fn host(name: &str, folder: &str, tag: &str, site: &str) -> HostEntry {
         folder: folder.to_owned(),
         tag: tag.to_owned(),
         site: site.to_owned(),
+        sub: String::new(),
     }
 }
 

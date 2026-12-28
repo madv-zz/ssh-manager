@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 
 use egui::{Button, Key, ScrollArea, TextEdit, Ui};
 use hostlist::ssh_config::{Config, Context};
+use linesender::Vendor;
 use sync::State;
 
 use crate::cli::{Target, destination_of};
@@ -11,6 +12,7 @@ use crate::console_session::{self, Address};
 use crate::imported::SavedHost;
 use crate::lang::Texts;
 use crate::netbox_source;
+use crate::netbox_tree;
 use crate::remote;
 use crate::resolve::Environment;
 use crate::storage::SharedList;
@@ -36,6 +38,8 @@ pub struct HostEntry {
     pub tag: String,
     /// Filled by sources that know sites.
     pub site: String,
+    /// A heading below that of the folder.
+    pub sub: String,
 }
 
 impl HostEntry {
@@ -71,6 +75,7 @@ pub fn from_ssh_config(environment: &Environment) -> Vec<HostEntry> {
                 .unwrap_or_default(),
             tag: settings.tag.unwrap_or_default(),
             site: String::new(),
+            sub: String::new(),
             name,
         })
         .collect()
@@ -88,6 +93,8 @@ pub enum Grouping {
 #[derive(Debug, Eq, PartialEq)]
 pub enum Line {
     Group(String),
+    /// A heading below a group: the group, then its own name.
+    Sub(String, String),
     /// An index into the hosts.
     Host(usize),
 }
@@ -107,7 +114,13 @@ pub fn lines(hosts: &[HostEntry], wanted: &str, grouping: Grouping) -> Vec<Line>
             name.clone()
         }
     };
-    let mut found: Vec<(String, usize)> = hosts
+    let under = |host: &HostEntry| -> String {
+        match grouping {
+            Grouping::Folder => host.sub.clone(),
+            Grouping::Site | Grouping::Tag => String::new(),
+        }
+    };
+    let mut found: Vec<(String, String, usize)> = hosts
         .iter()
         .enumerate()
         // Every word has to occur somewhere.
@@ -116,20 +129,56 @@ pub fn lines(hosts: &[HostEntry], wanted: &str, grouping: Grouping) -> Vec<Line>
                 format!("{} {} {} {}", host.name, host.address, host.tag, host.site).to_lowercase();
             wanted.split_whitespace().all(|word| text.contains(word))
         })
-        .map(|(index, host)| (group(host), index))
+        .map(|(index, host)| (group(host), under(host), index))
         .collect();
     // Stable: inside a group the order of the source stays.
-    found.sort_by(|a, b| a.0.cmp(&b.0));
+    found.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
     let mut out = Vec::with_capacity(found.len());
     let mut current = None;
-    for (name, index) in found {
+    let mut below = String::new();
+    for (name, sub, index) in found {
         if current.as_ref() != Some(&name) {
             out.push(Line::Group(name.clone()));
-            current = Some(name);
+            current = Some(name.clone());
+            below.clear();
+        }
+        if below != sub {
+            out.push(Line::Sub(name, sub.clone()));
+            below = sub;
         }
         out.push(Line::Host(index));
     }
     out
+}
+
+/// What a closed heading below a group is remembered by.
+fn sub_key(group: &str, name: &str) -> String {
+    // A control character: no name from anywhere holds one.
+    format!("{group}\u{1f}{name}")
+}
+
+/// The line of a group, which a click closes or opens.
+fn heading(
+    ui: &mut Ui,
+    collapsed: &mut BTreeSet<String>,
+    key: &str,
+    title: egui::RichText,
+    indent: f32,
+) {
+    let mark = if collapsed.contains(key) {
+        "⏵"
+    } else {
+        "⏷"
+    };
+    let mut toggle = false;
+    ui.horizontal(|ui| {
+        ui.add_space(indent);
+        toggle |= ui.add(Button::new(mark).frame(false)).clicked();
+        toggle |= ui.add(Button::new(title).frame(false)).clicked();
+    });
+    if toggle && !collapsed.remove(key) {
+        collapsed.insert(key.to_owned());
+    }
 }
 
 #[derive(Default)]
@@ -156,6 +205,8 @@ pub struct Sidebar {
     /// they go; they are the last ones in `hosts`, in this order.
     imported: Vec<(HostEntry, Target)>,
     netbox: Vec<(HostEntry, Target)>,
+    /// Name, address and device type of the NetBox hosts that have one.
+    made_by: Vec<(String, String, Vendor)>,
     shared: Vec<(HostEntry, Target)>,
     /// The name of such a host that was just picked: its target holds the
     /// address, not the name that favourites and recent go by.
@@ -206,8 +257,30 @@ impl Sidebar {
     /// The same for the accepted NetBox hosts.
     pub fn set_netbox(&mut self, hosts: &[sync::Host]) {
         let count = self.configured().len();
-        self.netbox = hosts.iter().map(netbox_source::entry).collect();
+        self.netbox = netbox_tree::entries(hosts);
+        self.made_by = netbox_tree::devices(hosts);
         self.rebuild(count);
+    }
+
+    /// The device type the maker of a NetBox host stands for. By name and
+    /// address, or by address alone when all hosts there agree.
+    pub(crate) fn made_by(&self, host: &str, name: &str) -> Vendor {
+        let host = remote::normal(host);
+        let there = || {
+            self.made_by
+                .iter()
+                .filter(|(_, address, _)| remote::normal(address) == host)
+        };
+        if let Some((_, _, vendor)) = there().find(|(n, _, _)| n == name) {
+            return *vendor;
+        }
+        let mut vendors = there().map(|(_, _, vendor)| *vendor);
+        let first = vendors.next().unwrap_or_default();
+        if vendors.all(|vendor| vendor == first) {
+            first
+        } else {
+            Vendor::Other
+        }
     }
 
     /// The same for what was accepted of the shared lists.
@@ -338,12 +411,18 @@ impl Sidebar {
         // Closed folders hide their hosts; a search shows everything.
         if self.search.trim().is_empty() {
             let mut closed = false;
+            let mut below = false;
             lines.retain(|line| match line {
                 Line::Group(name) => {
                     closed = self.collapsed.contains(name);
+                    below = false;
                     true
                 }
-                Line::Host(_) => !closed,
+                Line::Sub(group, name) => {
+                    below = self.collapsed.contains(&sub_key(group, name));
+                    !closed
+                }
+                Line::Host(_) => !closed && !below,
             });
         }
         let height = ui.spacing().interact_size.y;
@@ -358,20 +437,13 @@ impl Sidebar {
                     match line {
                         Line::Group(group) => {
                             let name = if group == "other" { texts.other } else { group };
-                            let mark = if self.collapsed.contains(group) {
-                                "⏵"
-                            } else {
-                                "⏷"
-                            };
-                            let mut toggle = false;
-                            ui.horizontal(|ui| {
-                                toggle |= ui.add(Button::new(mark).frame(false)).clicked();
-                                let title = egui::RichText::new(name).strong();
-                                toggle |= ui.add(Button::new(title).frame(false)).clicked();
-                            });
-                            if toggle && !self.collapsed.remove(group) {
-                                self.collapsed.insert(group.clone());
-                            }
+                            let title = egui::RichText::new(name).strong();
+                            heading(ui, &mut self.collapsed, group, title, 0.0);
+                        }
+                        Line::Sub(group, name) => {
+                            let key = sub_key(group, name);
+                            let title = egui::RichText::new(name);
+                            heading(ui, &mut self.collapsed, &key, title, 8.0);
                         }
                         Line::Host(index) => {
                             let host = &self.hosts[*index];
@@ -381,7 +453,7 @@ impl Sidebar {
                                 } else {
                                     "☆"
                                 };
-                                ui.add_space(8.0);
+                                ui.add_space(if host.sub.is_empty() { 8.0 } else { 16.0 });
                                 if ui.add(Button::new(star).frame(false)).clicked() {
                                     self.toggled = Some(host.name.clone());
                                 }

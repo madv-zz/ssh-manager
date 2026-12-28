@@ -1,0 +1,255 @@
+//! Which of the fetched NetBox hosts are imported. Works on what one fetch
+//! gave, so another choice needs no new fetch.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use netbox::Inventory;
+use serde::{Deserialize, Serialize};
+use sync::{Access, Change, Host, Kind, List};
+
+/// A kind of value hosts are chosen by.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum By {
+    Role,
+    #[default]
+    SiteGroup,
+    Region,
+    Site,
+    Tag,
+    Manufacturer,
+}
+
+impl By {
+    pub const ALL: [Self; 6] = [
+        Self::SiteGroup,
+        Self::Role,
+        Self::Region,
+        Self::Site,
+        Self::Tag,
+        Self::Manufacturer,
+    ];
+
+    /// The values of this kind a host has: none, one, or for tags several.
+    fn of(self, host: &Host) -> impl Iterator<Item = &str> {
+        let one = match self {
+            Self::Role => host.role.as_deref(),
+            Self::SiteGroup => host.site_group.as_deref(),
+            Self::Region => host.region.as_deref(),
+            Self::Site => host.site.as_deref(),
+            Self::Manufacturer => host.manufacturer.as_deref(),
+            Self::Tag => None,
+        };
+        let tags: &[String] = if self == Self::Tag { &host.tags } else { &[] };
+        one.into_iter().chain(tags.iter().map(String::as_str))
+    }
+}
+
+/// Values per kind.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Rules {
+    pub role: BTreeSet<String>,
+    pub site_group: BTreeSet<String>,
+    pub region: BTreeSet<String>,
+    pub site: BTreeSet<String>,
+    pub tag: BTreeSet<String>,
+    pub manufacturer: BTreeSet<String>,
+}
+
+impl Rules {
+    pub fn get(&self, by: By) -> &BTreeSet<String> {
+        match by {
+            By::Role => &self.role,
+            By::SiteGroup => &self.site_group,
+            By::Region => &self.region,
+            By::Site => &self.site,
+            By::Tag => &self.tag,
+            By::Manufacturer => &self.manufacturer,
+        }
+    }
+
+    pub fn get_mut(&mut self, by: By) -> &mut BTreeSet<String> {
+        match by {
+            By::Role => &mut self.role,
+            By::SiteGroup => &mut self.site_group,
+            By::Region => &mut self.region,
+            By::Site => &mut self.site,
+            By::Tag => &mut self.tag,
+            By::Manufacturer => &mut self.manufacturer,
+        }
+    }
+}
+
+/// What the vault keeps of the choice. Empty: everything.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Selection {
+    pub include: Rules,
+    pub exclude: Rules,
+    /// `*` and `?` patterns separated by commas or spaces: only the sites that
+    /// have a device with such a name.
+    pub device_names: String,
+}
+
+impl Selection {
+    pub fn is_empty(&self) -> bool {
+        self.patterns().next().is_none()
+            && By::ALL
+                .into_iter()
+                .all(|by| self.include.get(by).is_empty() && self.exclude.get(by).is_empty())
+    }
+
+    fn patterns(&self) -> impl Iterator<Item = String> {
+        self.device_names
+            .split(|c: char| c == ',' || c.is_whitespace())
+            .filter(|p| !p.is_empty())
+            .map(str::to_lowercase)
+    }
+
+    /// The sites with a device that a pattern names; `None` without patterns.
+    fn named_sites<'a>(&self, device_sites: &'a [(String, String)]) -> Option<BTreeSet<&'a str>> {
+        let patterns: Vec<String> = self.patterns().collect();
+        (!patterns.is_empty()).then(|| {
+            device_sites
+                .iter()
+                .filter(|(_, name)| {
+                    let name = name.to_lowercase();
+                    patterns.iter().any(|p| hostlist::matches(p, &name))
+                })
+                .map(|(site, _)| site.as_str())
+                .collect()
+        })
+    }
+
+    /// Whether a host is imported; `sites` as from [`Selection::named_sites`].
+    fn takes(&self, host: &Host, sites: Option<&BTreeSet<&str>>) -> bool {
+        sites.is_none_or(|sites| host.site.as_deref().is_some_and(|s| sites.contains(s)))
+            && By::ALL.into_iter().all(|by| {
+                let (include, exclude) = (self.include.get(by), self.exclude.get(by));
+                (include.is_empty() || by.of(host).any(|v| include.contains(v)))
+                    && !by.of(host).any(|v| exclude.contains(v))
+            })
+    }
+}
+
+/// One fetch, kept while its window shows it.
+pub struct Fetched {
+    inventory: Inventory,
+    /// Per kind the values the hosts have, with how many have each.
+    counts: Vec<(By, BTreeMap<String, usize>)>,
+}
+
+impl Fetched {
+    pub fn new(inventory: Inventory) -> Self {
+        let counts = By::ALL
+            .into_iter()
+            .map(|by| {
+                let mut counts = BTreeMap::new();
+                for value in inventory.list.hosts().flat_map(|host| by.of(host)) {
+                    *counts.entry(value.to_owned()).or_insert(0) += 1;
+                }
+                (by, counts)
+            })
+            .collect();
+        Self { inventory, counts }
+    }
+
+    pub fn counts(&self, by: By) -> Option<&BTreeMap<String, usize>> {
+        let found = self.counts.iter().find(|(kind, _)| *kind == by);
+        found.map(|(_, counts)| counts)
+    }
+
+    pub fn hosts(&self) -> impl Iterator<Item = &Host> {
+        self.inventory.list.hosts()
+    }
+
+    pub fn skipped(&self) -> usize {
+        self.inventory.skipped.len()
+    }
+
+    /// The hosts the selection takes, as the source to review. `None` cannot
+    /// happen for a part of a list that was accepted as one.
+    pub fn selected(&self, selection: &Selection) -> Option<List> {
+        let sites = selection.named_sites(&self.inventory.device_sites);
+        let hosts = self.hosts().filter(|h| selection.takes(h, sites.as_ref()));
+        List::new(Access::Everyone, hosts.cloned().collect()).ok()
+    }
+
+    /// How many hosts the selection takes.
+    pub fn count(&self, selection: &Selection) -> usize {
+        let sites = selection.named_sites(&self.inventory.device_sites);
+        self.hosts()
+            .filter(|h| selection.takes(h, sites.as_ref()))
+            .count()
+    }
+
+    /// The removals of hosts NetBox still has: the selection leaves them out.
+    pub fn outside(&self, changes: &[Change]) -> usize {
+        changes
+            .iter()
+            .filter(|c| c.kind() == Kind::Removed && self.inventory.list.get(c.id()).is_some())
+            .count()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn host(id: u32, site: &str, group: &str, tags: &[&str]) -> Host {
+        Host {
+            id: format!("netbox:device:{id}"),
+            name: format!("ex.{site}.sw{id}"),
+            address: format!("192.0.2.{id}"),
+            port: 22,
+            site: Some(site.to_owned()),
+            site_group: Some(group.to_owned()),
+            tags: tags.iter().map(|&t| t.to_owned()).collect(),
+            ..Host::default()
+        }
+    }
+
+    fn set(values: &[&str]) -> BTreeSet<String> {
+        values.iter().map(|&v| v.to_owned()).collect()
+    }
+
+    fn takes(selection: &Selection, host: &Host) -> bool {
+        let devices = vec![
+            ("one".to_owned(), "EX.one.ER1".to_owned()),
+            ("two".to_owned(), "ex.two.sw1".to_owned()),
+        ];
+        selection.takes(host, selection.named_sites(&devices).as_ref())
+    }
+
+    #[test]
+    fn kinds_combine_and_leaving_out_wins() {
+        let (a, b) = (
+            host(1, "one", "Alpha", &["x", "y"]),
+            host(2, "two", "Beta", &[]),
+        );
+        let mut selection = Selection::default();
+        assert!(selection.is_empty() && takes(&selection, &a) && takes(&selection, &b));
+        selection.include.site_group = set(&["Alpha", "Beta"]);
+        assert!(takes(&selection, &a) && takes(&selection, &b));
+        selection.include.tag = set(&["y"]);
+        assert!(takes(&selection, &a) && !takes(&selection, &b));
+        selection.exclude.tag = set(&["x"]);
+        assert!(!takes(&selection, &a));
+        assert!(!selection.is_empty());
+    }
+
+    #[test]
+    fn a_pattern_takes_the_whole_site() {
+        let selection = Selection {
+            device_names: "*.er*, *.ups?".to_owned(),
+            ..Selection::default()
+        };
+        assert!(takes(&selection, &host(1, "one", "Alpha", &[])));
+        assert!(!takes(&selection, &host(2, "two", "Alpha", &[])));
+        let nowhere = Host {
+            site: None,
+            ..host(3, "one", "Alpha", &[])
+        };
+        assert!(!takes(&selection, &nowhere));
+    }
+}

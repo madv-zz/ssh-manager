@@ -14,6 +14,7 @@ use sync::{Host, State};
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::cli::{Listed, Target};
+use crate::netbox_select::Selection;
 use crate::sidebar::{HostEntry, is_production};
 
 /// The most read of a file with CA certificates.
@@ -30,6 +31,8 @@ pub struct NetboxData {
     pub token: Token,
     /// What was accepted and rejected, as [`State::to_toml`] writes it.
     pub state: String,
+    /// What of NetBox is imported.
+    pub selection: Selection,
 }
 
 /// Never show the token.
@@ -120,6 +123,7 @@ pub fn entry(host: &Host) -> (HostEntry, Target) {
         folder: "netbox".to_owned(),
         tag: tag(host),
         site: host.site.clone().unwrap_or_default(),
+        sub: String::new(),
     };
     let target = Target {
         host: host.address.clone(),

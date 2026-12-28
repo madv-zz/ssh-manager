@@ -395,6 +395,34 @@ then **Fetch**, and accept the changes as for a shared list. Devices and virtual
 machines with a primary IP address are offered. NetBox is only read, only when you
 ask. Accepted hosts also work without a network.
 
+### Choosing what is imported
+
+After **Fetch** the window says how many hosts are selected. Open **Selection**
+to narrow that down; nothing is fetched again and nothing changes in the host
+list until you accept the changes.
+
+- Pick a kind: **Site group**, **Role**, **Region**, **Site**, **NetBox tag** or
+  **Manufacturer**. Each value shows how many hosts have it.
+- Tick a value to import only that; **Leave out** drops it, and always wins.
+  With ticks in several kinds a host must fit each of those kinds; within one
+  kind one tick is enough. A value does not include its sub-groups or
+  sub-regions.
+- **Only sites with a device named** takes patterns with `*` and `?`, separated
+  by commas or spaces, such as `*.er*, *.ups*`: everything on a site with a
+  device that fits one of them. Case does not matter. This also has to fit
+  together with the ticks.
+- Nothing ticked and no pattern: everything.
+
+The selection is kept in the vault with the NetBox settings. A host you accepted
+before that falls outside it is offered as a removal, and the window says how
+many of the removals are of that kind.
+
+In the host list NetBox hosts stand under their site group, then their site. When
+the device names of a site begin alike, that start is shown beside the site name:
+`101 (ex.abc)` for `ex.abc.er1` and `ex.abc.ups1`. A device made by Huawei, H3C,
+Cisco or Juniper gets that device type (for line-by-line paste and command
+aliases) unless a tag or a profile says otherwise.
+
 ## Updates
 
 **Updates** (under Help and on the start screen) is meant to look for a newer

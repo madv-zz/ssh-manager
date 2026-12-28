@@ -15,7 +15,8 @@ fn record(id: u32, name: &str, address: Option<&str>) -> String {
     let ip = address.map_or("null".to_owned(), |a| format!(r#"{{"address":"{a}"}}"#));
     format!(
         r#"{{"id":{id},"name":"{name}","primary_ip":{ip},"site":{{"id":1,"name":"Harbour"}},
-            "role":{{"name":"Switch"}},"tags":[{{"name":"core"}},{{"name":"lab"}}],"other":[1,2]}}"#
+            "role":{{"name":"Switch"}},"tags":[{{"name":"core"}},{{"name":"lab"}}],"other":[1,2],
+            "device_type":{{"manufacturer":{{"name":"Huawei"}}}}}}"#
     )
 }
 
@@ -46,6 +47,15 @@ fn reads_every_page_and_only_from_the_given_server() {
     assert_eq!(router.address, "2001:db8::1");
     assert_eq!(router.region.as_deref(), Some("North"));
     assert_eq!(router.site.as_deref(), Some("Harbour"));
+    assert_eq!(router.site_group.as_deref(), Some("Cabinet"));
+    assert_eq!(router.manufacturer.as_deref(), Some("Huawei"));
+    assert_eq!(
+        inventory.list.get("netbox:vm:1").unwrap().manufacturer,
+        None
+    );
+    // The device without an address still counts for its site.
+    let panel = ("Harbour".to_owned(), "panel".to_owned());
+    assert!(inventory.device_sites.contains(&panel));
     assert_eq!(router.role.as_deref(), Some("Switch"));
     assert_eq!(router.tags, ["core", "lab"]);
     assert_eq!(inventory.list.get("netbox:vm:1").unwrap().name, "vm1");

@@ -364,7 +364,7 @@ fn warned(warning: &Warning, texts: &Texts) -> String {
 }
 
 /// The names of the values of a host, in the order of [`values`].
-fn names(texts: &Texts) -> [&'static str; 11] {
+fn names(texts: &Texts) -> [&'static str; 13] {
     [
         texts.review_name,
         texts.review_address,
@@ -377,6 +377,8 @@ fn names(texts: &Texts) -> [&'static str; 11] {
         texts.review_region,
         texts.review_role,
         texts.review_tags,
+        texts.review_site_group,
+        texts.review_manufacturer,
     ]
 }
 
@@ -396,6 +398,8 @@ fn values(host: &Host) -> Vec<Option<String>> {
         region,
         role,
         tags,
+        site_group,
+        manufacturer,
     } = host;
     let list = |list: &[String]| (!list.is_empty()).then(|| list.join(", "));
     vec![
@@ -410,6 +414,8 @@ fn values(host: &Host) -> Vec<Option<String>> {
         region.clone(),
         role.clone(),
         list(tags),
+        site_group.clone(),
+        manufacturer.clone(),
     ]
 }
 

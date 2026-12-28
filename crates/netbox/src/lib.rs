@@ -113,6 +113,8 @@ pub struct Skipped {
 pub struct Inventory {
     pub list: List,
     pub skipped: Vec<Skipped>,
+    /// Site and name of every device that has both, with or without address.
+    pub device_sites: Vec<(String, String)>,
     /// Records seen, with and without address.
     pub devices: usize,
     pub virtual_machines: usize,
@@ -206,9 +208,22 @@ impl Client {
         } else {
             Vec::new()
         };
-        let regions: BTreeMap<u64, String> = sites
+        let sites: BTreeMap<u64, Place> = sites
             .into_iter()
-            .filter_map(|site| Some((site.id, label(site.region?.name)?)))
+            .map(|site| {
+                let place = Place {
+                    region: site.region.and_then(|r| label(r.name)),
+                    group: site.group.and_then(|g| label(g.name)),
+                };
+                (site.id, place)
+            })
+            .collect();
+        let device_sites = devices
+            .iter()
+            .filter_map(|r| {
+                let site = label(r.site.as_ref()?.name.clone())?;
+                Some((site, label(r.name.clone()?)?))
+            })
             .collect();
 
         let mut hosts = Vec::new();
@@ -220,7 +235,7 @@ impl Client {
             .chain(machines.into_iter().map(|r| (Object::VirtualMachine, r)));
         for (object, record) in records {
             let id = record.id;
-            match host(object, record, &regions) {
+            match host(object, record, &sites) {
                 Ok(host) => hosts.push(host),
                 Err(why) => skipped.push(Skipped { object, id, why }),
             }
@@ -231,6 +246,7 @@ impl Client {
         Ok(Inventory {
             list: List::new(Access::Everyone, hosts).map_err(|_| Error::Protocol)?,
             skipped,
+            device_sites,
             devices: counts.0,
             virtual_machines: counts.1,
         })
@@ -334,6 +350,13 @@ struct Record {
     device_role: Option<Named>,
     #[serde(default)]
     tags: Vec<Named>,
+    /// Devices only.
+    device_type: Option<DeviceType>,
+}
+
+#[derive(Deserialize)]
+struct DeviceType {
+    manufacturer: Option<Named>,
 }
 
 impl Identified for Record {
@@ -362,6 +385,13 @@ struct Reference {
 struct Site {
     id: u64,
     region: Option<Named>,
+    group: Option<Named>,
+}
+
+/// What only a site knows.
+struct Place {
+    region: Option<String>,
+    group: Option<String>,
 }
 
 impl Identified for Site {
@@ -375,7 +405,7 @@ fn label(value: String) -> Option<String> {
     sync::is_label(&value).then_some(value)
 }
 
-fn host(object: Object, record: Record, regions: &BTreeMap<u64, String>) -> Result<Host, Skip> {
+fn host(object: Object, record: Record, sites: &BTreeMap<u64, Place>) -> Result<Host, Skip> {
     let name = record.name.and_then(label).ok_or(Skip::BadName)?;
     let primary = record.primary_ip.ok_or(Skip::NoAddress)?.address;
     let address: IpAddr = primary
@@ -392,16 +422,19 @@ fn host(object: Object, record: Record, regions: &BTreeMap<u64, String>) -> Resu
         Object::Device => "device",
         Object::VirtualMachine => "vm",
     };
+    let place = record.site.as_ref().and_then(|s| sites.get(&s.id));
     Ok(Host {
         // By the number in NetBox: a renamed device stays the same host.
         id: format!("netbox:{kind}:{}", record.id),
         name,
         address: address.to_string(),
         port: 22,
-        region: record
-            .site
-            .as_ref()
-            .and_then(|s| regions.get(&s.id).cloned()),
+        region: place.and_then(|p| p.region.clone()),
+        site_group: place.and_then(|p| p.group.clone()),
+        manufacturer: record
+            .device_type
+            .filter(|_| object == Object::Device)
+            .and_then(|t| label(t.manufacturer?.name)),
         site: record.site.and_then(|s| label(s.name)),
         role: record
             .role

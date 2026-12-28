@@ -44,6 +44,12 @@ pub struct Host {
     /// What the host does, such as its device role.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<String>,
+    /// The group of the site, as `NetBox` has them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub site_group: Option<String>,
+    /// Who made the device.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manufacturer: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<String>,
 }
@@ -236,6 +242,10 @@ pub(crate) fn check(host: &Host) -> Result<(), Error> {
         "region"
     } else if !host.role.as_deref().is_none_or(is_label) {
         "role"
+    } else if !host.site_group.as_deref().is_none_or(is_label) {
+        "site_group"
+    } else if !host.manufacturer.as_deref().is_none_or(is_label) {
+        "manufacturer"
     } else if host.tags.len() > MAX_TAGS || !host.tags.iter().all(|tag| is_label(tag)) {
         "tags"
     } else {

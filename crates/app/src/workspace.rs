@@ -607,7 +607,8 @@ impl Workspace {
         let known = [&shown.name, &host, address.as_deref().unwrap_or_default()];
         profiles::defaults(&storage.data.profiles, &known, &tag)
             .device
-            .unwrap_or(vendor)
+            // Last, what NetBox says about who made it.
+            .unwrap_or_else(|| self.sidebar.made_by(&host, &shown.name))
     }
 
     /// What a new session of this tab takes from the window.

@@ -10,6 +10,8 @@ use zeroize::Zeroize;
 
 use crate::gate::secret_field;
 use crate::lang::{Texts, fill};
+use crate::netbox_select::Fetched;
+use crate::netbox_select_ui;
 use crate::netbox_source::{self, Failure, Token};
 use crate::review::{Review, Verdict, host_items};
 use crate::storage::Data;
@@ -23,10 +25,32 @@ enum Step {
     #[default]
     Idle,
     Fetching(Receiver<Result<Inventory, Failure>>),
-    /// What differs from the accepted list, the screen for it, and how many
-    /// records were left out.
-    Looking(Vec<Change>, Box<Review>, usize),
+    /// What was fetched and what of it differs from the accepted list.
+    Looking(Box<Looking>),
     Failed(Failure),
+}
+
+/// One fetch, looked at with the selection of the moment.
+struct Looking {
+    fetched: Fetched,
+    /// The accepted list as reviewed; kept only when something is decided.
+    state: State,
+    changes: Vec<Change>,
+    review: Review,
+}
+
+impl Looking {
+    fn new(fetched: Fetched, data: &Data, texts: &Texts) -> Option<Self> {
+        let mut state = data.netbox.accepted()?;
+        let changes = state.review(&fetched.selected(&data.netbox.selection)?);
+        let review = Review::new(host_items(&changes, texts), texts);
+        Some(Self {
+            fetched,
+            state,
+            changes,
+            review,
+        })
+    }
 }
 
 #[derive(Default)]
@@ -40,6 +64,8 @@ pub struct NetboxWindow {
     /// The address was changed without a new token.
     token_dropped: bool,
     step: Step,
+    /// The part of the selection on screen.
+    panel: netbox_select_ui::Panel,
 }
 
 impl Drop for NetboxWindow {
@@ -92,16 +118,14 @@ impl NetboxWindow {
                 false
             }
             Ok(inventory) => {
-                let Some(mut state) = data.netbox.accepted() else {
+                let Some(looking) = Looking::new(Fetched::new(inventory), data, texts) else {
                     self.step = Step::Idle;
                     return false;
                 };
-                let changes = state.review(&inventory.list);
-                let review = Review::new(host_items(&changes, texts), texts);
-                self.step = Step::Looking(changes, Box::new(review), inventory.skipped.len());
                 data.note("NetBox fetched");
                 // Reviewing forgets rejections that no longer apply.
-                keep(data, &state);
+                keep(data, &looking.state);
+                self.step = Step::Looking(Box::new(looking));
                 true
             }
         }
@@ -182,6 +206,10 @@ impl NetboxWindow {
             &[&data.netbox.hosts().len().to_string()],
         ));
         let mut verdicts = None;
+        let mut selection_changed = false;
+        if !matches!(self.step, Step::Looking(_)) && !data.netbox.selection.is_empty() {
+            changed |= netbox_select_ui::stored(ui, &mut data.netbox.selection, texts);
+        }
         match &mut self.step {
             Step::Idle => {}
             Step::Fetching(_) => {
@@ -190,17 +218,39 @@ impl NetboxWindow {
             Step::Failed(failure) => {
                 ui.colored_label(ui.visuals().error_fg_color, failed(failure, texts));
             }
-            Step::Looking(_, review, skipped) => {
-                if *skipped > 0 {
+            Step::Looking(looking) => {
+                let skipped = looking.fetched.skipped();
+                if skipped > 0 {
                     ui.weak(fill(texts.netbox_skipped, &[&skipped.to_string()]));
                 }
-                verdicts = review.show(ui, texts);
+                let shown =
+                    self.panel
+                        .show(ui, &mut data.netbox.selection, &looking.fetched, texts);
+                selection_changed = shown.changed;
+                changed |= shown.store;
+                let outside = looking.fetched.outside(&looking.changes);
+                if outside > 0 {
+                    ui.weak(fill(texts.netbox_outside, &[&outside.to_string()]));
+                }
+                verdicts = looking.review.show(ui, texts);
             }
+        }
+        if selection_changed {
+            self.look_again(data, texts);
         }
         if let Some(verdicts) = verdicts {
             changed |= self.apply(data, &verdicts, texts);
         }
         changed
+    }
+
+    /// The same fetch with another selection; nothing is read again.
+    fn look_again(&mut self, data: &Data, texts: &Texts) {
+        self.step = match std::mem::take(&mut self.step) {
+            Step::Looking(looking) => Looking::new(looking.fetched, data, texts)
+                .map_or(Step::Idle, |looking| Step::Looking(Box::new(looking))),
+            other => other,
+        };
     }
 
     /// A token belongs to the address it was entered for: another address does
@@ -251,12 +301,16 @@ impl NetboxWindow {
 
     /// Take the decisions over into the vault.
     fn apply(&mut self, data: &mut Data, verdicts: &[Verdict], texts: &Texts) -> bool {
-        let Step::Looking(changes, review, _) = &mut self.step else {
+        let Step::Looking(looking) = &mut self.step else {
             return false;
         };
-        let Some(mut state) = data.netbox.accepted() else {
-            return false;
-        };
+        let Looking {
+            state: reviewed,
+            changes,
+            review,
+            ..
+        } = looking.as_mut();
+        let mut state = reviewed.clone();
         let mut decided = vec![false; changes.len()];
         let (mut accepted, mut rejected) = (0, 0);
         for verdict in verdicts {
@@ -284,7 +338,8 @@ impl NetboxWindow {
         ));
         let mut decided = decided.into_iter();
         changes.retain(|_| !decided.next().unwrap_or_default());
-        **review = Review::new(host_items(changes, texts), texts);
+        *review = Review::new(host_items(changes, texts), texts);
+        *reviewed = state;
         true
     }
 }

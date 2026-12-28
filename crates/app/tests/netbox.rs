@@ -15,6 +15,7 @@ use egui::Key;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use fake::{DEVICES, Fake, SITES, body, ok, token};
+use linesender::Vendor;
 use ssh_manager::cli::Target;
 use ssh_manager::session::Session;
 use ssh_manager::storage::Storage;
@@ -315,4 +316,89 @@ fn a_refused_token_is_said_without_repeating_it() {
     fetch(&mut harness);
     harness.get_by_label("Secure connection refused: the certificate is not trusted");
     assert_eq!(fake.requests.lock().expect("requests").len(), asked);
+}
+
+/// A device on one of the two sites of [`cabinets`].
+fn made(id: u32, name: &str, site: u32, maker: &str) -> String {
+    format!(
+        r#"{{"id":{id},"name":"{name}","primary_ip":{{"address":"192.0.2.{id}/24"}},
+            "site":{{"id":{site},"name":"{}"}},"role":{{"name":"Switch"}},
+            "device_type":{{"manufacturer":{{"name":"{maker}"}}}}}}"#,
+        100 + site
+    )
+}
+
+fn cabinets() -> Fake {
+    Fake::start(|path, _, out| {
+        let all = match path {
+            DEVICES => vec![
+                made(1, "ex.abc.er1", 1, "Huawei"),
+                made(2, "ex.abc.ups1", 1, "Acme"),
+                made(3, "ex.def.sw1", 2, "Juniper"),
+            ],
+            SITES => vec![
+                r#"{"id":1,"region":null,"group":{"name":"Cabinet"}}"#.to_owned(),
+                r#"{"id":2,"region":null,"group":{"name":"Office"}}"#.to_owned(),
+            ],
+            _ => Vec::new(),
+        };
+        ok(out, "200 OK", &body(all.len(), false, &all));
+    })
+}
+
+#[test]
+fn a_selection_needs_no_new_fetch_and_is_kept() {
+    let fake = cabinets();
+    let (dir, password, mut harness, opened) = start("select");
+    set_up(&mut harness, &dir, &fake, &token());
+    fetch(&mut harness);
+    harness.get_by_label("3 of 3 hosts are selected.");
+    click(&mut harness, "Selection");
+    let asked = fake.requests.lock().expect("requests").len();
+
+    click(&mut harness, "Cabinet (2)");
+    harness.get_by_label("2 of 3 hosts are selected.");
+    assert!(harness.query_by_label_contains("ex.def.sw1").is_none());
+    assert!(listed(&harness).is_empty());
+    let kept = &storage(&harness).data.netbox.selection;
+    assert!(kept.include.site_group.contains("Cabinet"));
+    click(&mut harness, "Accept all without warnings (2)");
+    click(&mut harness, "Apply: 2 accepted, 0 rejected");
+
+    // By site group, then site, which is named after what its devices share.
+    let hosts = &harness.state().sidebar.hosts;
+    assert_eq!(hosts.len(), 2);
+    assert!(
+        hosts
+            .iter()
+            .all(|h| h.folder == "netbox / Cabinet" && h.sub == "101 (ex.abc)")
+    );
+    harness.get_by_label("101 (ex.abc)");
+
+    // What falls outside another choice is shown as a removal.
+    click(&mut harness, "Cabinet (2)");
+    click(&mut harness, "Office (1)");
+    harness.get_by_label("1 of 3 hosts are selected.");
+    harness.get_by_label("2 of the removals are hosts outside the selection.");
+    harness.get_by_label("Removed: ex.abc.er1 (netbox:device:1)");
+    assert_eq!(harness.state().sidebar.hosts.len(), 2);
+
+    // A pattern takes all of a site that has such a device.
+    click(&mut harness, "Clear selection");
+    type_into(&mut harness, "Only sites with a device named", "*.er*");
+    harness.get_by_label("2 of 3 hosts are selected.");
+    assert_eq!(fake.requests.lock().expect("requests").len(), asked);
+    click(&mut harness, "Cabinet (2)");
+
+    harness.state_mut().lock();
+    harness.run();
+    unlock(&mut harness, &password);
+    let kept = &storage(&harness).data.netbox.selection;
+    assert_eq!(kept.device_names, "*.er*");
+    assert!(kept.include.site_group.contains("Cabinet"));
+
+    // The manufacturer gives the device type.
+    click(&mut harness, "ex.abc.er1");
+    assert_eq!(opened.borrow()[0].host, "192.0.2.1");
+    assert_eq!(harness.state().tabs[0].view.lines.vendor, Vendor::Huawei);
 }

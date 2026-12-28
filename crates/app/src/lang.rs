@@ -609,4 +609,20 @@ texts! {
     state_open: "Session", "Sessie";
     state_ended: "Ended", "Beëindigd";
     terminal_size: "{}×{}", "{}×{}";
+    review_site_group: "site group", "sitegroep";
+    review_manufacturer: "manufacturer", "fabrikant";
+    netbox_selection: "Selection", "Selectie";
+    netbox_selection_explain: "Tick values to import only those; Leave out wins. Kinds that have ticks must all fit, within a kind one is enough.", "Vink waarden aan om alleen die te importeren; Weglaten gaat voor. Elke soort met vinkjes moet passen, binnen een soort is er een genoeg.";
+    netbox_selected: "{} of {} hosts are selected.", "{} van {} hosts zijn geselecteerd.";
+    netbox_by_role: "Role", "Rol";
+    netbox_by_site_group: "Site group", "Sitegroep";
+    netbox_by_region: "Region", "Regio";
+    netbox_by_site: "Site", "Site";
+    netbox_by_tag: "NetBox tag", "NetBox-tag";
+    netbox_by_manufacturer: "Manufacturer", "Fabrikant";
+    netbox_leave_out: "Leave out", "Weglaten";
+    netbox_device_names: "Only sites with a device named", "Alleen sites met een apparaat met de naam";
+    netbox_selection_clear: "Clear selection", "Selectie wissen";
+    netbox_selection_stored: "A stored selection applies to the next fetch.", "Een bewaarde selectie geldt voor de volgende keer ophalen.";
+    netbox_outside: "{} of the removals are hosts outside the selection.", "{} van de verwijderingen zijn hosts buiten de selectie.";
 }

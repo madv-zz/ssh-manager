@@ -177,7 +177,7 @@ impl Fake {
     /// Serve these records, `size` per page.
     pub fn netbox(devices: Vec<String>, machines: Vec<String>, size: usize) -> Self {
         let sites = vec![
-            r#"{"id":1,"region":{"name":"North"}}"#.to_owned(),
+            r#"{"id":1,"region":{"name":"North"},"group":{"name":"Cabinet"}}"#.to_owned(),
             r#"{"id":2,"region":null}"#.to_owned(),
         ];
         Self::start(move |path, offset, out| {
