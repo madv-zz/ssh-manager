@@ -123,6 +123,16 @@ texts! {
     storage_failed: "Cannot store: {}", "Opslaan lukt niet: {}";
     trust_remember: "Trust and remember", "Vertrouwen en onthouden";
     keys: "Vault", "Kluis";
+    remembered_keys: "Remembered host keys", "Onthouden hostsleutels";
+    no_remembered_keys: "No host keys remembered yet.", "Nog geen hostsleutels onthouden.";
+    remembered_unreadable: "cannot be read", "onleesbaar";
+    forget_key: "Remove", "Verwijderen";
+    forget_ask: "Remove the remembered host key of {}?", "De onthouden hostsleutel van {} verwijderen?";
+    forget_asks_again: "The next connection shows the key of the server and asks again.", "De volgende verbinding toont de sleutel van de server en vraagt het opnieuw.";
+    forget_others: "Another key is remembered for this host: as long as it is, a different key stays refused.", "Voor deze host is nog een andere sleutel onthouden: zolang die er staat blijft een afwijkende sleutel geweigerd.";
+    forget_in_file: "The same key is in {}. The program does not change that file, so the key stays trusted.", "Dezelfde sleutel staat in {}. Het programma wijzigt dat bestand niet, dus de sleutel blijft vertrouwd.";
+    forget_other_in_file: "{} holds another key for this host. The program does not change that file, so a different key stays refused.", "{} bevat een andere sleutel voor deze host. Het programma wijzigt dat bestand niet, dus een afwijkende sleutel blijft geweigerd.";
+    forget_yes: "Remove this host key", "Deze hostsleutel verwijderen";
     no_keys: "No keys in the vault yet.", "Nog geen sleutels in de kluis.";
     key_hosts_hint: "use first for, e.g. *.lab", "eerst gebruiken voor, bv. *.lab";
     copy_public: "Copy public key", "Publieke sleutel kopiëren";

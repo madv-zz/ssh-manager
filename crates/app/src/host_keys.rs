@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 use std::fs;
+use std::path::PathBuf;
 
 use import::hostkeys::HostKey;
 use ssh::keys::{HashAlg, PublicKey};
@@ -125,4 +126,102 @@ pub fn judge(keys: &[HostKey], environment: &Environment) -> (Vec<Offered>, Vec<
         });
     }
     (offered, unreadable)
+}
+
+/// A host key the vault remembers.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Remembered {
+    /// The host as `known_hosts` writes it: `name` or `[name]:port`.
+    pub listed: String,
+    /// Empty, as is the fingerprint, when the key cannot be read.
+    pub algorithm: String,
+    pub fingerprint: String,
+    /// The line it is remembered as, without its newline.
+    pub line: String,
+}
+
+/// The keys of `text`, the remembered `known_hosts` lines, each once.
+pub fn remembered(text: &str) -> Vec<Remembered> {
+    let mut found: Vec<Remembered> = Vec::new();
+    for line in text.lines() {
+        let Some((listed, key)) = read_line(line) else {
+            continue;
+        };
+        if found.iter().any(|r| r.line == line) {
+            continue;
+        }
+        let (algorithm, fingerprint) = key.map_or_else(Default::default, |key| {
+            (
+                key.algorithm().as_str().to_owned(),
+                key.fingerprint(HashAlg::Sha256).to_string(),
+            )
+        });
+        found.push(Remembered {
+            listed: listed.to_owned(),
+            algorithm,
+            fingerprint,
+            line: line.to_owned(),
+        });
+    }
+    found
+}
+
+fn read_line(line: &str) -> Option<(&str, Option<PublicKey>)> {
+    let mut fields = line.split_ascii_whitespace();
+    let listed = fields.next().filter(|f| !f.starts_with('#'))?;
+    let key = fields
+        .next()
+        .zip(fields.next())
+        .and_then(|(kind, data)| PublicKey::from_openssh(&format!("{kind} {data}")).ok());
+    Some((listed, key))
+}
+
+/// Forget one remembered line; the others stay as they are.
+pub fn forget(text: &mut String, line: &str) {
+    *text = text
+        .split_inclusive('\n')
+        .filter(|kept| kept.trim_end_matches(['\r', '\n']) != line)
+        .collect();
+}
+
+/// What stays after forgetting a key, so that the user can be told.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Stays {
+    /// Another key is remembered for the same host.
+    pub others: bool,
+    /// `known_hosts` files that hold this very key.
+    pub same: Vec<PathBuf>,
+    /// Files that hold another key for the host.
+    pub other: Vec<PathBuf>,
+}
+
+/// Look in the vault and in the user's `known_hosts` files, which are only
+/// read.
+pub fn stays(text: &str, entry: &Remembered, environment: Option<&Environment>) -> Stays {
+    let mut stays = Stays {
+        others: remembered(text)
+            .iter()
+            .any(|r| r.listed == entry.listed && r.line != entry.line),
+        ..Stays::default()
+    };
+    let (host, port) = entry
+        .listed
+        .strip_prefix('[')
+        .and_then(|rest| rest.split_once("]:"))
+        .and_then(|(host, port)| Some((host, port.parse().ok()?)))
+        .unwrap_or((&entry.listed, 22));
+    let (Some(environment), Some((_, Some(key)))) = (environment, read_line(&entry.line)) else {
+        return stays;
+    };
+    for file in every_known_hosts_file(environment, &[host]) {
+        let Ok(content) = fs::read_to_string(&file) else {
+            continue;
+        };
+        match Recorded::find(&content, host, port).judge(&key) {
+            Verdict::Trusted => stays.same.push(file),
+            Verdict::Changed => stays.other.push(file),
+            Verdict::Unknown | Verdict::Revoked => {}
+        }
+    }
+    stays
 }

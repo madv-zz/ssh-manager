@@ -8,7 +8,9 @@ use zeroize::{Zeroize, Zeroizing};
 
 use crate::date;
 use crate::gate::{describe, secret_field};
+use crate::host_keys::{self, Remembered, Stays};
 use crate::lang::{Texts, fill};
+use crate::resolve::Environment;
 use crate::storage::{Data, Exception, Storage, StoredKey, StoredPassword};
 
 /// Larger than any private key file.
@@ -23,6 +25,8 @@ pub struct KeysWindow {
     passphrase: String,
     /// The key that is deleted on a second click.
     deleting: Option<usize>,
+    /// The host key that is removed after a yes, and what stays then.
+    forgetting: Option<(Remembered, Stays)>,
     new_password: StoredPassword,
     new_exception: Exception,
     new_vnc_exception: Exception,
@@ -48,8 +52,15 @@ impl KeysWindow {
         name.clone_into(&mut self.name);
     }
 
-    /// Returns true when the keys changed.
-    pub fn show(&mut self, ui: &Ui, storage: &mut Storage, texts: &Texts) -> bool {
+    /// Returns true when the keys changed. The `known_hosts` files of
+    /// `environment` are read to say what removing a host key leaves.
+    pub fn show(
+        &mut self,
+        ui: &Ui,
+        storage: &mut Storage,
+        environment: Option<&Environment>,
+        texts: &Texts,
+    ) -> bool {
         let mut open = self.open;
         let mut changed = false;
         Window::new(texts.keys)
@@ -69,6 +80,8 @@ impl KeysWindow {
                         if let Some(problem) = self.problem {
                             ui.colored_label(ui.visuals().error_fg_color, problem);
                         }
+                        ui.separator();
+                        changed |= self.host_keys(ui, data, environment, texts);
                         ui.separator();
                         changed |= self.passwords(ui, data, texts);
                         ui.separator();
@@ -107,6 +120,7 @@ impl KeysWindow {
             self.said = None;
             self.code = None;
             self.deleting = None;
+            self.forgetting = None;
         }
         changed
     }
@@ -196,6 +210,76 @@ impl KeysWindow {
                 kept
             }
         }
+    }
+
+    /// The host keys remembered in the vault; one is removed only after a yes
+    /// that names its host.
+    fn host_keys(
+        &mut self,
+        ui: &mut Ui,
+        data: &mut Data,
+        environment: Option<&Environment>,
+        texts: &Texts,
+    ) -> bool {
+        let mut remove = None;
+        ui.collapsing(texts.remembered_keys, |ui| {
+            let list = host_keys::remembered(&data.known_hosts);
+            if list.is_empty() {
+                ui.label(texts.no_remembered_keys);
+            }
+            for entry in list {
+                let asked = self
+                    .forgetting
+                    .clone()
+                    .filter(|(asked, _)| asked.line == entry.line);
+                let mut cancel = false;
+                ui.horizontal(|ui| {
+                    ui.label(format!("{}  {}", entry.listed, entry.algorithm));
+                    if entry.fingerprint.is_empty() {
+                        ui.label(texts.remembered_unreadable);
+                    } else {
+                        ui.monospace(&entry.fingerprint);
+                    }
+                    if ui.small_button(texts.forget_key).clicked() {
+                        let stays = host_keys::stays(&data.known_hosts, &entry, environment);
+                        self.forgetting = Some((entry.clone(), stays));
+                    }
+                });
+                if let Some((_, stays)) = asked {
+                    ui.strong(fill(texts.forget_ask, &[&entry.listed]));
+                    let warn = ui.visuals().warn_fg_color;
+                    for (files, text) in [
+                        (&stays.same, texts.forget_in_file),
+                        (&stays.other, texts.forget_other_in_file),
+                    ] {
+                        for file in files {
+                            let file = file.display().to_string();
+                            ui.colored_label(warn, fill(text, &[&file]));
+                        }
+                    }
+                    if stays.others {
+                        ui.colored_label(warn, texts.forget_others);
+                    }
+                    if stays == Stays::default() {
+                        ui.label(texts.forget_asks_again);
+                    }
+                    ui.horizontal(|ui| {
+                        if ui.button(texts.forget_yes).clicked() {
+                            remove = Some(entry.clone());
+                        }
+                        cancel = ui.button(texts.cancel).clicked();
+                    });
+                }
+                if cancel {
+                    self.forgetting = None;
+                }
+            }
+        });
+        let Some(entry) = remove else { return false };
+        host_keys::forget(&mut data.known_hosts, &entry.line);
+        data.note(format!("host key removed: {}", entry.listed));
+        self.forgetting = None;
+        true
     }
 
     fn passwords(&mut self, ui: &mut Ui, data: &mut Data, texts: &Texts) -> bool {

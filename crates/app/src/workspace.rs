@@ -350,7 +350,8 @@ impl Workspace {
             && self.keys.open
         {
             let texts = self.prefs.texts();
-            self.dirty |= self.keys.show(ui, storage, texts);
+            let environment = self.sidebar.environment.as_ref();
+            self.dirty |= self.keys.show(ui, storage, environment, texts);
         }
         self.show_tunnels(ui);
         self.show_commands(ui);
