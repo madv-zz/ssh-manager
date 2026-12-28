@@ -1,6 +1,6 @@
-//! A shared host list in a file: fetch it on request, look at what differs from
+//! A shared host list in a file or a git repository: fetch it on request, look at what differs from
 //! what was accepted, and decide. Nothing is read without a click, and nothing
-//! is taken over without a decision. The file is read on a thread of its own.
+//! is taken over without a decision. The list is read on a thread of its own.
 
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
@@ -9,6 +9,8 @@ use egui::{TextEdit, Ui, Window};
 use sync::{Change, Error, FileSource, Source, State};
 
 use crate::lang::{Texts, fill};
+use crate::prefs::Language;
+use crate::resolve::Environment;
 use crate::review::{Review, Verdict, host_items};
 use crate::storage::{Data, SharedList};
 
@@ -41,6 +43,12 @@ enum Failure {
     List(Error),
     /// What the vault holds about it.
     State,
+    /// The address of a repository in a build without git.
+    #[cfg(not(feature = "git"))]
+    NoGit,
+    /// The SSH connection to a repository.
+    #[cfg(feature = "git")]
+    Connection(String),
 }
 
 #[derive(Default)]
@@ -50,16 +58,65 @@ pub struct SharedWindow {
     stage: Stage,
     /// What happened last, and whether it went wrong.
     message: Option<(String, bool)>,
+    /// For the messages of a connection to a repository.
+    pub language: Language,
+    /// Where temporary files of a repository may go.
+    pub scratch: Option<PathBuf>,
 }
 
-fn fetch(path: String, stored: Option<String>) -> Result<Fetched, Failure> {
+/// Whether this names a repository rather than a file.
+pub fn is_repository(path: &str) -> bool {
+    path.starts_with("ssh://")
+        || path
+            .split_once('@')
+            .is_some_and(|(user, rest)| !user.contains(['/', '\\']) && rest.contains(':'))
+}
+
+/// What a fetch from a repository needs: keys and known host keys, from the
+/// vault. Passwords stay there.
+#[cfg_attr(not(feature = "git"), allow(dead_code, reason = "only git reads it"))]
+struct Repository {
+    environment: Environment,
+    scratch: PathBuf,
+}
+
+#[cfg(feature = "git")]
+fn from_repository(address: &str, repository: &Repository) -> Result<sync::List, Failure> {
+    use crate::git_source::{self, Failure as Git};
+    let program = std::env::current_exe().map_err(|error| Failure::List(error.into()))?;
+    git_source::fetch(
+        address,
+        &repository.environment,
+        &program,
+        &repository.scratch,
+    )
+    .map_err(|failure| match failure {
+        Git::Git(error) => Failure::List(error),
+        Git::Connection(why) => Failure::Connection(why),
+    })
+}
+
+#[cfg(not(feature = "git"))]
+fn from_repository(_: &str, _: &Repository) -> Result<sync::List, Failure> {
+    Err(Failure::NoGit)
+}
+
+fn fetch(
+    path: String,
+    stored: Option<String>,
+    repository: &Repository,
+) -> Result<Fetched, Failure> {
     let mut state = match stored {
         Some(text) => State::from_toml(&text).map_err(|_| Failure::State)?,
         None => State::default(),
     };
-    let list = FileSource::new(&PathBuf::from(&path))
-        .fetch()
-        .map_err(Failure::List)?;
+    let list = if is_repository(&path) {
+        from_repository(&path, repository)?
+    } else {
+        FileSource::new(&PathBuf::from(&path))
+            .fetch()
+            .map_err(Failure::List)?
+    };
     let changes = state.review(&list);
     Ok(Fetched {
         path,
@@ -152,13 +209,23 @@ impl SharedWindow {
             .iter()
             .find(|list| list.path == path)
             .map(|list| list.state.clone());
+        let repository = Repository {
+            environment: Environment {
+                language: self.language,
+                known_hosts: data.known_hosts.clone(),
+                keys: data.keys.clone(),
+                exceptions: data.exceptions.clone(),
+                ..Environment::of_this_user()
+            },
+            scratch: self.scratch.clone().unwrap_or_else(std::env::temp_dir),
+        };
         let (answer, result) = channel();
         let context = ui.ctx().clone();
         let started = std::thread::Builder::new()
             .name("shared-list".to_owned())
             .spawn(move || {
                 // Nobody listens any more when the window was closed.
-                let _ = answer.send(fetch(path, stored));
+                let _ = answer.send(fetch(path, stored, &repository));
                 context.request_repaint();
             });
         self.message = None;
@@ -286,8 +353,13 @@ impl SharedWindow {
 }
 
 fn failed(failure: &Failure, texts: &Texts) -> String {
-    let Failure::List(error) = failure else {
-        return texts.shared_state.to_owned();
+    let error = match failure {
+        Failure::List(error) => error,
+        Failure::State => return texts.shared_state.to_owned(),
+        #[cfg(not(feature = "git"))]
+        Failure::NoGit => return texts.shared_git_not_built.to_owned(),
+        #[cfg(feature = "git")]
+        Failure::Connection(why) => return why.clone(),
     };
     match error {
         Error::Io(error) => fill(texts.shared_unreadable, &[&error.to_string()]),
@@ -297,7 +369,33 @@ fn failed(failure: &Failure, texts: &Texts) -> String {
             fill(texts.shared_syntax, &[&line])
         }
         Error::Newer => texts.shared_newer.to_owned(),
+        Error::NoGit => texts.shared_git_missing.to_owned(),
+        Error::Git(said) => fill(texts.shared_git_failed, &[said]),
         // The rest is about publishing, which is not done here.
         other => fill(texts.shared_invalid, &[&other.to_string()]),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_repository;
+
+    #[test]
+    fn repositories_and_files_are_told_apart() {
+        for repository in [
+            "ssh://git@example.com/lists",
+            "git@example.com:team/lists.git",
+        ] {
+            assert!(is_repository(repository), "{repository}");
+        }
+        for file in [
+            "/srv/share/hosts.toml",
+            "hosts.toml",
+            r"C:\lists\hosts.toml",
+            r"\\server\share\me@work:1",
+            "/mnt/me@server:/lists",
+        ] {
+            assert!(!is_repository(file), "{file}");
+        }
     }
 }

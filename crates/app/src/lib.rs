@@ -19,6 +19,8 @@ mod desktop_link;
 pub mod files;
 pub mod files_window;
 pub mod gate;
+#[cfg(feature = "git")]
+pub mod git_source;
 pub mod host_keys;
 pub mod import_window;
 pub mod imported;

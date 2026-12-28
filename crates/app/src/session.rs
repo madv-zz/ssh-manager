@@ -172,6 +172,15 @@ pub(crate) struct Report {
 }
 
 impl Report {
+    /// For a connection without a tab.
+    #[cfg(feature = "git")]
+    pub(crate) fn new(events: mpsc::Sender<Event>) -> Self {
+        Self {
+            events,
+            wake: Arc::new(|| {}),
+        }
+    }
+
     pub(crate) async fn closed(&self) {
         self.events.closed().await;
     }

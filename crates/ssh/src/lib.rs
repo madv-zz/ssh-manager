@@ -414,6 +414,29 @@ impl Connection {
         Err(Error::AuthRefused)
     }
 
+    /// Run one command and give its standard input and output as a stream.
+    pub async fn exec_stream(
+        &self,
+        command: &str,
+    ) -> Result<impl AsyncRead + AsyncWrite + Unpin + Send + use<>, Error> {
+        let start = async {
+            let mut channel = self.handle.channel_open_session().await?;
+            channel.exec(true, command).await?;
+            loop {
+                match channel.wait().await {
+                    Some(ChannelMsg::Success) => return Ok(channel.into_stream()),
+                    Some(ChannelMsg::Failure | ChannelMsg::Close) | None => {
+                        return Err(Error::Protocol(russh::Error::RequestDenied));
+                    }
+                    Some(_) => {}
+                }
+            }
+        };
+        tokio::time::timeout(CONNECT_TIMEOUT, start)
+            .await
+            .map_err(|_| Error::Timeout)?
+    }
+
     /// Run one command and collect its standard output.
     pub async fn run(&self, command: &str) -> Result<Vec<u8>, Error> {
         let mut channel = self.handle.channel_open_session().await?;

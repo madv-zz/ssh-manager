@@ -355,10 +355,13 @@ impl Workspace {
         self.show_import(ui);
         if let Some(storage) = &mut self.storage
             && self.shared.open
-            && self.shared.show(ui, &mut storage.data, self.prefs.texts())
         {
-            self.sidebar.set_shared(&storage.data.shared);
-            self.dirty = true;
+            self.shared.language = self.prefs.language;
+            self.shared.scratch = Some(storage.directory().to_owned());
+            if self.shared.show(ui, &mut storage.data, self.prefs.texts()) {
+                self.sidebar.set_shared(&storage.data.shared);
+                self.dirty = true;
+            }
         }
         self.show_netbox(ui);
         self.updates.show(ui, self.prefs.texts());

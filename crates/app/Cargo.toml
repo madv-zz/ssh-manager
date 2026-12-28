@@ -15,6 +15,8 @@ default = ["vnc"]
 vnc = ["dep:vnc"]
 # Remote Desktop, left out unless asked for: `--features rdp`.
 rdp = ["dep:rdp"]
+# A git repository as a source of shared lists, with the installed git.
+git = ["sync/git", "dep:aws-lc-rs"]
 
 [dependencies]
 vnc = { path = "../vnc", optional = true }
@@ -37,6 +39,8 @@ sync = { path = "../sync" }
 update = { path = "../update" }
 # Remote Desktop, left out unless asked for: `--features rdp`.
 rdp = { path = "../rdp", optional = true }
+# The secret between git's helper and the program; part of the program already.
+aws-lc-rs = { version = "1.20", default-features = false, features = ["fips"], optional = true }
 sys-locale = "0.3"
 serde = { version = "1", default-features = false, features = ["derive", "std"] }
 toml = { version = "1", default-features = false, features = ["std", "serde", "parse", "display"] }

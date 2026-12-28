@@ -58,6 +58,11 @@ fn destroy() -> ExitCode {
 }
 
 fn main() -> ExitCode {
+    // git starts this program in place of ssh; see `git_source`.
+    #[cfg(feature = "git")]
+    if let Some(done) = ssh_manager::git_source::relay() {
+        return done;
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Some(command) = cli::parse(&args) else {
         eprintln!("{}", cli::USAGE);

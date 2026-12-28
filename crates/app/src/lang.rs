@@ -282,7 +282,10 @@ texts! {
     shared_list: "Shared list…", "Gedeelde lijst…";
     shared_title: "Shared host list", "Gedeelde hostlijst";
     shared_explain: "Nothing is taken over until you accept it and press Apply. What you leave undecided comes back next time; what you reject stays away until the list changes again.", "Niets wordt overgenomen tot je het accepteert en op Toepassen klikt. Wat je openlaat komt de volgende keer terug; wat je weigert blijft weg tot de lijst weer verandert.";
-    shared_path: "path of the list file or its folder", "pad van het lijstbestand of de map";
+    shared_path: "list file, folder or user@host:repository", "lijstbestand, map of gebruiker@host:repository";
+    shared_git_not_built: "This build has no git.", "Deze uitvoering heeft geen git.";
+    shared_git_missing: "git is not installed on this computer.", "git is niet geïnstalleerd op deze computer.";
+    shared_git_failed: "git could not do this: {}", "git kon dit niet doen: {}";
     shared_fetch: "Fetch", "Ophalen";
     shared_fetching: "Fetching…", "Bezig met ophalen…";
     shared_accepted: "Hosts accepted from this list: {}", "Geaccepteerde hosts uit deze lijst: {}";
