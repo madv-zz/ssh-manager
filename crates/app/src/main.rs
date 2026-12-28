@@ -135,6 +135,7 @@ fn run(start: Start) -> ExitCode {
                 .clone_from(&workspace.wipe.program);
         }
         workspace.sidebar.hosts = sidebar::from_ssh_config(&environment);
+        workspace.sidebar.environment = Some(environment.clone());
         match start.clone() {
             Start::Nothing => {}
             Start::File(title, bytes) => {

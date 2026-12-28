@@ -438,7 +438,7 @@ impl Workspace {
             {
                 view.desktop = crate::desktop::Desktop::of(&target, &tag).map(Box::new);
             }
-            view.lines.vendor = linesender::Vendor::from_tag(&tab.tag);
+            view.lines.vendor = linesender::Vendor::from_tag(&tag);
             view.highlighter = Some(highlight::Highlighter::new(view.lines.vendor));
             view.saved.dormant = true;
             // The tag of the list counts too: it may have changed since.
@@ -448,7 +448,7 @@ impl Workspace {
                     .hosts
                     .iter()
                     .any(|h| h.name == target.host && h.is_production());
-            view.saved.tag = tab.tag;
+            view.saved.tag = tag;
             self.tabs.push(Tab {
                 title: title_of(&target),
                 target: Some(target),

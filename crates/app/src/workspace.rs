@@ -216,8 +216,7 @@ impl Workspace {
         // A new session gets a log of its own.
         tab.view.log = None;
         if let Some(storage) = &mut self.storage {
-            // The tag is not kept; patterns by name still count.
-            match SessionLog::start(storage, &target.host, "") {
+            match SessionLog::start(storage, &target.host, &tab.view.saved.tag) {
                 Some(Ok(log)) => tab.view.log = Some(log),
                 Some(Err(error)) => tab.view.status = error,
                 None => {}

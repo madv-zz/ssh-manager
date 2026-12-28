@@ -12,6 +12,7 @@ use crate::remote;
 use crate::resolve::Environment;
 use crate::storage::SharedList;
 use crate::vnc_address;
+use crate::workspace::tag_of;
 
 /// A host that can be picked.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -125,6 +126,8 @@ pub struct Sidebar {
     pub search: String,
     pub quick: String,
     pub grouping: Grouping,
+    /// Whose SSH configuration gives a target its tag.
+    pub environment: Option<Environment>,
     /// Names of hosts, kept by the window.
     pub favourites: Vec<String>,
     pub recent: Vec<String>,
@@ -210,16 +213,26 @@ impl Sidebar {
         self.hosts.extend(outside.map(|(entry, _)| entry.clone()));
     }
 
-    /// The tag of a target. For a screen that is also the tag of a listed host
-    /// of the same name or address; production wins, whatever else names the
-    /// host.
+    /// The tag of a target: that of its source, else that of the SSH
+    /// configuration. For a screen also that of a listed host of the same name
+    /// or address. Production wins, whatever else names the host.
     pub(crate) fn tag_for(&self, target: &Target, tag: &str) -> String {
-        let Some(host) = remote::host_of(&target.host).map(remote::normal) else {
-            return tag.to_owned();
-        };
         if is_production(tag) {
             return tag.to_owned();
         }
+        // Hosts that were imported or typed in have no tag of their own.
+        let configured = self
+            .environment
+            .as_ref()
+            .map(|environment| tag_of(environment, target))
+            .unwrap_or_default();
+        if is_production(&configured) {
+            return configured;
+        }
+        let tag = if tag.is_empty() { &configured } else { tag };
+        let Some(host) = remote::host_of(&target.host).map(remote::normal) else {
+            return tag.to_owned();
+        };
         let listed: Vec<&str> = self
             .hosts
             .iter()
