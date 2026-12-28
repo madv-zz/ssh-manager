@@ -1,5 +1,5 @@
-//! "Updates": look for a newer release, and read one from a folder. The rules
-//! are in `crates/update`.
+//! "Updates": look for a newer release, read one from a folder, and the
+//! reminder for an old version. The rules are in `crates/update`.
 //!
 //! Nothing goes over the network before a click, and nothing is installed
 //! before a second one that names the version. Reading, downloading and
@@ -10,8 +10,9 @@ use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::SystemTime;
 
-use egui::{Context, TextEdit, Ui, Window};
+use egui::{Context, Panel, TextEdit, Ui, Window};
 use update::{Error, Folder, Https, Offer, Platform, PublicKey, Running, Source, Version};
 
 use crate::date;
@@ -71,6 +72,7 @@ pub struct Updates {
     pub program: Option<PathBuf>,
     /// The folder or file as typed.
     pub folder: String,
+    dismissed: bool,
     step: Step,
     /// Set by [`Updates::stop`]; held while a thread writes.
     stopped: Arc<Mutex<bool>>,
@@ -90,6 +92,7 @@ impl Default for Updates {
             data: None,
             program: None,
             folder: String::new(),
+            dismissed: false,
             step: Step::Idle,
             stopped: Arc::default(),
         }
@@ -239,6 +242,27 @@ impl Updates {
             },
             _ => {}
         }
+    }
+
+    /// The reminder for an old version; needs no network.
+    pub fn reminder(&mut self, ui: &mut Ui, texts: &Texts) {
+        let due = self
+            .released
+            .is_some_and(|released| update::reminder_due(released, SystemTime::now()));
+        if !due || self.dismissed || matches!(self.step, Step::Installed(_)) {
+            return;
+        }
+        Panel::top("update_age").show_inside(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(texts.update_old);
+                if ui.button(texts.updates).clicked() {
+                    self.open = true;
+                }
+                if ui.button(texts.update_later).clicked() {
+                    self.dismissed = true;
+                }
+            });
+        });
     }
 
     pub fn show(&mut self, ui: &Ui, texts: &Texts) {

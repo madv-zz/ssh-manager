@@ -83,10 +83,11 @@ NTLM.
 Releases are built by GitHub Actions from a tag, with checksums, a CycloneDX
 list of parts, provenance attestations and an Ed25519 signature (FIPS 186-5),
 and stay a draft until a maintainer publishes them ([releasing.md](releasing.md)).
-The updater (`crates/update`, not yet used by the program) checks that
-signature with the FIPS module before reading anything, refuses the same or an
-older version, checks size and SHA-256 of every file and keeps the old program.
-It only connects when asked, over TLS 1.2 or 1.3 with certificate checking.
+The updater (`crates/update`) checks that signature with the FIPS module before
+reading anything, refuses the same or an older version, checks size and SHA-256
+of every file and keeps the old program. It only connects when asked, over TLS
+1.2 or 1.3 with certificate checking, and installs only after the user confirms
+the version. A build without the release key refuses every update.
 
 ## Open points
 

@@ -243,6 +243,7 @@ impl Workspace {
                 tab.view.receive(ui);
                 tab.view.release_screen();
             }
+            self.updates.reminder(ui, self.prefs.texts());
             self.unlock(ui);
             self.updates.show(ui, self.prefs.texts());
             self.show_wipe(ui);
@@ -264,6 +265,7 @@ impl Workspace {
             tab.view.receive(ui);
         }
         self.shortcuts(ui);
+        self.updates.reminder(ui, self.prefs.texts());
         if let Some(notice) = self.notice.clone() {
             let close = self.prefs.texts().close;
             Panel::top("notice").show_inside(ui, |ui| {

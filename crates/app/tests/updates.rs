@@ -1,10 +1,10 @@
-//! The update button, updating from a folder. The keys
+//! The update button, updating from a folder and the age reminder. The keys
 //! are made while testing: none is in the repository.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use aws_lc_rs::digest::{SHA256, digest};
 use aws_lc_rs::rand::SystemRandom;
@@ -179,6 +179,7 @@ fn install_button(version: &str) -> String {
 fn nothing_is_fetched_without_a_click() {
     let site = Site::new("click");
     let (mut harness, asked) = site.window();
+    harness.state_mut().updates.released = Some(0);
     harness.run_steps(20);
     assert_eq!(asked.load(Ordering::SeqCst), 0);
     assert!(!site.data().exists());
@@ -304,6 +305,26 @@ fn the_window_goes_on_while_the_site_is_silent() {
     release.send(()).unwrap();
     settle(&mut harness);
     harness.get_by_label(ENGLISH.update_err_timeout);
+}
+
+/// 2G.3
+#[test]
+fn an_old_version_is_reminded_of_without_network() {
+    let site = Site::new("age");
+    let (mut harness, asked) = site.window();
+    harness.state_mut().updates.open = false;
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    for released in [None, Some(now.as_secs() - 24 * 60 * 60)] {
+        harness.state_mut().updates.released = released;
+        frames(&mut harness);
+        assert!(harness.query_by_label(ENGLISH.update_old).is_none());
+    }
+    harness.state_mut().updates.released = Some(now.as_secs() - 200 * 24 * 60 * 60);
+    frames(&mut harness);
+    harness.get_by_label(ENGLISH.update_old);
+    click(&mut harness, ENGLISH.update_later);
+    assert!(harness.query_by_label(ENGLISH.update_old).is_none());
+    assert_eq!(asked.load(Ordering::SeqCst), 0);
 }
 
 /// The lock screen: no vault is needed, and "Wipe all" takes what was kept.

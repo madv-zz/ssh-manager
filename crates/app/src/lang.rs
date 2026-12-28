@@ -513,6 +513,8 @@ texts! {
     update_installing: "Downloading and installing version {}...", "Versie {} wordt gedownload en geïnstalleerd...";
     update_installed: "Version {} is installed. Close the program and start it again.", "Versie {} is geïnstalleerd. Sluit het programma en start het opnieuw.";
     update_current: "No newer version: {} is the version you have.", "Geen nieuwere versie: {} is de versie die je hebt.";
+    update_old: "This version is more than half a year old. Look for a newer one.", "Deze versie is ouder dan een half jaar. Kijk of er een nieuwere is.";
+    update_later: "Not now", "Niet nu";
     update_memory: "The highest offered version cannot be kept or read ({}); nothing is offered.", "De hoogste aangeboden versie kan niet worden bewaard of gelezen ({}); er wordt niets aangeboden.";
     update_memory_damaged: "The file update-seen.toml in the data folder cannot be used; nothing is offered. Remove it only if you know why it changed.", "Het bestand update-seen.toml in de datamap is onbruikbaar; er wordt niets aangeboden. Verwijder het alleen als je weet waarom het veranderd is.";
     update_stopped: "The update was stopped.", "De update is afgebroken.";

@@ -73,6 +73,15 @@ repository and the folder of downloaded release files:
 dev/run.sh cargo run -p update --bin release-tool -- verify DIR crates/update/release-key.pub
 ```
 
+## In the program
+
+"Updates" (in the settings and on the unlock screen) looks for the latest
+release after a click, or reads the files of one from a folder. It shows the
+version and installs only after a second click. The program must still be named
+`ssh-manager` (`ssh-manager.exe`). The highest version ever offered is kept in
+`data/update-seen.toml`; anything older is refused. After half a year a release
+build suggests looking for an update, without using the network.
+
 ## Supported systems
 
 Linux builds are made on Ubuntu 22.04 (`dev/release.Dockerfile`, glibc 2.35)
@@ -84,7 +93,4 @@ made on Windows Server 2025.
 - One flavour only. The "full" release (with RDP, VNC and X11) needs the
   program to have those as optional parts first.
 - No Windows code signing: Windows warns on first start.
-- The program has no button for updates and no reminder yet; `crates/update`
-  holds the logic. Whoever adds them keeps the highest version offered
-  (`Running::highest_seen`) with the settings.
 - No proxy support for the update check; reading a folder works without network.
