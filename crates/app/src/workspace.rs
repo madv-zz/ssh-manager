@@ -408,6 +408,9 @@ impl Workspace {
         self.show_commands(ui);
         self.show_logs(ui);
         self.show_import(ui);
+        if self.shared.open {
+            self.shared.surroundings = Some(self.surroundings());
+        }
         if let Some(storage) = &mut self.storage
             && self.shared.open
         {

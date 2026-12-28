@@ -19,7 +19,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use ssh::keygen::{self, KeyType};
 use ssh_manager::git_source::{Failure, fetch, publish};
-use ssh_manager::lang::ENGLISH;
+use ssh_manager::lang::{ENGLISH, fill};
 use ssh_manager::prefs::Language;
 use ssh_manager::resolve::Environment;
 use ssh_manager::storage::{Storage, StoredKey};
@@ -415,4 +415,62 @@ fn closing_the_window_stops_a_running_fetch() {
     let (mut harness, scratch) = fetching_in_the_window(&setup);
     harness.state_mut().shared = Default::default();
     all_gone(&setup, &scratch);
+}
+
+/// A name that only the SSH configuration knows works when, and only when, the
+/// user chose to have the configuration used.
+#[test]
+fn the_window_uses_the_ssh_configuration_only_when_the_user_does() {
+    let setup = Setup::new();
+    let user = std::env::var("USER").unwrap_or_else(|_| whoami());
+    fs::create_dir_all(setup.environment.home.join(".ssh")).expect("dir");
+    fs::write(
+        setup.environment.home.join(".ssh/config"),
+        format!(
+            "Host lists-alias\n  HostName 127.0.0.1\n  Port {}\n",
+            setup.server.port
+        ),
+    )
+    .expect("write");
+    let lists = setup.server.dir.join("lists");
+    let address = format!("ssh://{user}@lists-alias{}", lists.display());
+    for used in [false, true] {
+        let data = setup.server.dir.join(format!("data-{used}"));
+        let mut storage = Storage::create(&data, &PASSWORD).expect("create");
+        storage
+            .data
+            .known_hosts
+            .clone_from(&setup.environment.known_hosts);
+        storage.data.keys.clone_from(&setup.environment.keys);
+        storage.data.keys[0].hosts = "lists-alias".to_owned();
+        let mut workspace = Workspace::new(Box::new(|_, _| unreachable!("nothing is opened")));
+        workspace.use_data(data);
+        workspace.prefs.language = Language::English;
+        workspace.gate = None;
+        workspace.ask_profile = false;
+        workspace.storage = Some(storage);
+        workspace.sidebar.environment = Some(setup.environment.clone());
+        workspace.set_ssh_config(used);
+        workspace.shared.open = true;
+        workspace.shared.program = Some(program().to_owned());
+        workspace.shared.set_path(&address);
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(1100.0, 800.0))
+            .build_ui_state(|ui, w: &mut Workspace| w.ui(ui), workspace);
+        harness.run();
+        harness.get_by_label(ENGLISH.shared_fetch).click();
+        harness.run();
+        let until = Instant::now() + Duration::from_secs(20);
+        while harness.state().shared.fetching() {
+            assert!(Instant::now() < until, "never fetched");
+            std::thread::sleep(Duration::from_millis(10));
+            harness.run();
+        }
+        harness.run();
+        let hint = harness.query_by_label_contains(ENGLISH.shared_no_config);
+        assert_eq!(hint.is_some(), !used);
+        let label = fill(ENGLISH.shared_accepted, &["0"]);
+        let accepted = harness.query_by_label(&label);
+        assert_eq!(accepted.is_some(), used);
+    }
 }

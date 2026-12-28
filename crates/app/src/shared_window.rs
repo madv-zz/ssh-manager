@@ -79,10 +79,15 @@ pub struct SharedWindow {
     pub open: bool,
     path: String,
     stage: Stage,
+    /// Whether the last fetch used the SSH configuration.
+    #[cfg(feature = "git")]
+    config_used: bool,
     /// What happened last, and whether it went wrong.
     message: Option<(String, bool)>,
     /// For the messages of a connection to a repository.
     pub language: Language,
+    /// The user's surroundings and choice about the SSH configuration.
+    pub surroundings: Option<Environment>,
     /// Where temporary files of a repository may go.
     pub scratch: Option<PathBuf>,
     /// The program git starts in place of ssh, when not the running one; for
@@ -208,7 +213,16 @@ impl SharedWindow {
         self.stage = Stage::Choosing;
         match fetched {
             Err(failure) => {
-                self.message = Some((failed(&failure, texts), true));
+                let message = failed(&failure, texts);
+                // The connection may have needed what the configuration says.
+                #[cfg(feature = "git")]
+                let message = match failure {
+                    Failure::Connection(_) if !self.config_used => {
+                        format!("{message} {}", texts.shared_no_config)
+                    }
+                    _ => message,
+                };
+                self.message = Some((message, true));
                 false
             }
             Ok(Fetched {
@@ -244,14 +258,21 @@ impl SharedWindow {
             .iter()
             .find(|list| list.path == path)
             .map(|list| list.state.clone());
+        let surroundings = self
+            .surroundings
+            .clone()
+            .unwrap_or_else(Environment::of_this_user);
+        #[cfg(feature = "git")]
+        {
+            self.config_used = surroundings.read_ssh_config;
+        }
         let repository = Repository {
             environment: Environment {
                 language: self.language,
                 known_hosts: data.known_hosts.clone(),
                 keys: data.keys.clone(),
                 exceptions: data.exceptions.clone(),
-                read_ssh_config: true,
-                ..Environment::of_this_user()
+                ..surroundings
             },
             scratch: self.scratch.clone().unwrap_or_else(std::env::temp_dir),
             program: self.program.clone(),
