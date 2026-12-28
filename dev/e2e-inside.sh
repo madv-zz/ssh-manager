@@ -38,7 +38,7 @@ shot 0-vault
 xdotool key Escape # the vault screen: go on without one
 sleep 3
 shot 1-host-key
-xdotool mousemove 557 386 click 1 # "Trust this once"
+xdotool mousemove 557 398 click 1 # "Trust this once"
 sleep 3
 xdotool windowfocus "$(xdotool search --name ssh-manager | head -1)"
 type_line 'printf "\e[32mgreen\e[0m \e[7minverse\e[0m\n"; stty size'
