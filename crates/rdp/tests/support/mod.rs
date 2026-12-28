@@ -164,6 +164,8 @@ pub struct Seen {
     pub input: Vec<FastPathInputEvent>,
     pub offered: bool,
     pub pasted: Option<String>,
+    /// The sizes the screen was changed to, once the change was complete.
+    pub sizes: Vec<(u32, u32)>,
 }
 
 /// What the server's clipboard wants sent.
@@ -440,6 +442,7 @@ impl Server {
                 framed = ironrdp_acceptor::accept_finalize(framed, &mut acceptor)
                     .await?
                     .0;
+                self.seen.lock().unwrap().sizes.push((width, height));
             }
         }
     }

@@ -167,6 +167,16 @@ fn until(window: &mut Window, what: &str, done: impl Fn(&Window) -> bool) {
     }
 }
 
+/// Wait until the server has changed the screen to a width that `ok` accepts.
+/// Input that crosses such a change on its way is lost, so a test that changed
+/// the size of a pane waits here before it types.
+fn resized(window: &mut Window, remote: &Remote, what: &str, ok: impl Fn(u32) -> bool) {
+    until(window, what, |_| {
+        let seen = remote.seen.lock().unwrap();
+        seen.sizes.last().is_some_and(|&(width, _)| ok(width))
+    });
+}
+
 /// What is on screen, to say why a wait failed.
 fn texts(window: &Window) -> Vec<String> {
     window
@@ -770,9 +780,12 @@ fn beside_a_terminal_only_the_focused_pane_gets_the_keys() {
     assert!(window.query_by_label("Send to box too").is_some());
     assert!(!shows(&window, "Send to tester@rdp://"));
 
+    // More than half of the window of 1000 wide: not yet split.
+    resized(&mut window, &remote, "the screen to fit", |w| w > 600);
     window.get_by_label("Split right").click();
     window.run_steps(5);
     assert_eq!(window.state().active, 0);
+    resized(&mut window, &remote, "the smaller screen", |w| w < 600);
     let before = remote.inputs().len();
     window.key_press(Key::F5);
     window.event(Event::Text("ls".to_owned()));
