@@ -76,7 +76,7 @@ archive: unpack it first and give the folder.
 
   For an imported host such a `Tag` counts for the production mark, the device
   type, the session log and `tag:` patterns (keys, passwords, exceptions).
-- **Keys:** in **Settings, Vault** give the path of your key file (`.ppk` or
+- **Keys:** in **Tools, Vault** give the path of your key file (`.ppk` or
   OpenSSH) and click **Import**, then name the hosts it is for. Encrypted `.ppk`
   files of the old version 2 are not tested. Or point `IdentityFile` to an
   OpenSSH key.

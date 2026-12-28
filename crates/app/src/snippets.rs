@@ -83,7 +83,9 @@ impl SnippetsWindow {
                 self.list(ui, data, texts, &mut outcome);
                 self.shared_list(ui, data, texts, &mut outcome);
                 self.fill_in(ui, texts, &mut outcome);
-                ui.separator();
+                if !data.snippets.is_empty() {
+                    ui.separator();
+                }
                 self.add(ui, data, texts, &mut outcome);
                 ui.separator();
                 ui.collapsing(texts.shared_commands, |ui| {

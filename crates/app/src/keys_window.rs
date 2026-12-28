@@ -67,12 +67,13 @@ impl KeysWindow {
             ui,
             "keys",
             texts.keys,
-            [640.0, 560.0],
+            [700.0, 640.0],
             Window::new(texts.keys).collapsible(false),
             Some(&mut open),
             |ui| {
+                let height = ui.available_height().max(420.0);
                 egui::ScrollArea::vertical()
-                    .max_height(420.0)
+                    .max_height(height)
                     .show(ui, |ui| {
                         let data = &mut storage.data;
                         let before = data.keys.len();

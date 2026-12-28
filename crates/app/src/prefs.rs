@@ -136,7 +136,10 @@ impl TextSize {
             };
             style.visuals.widgets.noninteractive.fg_stroke.color = text;
             style.visuals.widgets.inactive.fg_stroke.color = text;
-            style.spacing.item_spacing = plain.spacing.item_spacing * self.scale();
+            readable(&mut style.visuals);
+            // Rows of the library almost touch.
+            let spacing = egui::Vec2::new(plain.spacing.item_spacing.x, 5.0);
+            style.spacing.item_spacing = spacing * self.scale();
             style.spacing.button_padding = plain.spacing.button_padding * self.scale();
             style.spacing.interact_size = plain.spacing.interact_size * self.scale();
         });
@@ -164,6 +167,31 @@ impl TextSize {
             Self::Large => texts.size_large,
         }
     }
+}
+
+/// Colours that keep their contrast: the library draws no edge around a text
+/// field or a box to tick, and its warnings are pale on a light background.
+fn readable(visuals: &mut egui::Visuals) {
+    use egui::Color32;
+    let (edge, weak, warn, error) = if visuals.dark_mode {
+        (
+            Color32::from_gray(105),
+            Color32::from_gray(150),
+            Color32::from_rgb(255, 143, 0),
+            Color32::from_rgb(255, 110, 110),
+        )
+    } else {
+        (
+            Color32::from_gray(135),
+            Color32::from_gray(95),
+            Color32::from_rgb(160, 70, 0),
+            Color32::from_rgb(180, 0, 0),
+        )
+    };
+    visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0_f32, edge);
+    visuals.weak_text_color = Some(weak);
+    visuals.warn_fg_color = warn;
+    visuals.error_fg_color = error;
 }
 
 /// The name under which the size of the terminal is kept in the style.

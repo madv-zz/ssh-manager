@@ -90,11 +90,13 @@ impl WipeWindow {
             ui,
             "wipe",
             texts.wipe_all,
-            [560.0, 520.0],
+            [600.0, 620.0],
             Window::new(texts.wipe_all).collapsible(false),
             Some(&mut open),
             |ui| {
-                ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
+                // Room for the confirmation below.
+                let height = (ui.available_height() - 120.0).max(360.0);
+                ScrollArea::vertical().max_height(height).show(ui, |ui| {
                     ui.label(texts.wipe_explain);
                     ui.monospace(directory.display().to_string());
                     for line in self.files.iter().flatten() {

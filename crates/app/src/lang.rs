@@ -87,7 +87,7 @@ texts! {
     theme_dark: "Dark", "Donker";
     keys_and_mouse: "Keys and mouse", "Toetsen en muis";
     profile_title: "Which program are you used to?", "Welk programma ben je gewend?";
-    profile_explain: "This decides what selecting and the mouse buttons do. You can change it under Settings.", "Dit bepaalt wat selecteren en de muisknoppen doen. Je kunt het wijzigen bij Instellingen.";
+    profile_explain: "This decides what selecting and the mouse buttons do. You can change it in the View menu.", "Dit bepaalt wat selecteren en de muisknoppen doen. Je kunt het wijzigen in het menu Beeld.";
     session_ended: "Session ended.", "Sessie beëindigd.";
     not_used: "Not used from your SSH configuration: {}", "Niet gebruikt uit je SSH-configuratie: {}";
     nothing_to_connect: "Nothing to connect to.", "Niets om mee te verbinden.";
@@ -160,7 +160,7 @@ texts! {
     exception_reason: "reason", "reden";
     exception_until: "until, YYYY-MM-DD", "tot en met, JJJJ-MM-DD";
     expired: "expired", "verlopen";
-    needs_exception: "{}: {} not used. The SSH configuration or the host list names it, and old algorithms need an exception that has not ended (Settings, Vault).", "{}: {} niet gebruikt. De SSH-configuratie of de hostlijst noemt dit, en oude algoritmes vragen een uitzondering die niet verlopen is (Instellingen, Kluis).";
+    needs_exception: "{}: {} not used. The SSH configuration or the host list names it, and old algorithms need an exception that has not ended (Tools, Vault).", "{}: {} niet gebruikt. De SSH-configuratie of de hostlijst noemt dit, en oude algoritmes vragen een uitzondering die niet verlopen is (Extra, Kluis).";
     change_password: "Change master password", "Hoofdwachtwoord wijzigen";
     changed: "Changed.", "Gewijzigd.";
     audit_log: "Audit log", "Logboek";
@@ -185,7 +185,7 @@ texts! {
     restored: "Restored. Open it with the password of that backup.", "Teruggezet. Open hem met het wachtwoord van die back-up.";
     lock_now: "Lock now", "Nu vergrendelen";
     drop_key_file: "Stop using the key file", "Sleutelbestand niet meer gebruiken";
-    telnet_needs_exception: "{}: telnet sends everything readable. It only works with an exception that has not ended (Settings, Vault).", "{}: telnet verstuurt alles leesbaar. Het werkt alleen met een uitzondering die niet verlopen is (Instellingen, Kluis).";
+    telnet_needs_exception: "{}: telnet sends everything readable. It only works with an exception that has not ended (Tools, Vault).", "{}: telnet verstuurt alles leesbaar. Het werkt alleen met een uitzondering die niet verlopen is (Extra, Kluis).";
     serial_port: "Serial port", "Seriële poort";
     serial_refresh: "Search ports", "Poorten zoeken";
     serial_none: "No serial ports found.", "Geen seriële poorten gevonden.";
@@ -440,7 +440,7 @@ texts! {
     vnc_direct_explain: "{} would be reached straight over the network. What is on the screen and what you type can be read and changed on the way. vnc://host goes through SSH instead.", "{} wordt dan rechtstreeks over het netwerk bereikt. Wat op het scherm staat en wat je typt kan onderweg gelezen en gewijzigd worden. vnc://host gaat via SSH.";
     vnc_direct_connect: "Connect unencrypted", "Onversleuteld verbinden";
     vnc_password_for: "The VNC server of {} asks for a password.", "De VNC-server van {} vraagt een wachtwoord.";
-    vnc_needs_exception: "{}: the VNC server asks for a VNC password, which is weak. It only works with a VNC password exception that has not ended (Settings, Vault).", "{}: de VNC-server vraagt een VNC-wachtwoord, en dat is zwak. Het werkt alleen met een uitzondering voor VNC-wachtwoorden die niet verlopen is (Instellingen, Kluis).";
+    vnc_needs_exception: "{}: the VNC server asks for a VNC password, which is weak. It only works with a VNC password exception that has not ended (Tools, Vault).", "{}: de VNC-server vraagt een VNC-wachtwoord, en dat is zwak. Het werkt alleen met een uitzondering voor VNC-wachtwoorden die niet verlopen is (Extra, Kluis).";
     vnc_not_connected: "Not connected.", "Niet verbonden.";
     vnc_no_tunnel: "No VNC server reached through SSH: {}", "Via SSH geen VNC-server bereikt: {}";
     vnc_protocol: "The server does not speak VNC as expected.", "De server spreekt geen VNC zoals verwacht.";
@@ -457,7 +457,7 @@ texts! {
     desktop_connect: "Connect", "Verbinden";
     desktop_connecting: "Connecting to {}...", "Verbinden met {}...";
     desktop_incomplete: "Give a user name and a password.", "Geef een gebruikersnaam en een wachtwoord.";
-    desktop_ntlm_off: "Login with Kerberos only. NTLM needs an exception (Settings, Vault).", "Inloggen alleen met Kerberos. Voor NTLM is een uitzondering nodig (Instellingen, Kluis).";
+    desktop_ntlm_off: "Login with Kerberos only. NTLM needs an exception (Tools, Vault).", "Inloggen alleen met Kerberos. Voor NTLM is een uitzondering nodig (Extra, Kluis).";
     desktop_ntlm_allowed: "NTLM allowed until {}: {}", "NTLM toegestaan tot en met {}: {}";
     desktop_ntlm_exceptions: "Exceptions for NTLM (Remote Desktop)", "Uitzonderingen voor NTLM (extern bureaublad)";
     desktop_ntlm_hosts: "NTLM hosts, e.g. *.lab", "NTLM-hosts, bv. *.lab";
@@ -466,15 +466,15 @@ texts! {
     desktop_ntlm_add: "Allow NTLM", "NTLM toestaan";
     desktop_certificate_title: "Unknown certificate", "Onbekend certificaat";
     desktop_certificate_is: "The certificate of {} is not known. Its fingerprint is:", "Het certificaat van {} is niet bekend. De vingerafdruk is:";
-    desktop_certificate_changed: "{} presents another certificate than the remembered one; not connecting. Someone may be in between. Presented: {}. If the server really got a new one, remove the remembered one (Settings, Vault).", "{} toont een ander certificaat dan het onthouden certificaat; er wordt niet verbonden. Mogelijk zit er iemand tussen. Getoond: {}. Heeft de server echt een nieuw certificaat, verwijder dan het onthouden certificaat (Instellingen, Kluis).";
-    desktop_pin_unreadable: "The remembered certificate of this server cannot be read; not connecting. Remove it (Settings, Vault).", "Het onthouden certificaat van deze server is niet te lezen; er wordt niet verbonden. Verwijder het (Instellingen, Kluis).";
+    desktop_certificate_changed: "{} presents another certificate than the remembered one; not connecting. Someone may be in between. Presented: {}. If the server really got a new one, remove the remembered one (Tools, Vault).", "{} toont een ander certificaat dan het onthouden certificaat; er wordt niet verbonden. Mogelijk zit er iemand tussen. Getoond: {}. Heeft de server echt een nieuw certificaat, verwijder dan het onthouden certificaat (Extra, Kluis).";
+    desktop_pin_unreadable: "The remembered certificate of this server cannot be read; not connecting. Remove it (Tools, Vault).", "Het onthouden certificaat van deze server is niet te lezen; er wordt niet verbonden. Verwijder het (Extra, Kluis).";
     desktop_certificates: "Remembered Remote Desktop certificates", "Onthouden certificaten voor extern bureaublad";
     desktop_certificate_refused: "The certificate was not trusted.", "Het certificaat is niet vertrouwd.";
     desktop_address: "This address cannot be used. Write rdp://host or rdp://host:port.", "Dit adres kan niet gebruikt worden. Schrijf rdp://host of rdp://host:poort.";
     desktop_tls: "No secure connection could be made.", "Er kon geen beveiligde verbinding worden gemaakt.";
     desktop_nla: "The server does not offer Network Level Authentication.", "De server biedt geen Network Level Authentication.";
     desktop_login: "The server refused the login.", "De server weigerde de aanmelding.";
-    desktop_kerberos: "The Kerberos login did not work: wrong password, or Kerberos is not possible for this address or account. NTLM is only used with an exception (Settings, Vault).", "Inloggen met Kerberos lukte niet: onjuist wachtwoord, of Kerberos kan niet voor dit adres of account. NTLM wordt alleen gebruikt met een uitzondering (Instellingen, Kluis).";
+    desktop_kerberos: "The Kerberos login did not work: wrong password, or Kerberos is not possible for this address or account. NTLM is only used with an exception (Tools, Vault).", "Inloggen met Kerberos lukte niet: onjuist wachtwoord, of Kerberos kan niet voor dit adres of account. NTLM wordt alleen gebruikt met een uitzondering (Extra, Kluis).";
     desktop_protocol: "The server does not behave like a supported RDP server.", "De server gedraagt zich niet als een ondersteunde RDP-server.";
     desktop_screen: "The server asked for an impossible screen size.", "De server vroeg om een onmogelijke schermgrootte.";
     tunnels: "Tunnels", "Tunnels";

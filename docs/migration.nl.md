@@ -80,7 +80,7 @@ zip-archief: pak het eerst uit en geef de map.
   Bij een geïmporteerde host telt zo'n `Tag` voor de productiemarkering, het
   soort apparaat, de sessielog en `tag:`-patronen (sleutels, wachtwoorden,
   uitzonderingen).
-- **Sleutels:** geef in **Instellingen, Kluis** het pad van je sleutelbestand
+- **Sleutels:** geef in **Extra, Kluis** het pad van je sleutelbestand
   (`.ppk` of OpenSSH), klik **Importeren** en noem de hosts waarvoor hij is.
   Versleutelde `.ppk`-bestanden van de oude versie 2 zijn niet getest. Of wijs met
   `IdentityFile` naar een OpenSSH-sleutel.
