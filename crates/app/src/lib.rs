@@ -1,15 +1,21 @@
 //! The application: one window with one terminal.
 
-/// The VNC client; its window comes later. Left out of a basic build.
+/// The VNC client. Left out of a basic build.
 #[cfg(feature = "vnc")]
 pub use vnc;
 
-/// Remote Desktop, without a screen for it yet.
+/// The Remote Desktop client behind the Remote Desktop tabs.
 #[cfg(feature = "rdp")]
 pub use rdp;
 pub mod cli;
 pub mod console_session;
 pub mod date;
+#[cfg(feature = "rdp")]
+pub mod desktop;
+#[cfg(feature = "rdp")]
+mod desktop_keys;
+#[cfg(feature = "rdp")]
+mod desktop_link;
 pub mod files;
 pub mod files_window;
 pub mod gate;
@@ -26,6 +32,7 @@ pub mod netbox_source;
 pub mod netbox_window;
 pub mod panes;
 pub mod prefs;
+pub mod remote;
 pub mod resolve;
 pub mod review;
 pub mod session;
@@ -35,6 +42,11 @@ pub mod sidebar;
 pub mod snippets;
 pub mod storage;
 mod view;
+pub mod vnc_address;
+#[cfg(feature = "vnc")]
+pub mod vnc_session;
+#[cfg(feature = "vnc")]
+pub mod vnc_window;
 pub mod window;
 pub mod wipe;
 pub mod wipe_window;

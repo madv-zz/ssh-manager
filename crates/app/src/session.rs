@@ -18,8 +18,10 @@ use crate::cli::Target;
 use crate::console_session::{self, Address};
 use crate::files::{self, Opener};
 use crate::lang::{Texts, fill};
+use crate::remote;
 use crate::resolve::{self, Environment, Hop, Plan, Problem};
 use crate::storage::StoredPassword;
+use crate::vnc_address;
 use ssh::keygen;
 
 /// What the session tells the window.
@@ -51,6 +53,9 @@ pub enum Event {
     /// A typed password that worked and was asked to be remembered.
     Remember(StoredPassword),
     Output(Vec<u8>),
+    /// From a VNC session, for its pane.
+    #[cfg(feature = "vnc")]
+    Vnc(crate::vnc_session::Message),
     /// The session is over; the text says why.
     Closed(String),
 }
@@ -87,7 +92,9 @@ impl Session {
         };
         let breaks = matches!(other, Some(Address::Serial { .. })).then_some(breaks);
         let (files, files_out) = mpsc::unbounded_channel();
-        let files = other.is_none().then_some(files);
+        let screen = vnc_address::parse(&target.host);
+        let desktop = target.host.starts_with(remote::RDP);
+        let files = (other.is_none() && screen.is_none() && !desktop).then_some(files);
         let report = Report {
             events: events_in,
             wake: Arc::new(wake),
@@ -100,6 +107,14 @@ impl Session {
             let reason = match runtime {
                 Ok(runtime) => runtime.block_on(async {
                     let (size, input, report) = (size_out, input_out, report.clone());
+                    if let Some(address) = screen {
+                        return screen_session(address, target, &environment, report).await;
+                    }
+                    // The window draws Remote Desktop itself; here only a build
+                    // without it arrives.
+                    if desktop {
+                        return Err(environment.language.texts().desktop_not_built.to_owned());
+                    }
                     match other {
                         Some(other) => {
                             console_session::run(
@@ -152,6 +167,22 @@ impl Report {
     }
 }
 
+/// A VNC tab: its own thread does the SSH part and the protocol.
+async fn screen_session(
+    address: vnc_address::Address,
+    target: Target,
+    environment: &Environment,
+    report: Report,
+) -> Result<(), String> {
+    #[cfg(feature = "vnc")]
+    return crate::vnc_session::run(address, target, environment, report).await;
+    #[cfg(not(feature = "vnc"))]
+    {
+        let _ = (address, target, report);
+        Err(environment.language.texts().vnc_not_built.to_owned())
+    }
+}
+
 async fn run(
     target: Target,
     environment: &Environment,
@@ -161,39 +192,7 @@ async fn run(
     report: Report,
 ) -> Result<(), String> {
     let texts = environment.language.texts();
-    let plan = approved_plan(&target, environment, &report).await?;
-    if !plan.unused.is_empty() {
-        let names: String = plan
-            .unused
-            .join(", ")
-            .chars()
-            .filter(|c| !c.is_control())
-            .collect();
-        let text = format!("\x1b[2m{}\x1b[0m\r\n", fill(texts.not_used, &[&names]));
-        report.send(Event::Output(text.into_bytes())).await;
-    }
-    // The earlier connections carry the later ones and have to stay.
-    let mut chain: Vec<Connection> = Vec::new();
-    for (index, hop) in plan.hops.iter().enumerate() {
-        if hop.needs_exception {
-            let name: String = hop.name.chars().filter(|c| !c.is_control()).collect();
-            let text = fill(texts.needs_exception, &[&name]);
-            let text = format!("\x1b[33m{text}\x1b[0m\r\n");
-            report.send(Event::Output(text.into_bytes())).await;
-        }
-        let (check, refusal) = host_check(hop, &report, texts);
-        let security = hop.security.clone();
-        let opened = match (chain.last(), &plan.proxy_command) {
-            (Some(previous), _) => previous.jump(&hop.host, hop.port, security, check).await,
-            (None, Some(command)) if index == 0 => {
-                Connection::over(proxy(command, texts)?, security, check).await
-            }
-            (None, _) => Connection::open(&hop.host, hop.port, security, check).await,
-        };
-        let mut connection = opened.map_err(|error| explain(&hop.name, error, &refusal, texts))?;
-        login(&mut connection, hop, &report, texts).await?;
-        chain.push(connection);
-    }
+    let mut chain = connect_chain(&target, environment, &report).await?;
     let Some(connection) = chain.last() else {
         return Err(texts.nothing_to_connect.to_owned());
     };
@@ -251,6 +250,51 @@ async fn run(
         let _ = connection.close().await;
     }
     Ok(())
+}
+
+/// Connect and log in to `target`, through its jump hosts. The destination is
+/// last; the earlier connections carry it.
+pub(crate) async fn connect_chain(
+    target: &Target,
+    environment: &Environment,
+    report: &Report,
+) -> Result<Vec<Connection>, String> {
+    let texts = environment.language.texts();
+    let plan = approved_plan(target, environment, report).await?;
+    if !plan.unused.is_empty() {
+        let names: String = plan
+            .unused
+            .join(", ")
+            .chars()
+            .filter(|c| !c.is_control())
+            .collect();
+        let text = format!("\x1b[2m{}\x1b[0m\r\n", fill(texts.not_used, &[&names]));
+        report.send(Event::Output(text.into_bytes())).await;
+    }
+    // The earlier connections carry the later ones and have to stay.
+    let mut chain: Vec<Connection> = Vec::new();
+    for (index, hop) in plan.hops.iter().enumerate() {
+        if hop.needs_exception {
+            let name: String = hop.name.chars().filter(|c| !c.is_control()).collect();
+            let text = fill(texts.needs_exception, &[&name]);
+            let text = format!("\x1b[33m{text}\x1b[0m\r\n");
+            report.send(Event::Output(text.into_bytes())).await;
+        }
+        let (check, refusal) = host_check(hop, report, texts);
+        let mut security = ssh::Options::from(hop.security.clone());
+        security.keepalive = hop.keepalive;
+        let opened = match (chain.last(), &plan.proxy_command) {
+            (Some(previous), _) => previous.jump(&hop.host, hop.port, security, check).await,
+            (None, Some(command)) if index == 0 => {
+                Connection::over(proxy(command, texts)?, security, check).await
+            }
+            (None, _) => Connection::open(&hop.host, hop.port, security, check).await,
+        };
+        let mut connection = opened.map_err(|error| explain(&hop.name, error, &refusal, texts))?;
+        login(&mut connection, hop, report, texts).await?;
+        chain.push(connection);
+    }
+    Ok(chain)
 }
 
 /// Ask about every command the configuration wants to run, one by one.
@@ -366,7 +410,10 @@ fn proxy(
     texts: &Texts,
 ) -> Result<tokio::io::Join<tokio::process::ChildStdout, tokio::process::ChildStdin>, String> {
     let (program, args) = resolve::shell(command);
-    let mut child = tokio::process::Command::new(program)
+    let mut command = tokio::process::Command::new(program);
+    #[cfg(windows)]
+    command.creation_flags(resolve::CREATE_NO_WINDOW);
+    let mut child = command
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

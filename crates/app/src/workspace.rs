@@ -18,6 +18,7 @@ use crate::multi::{self, Multi};
 use crate::netbox_window::NetboxWindow;
 use crate::panes::Panes;
 use crate::prefs::{Language, Prefs, Profile};
+use crate::remote;
 use crate::resolve::Environment;
 use crate::session::Session;
 use crate::shared_window::SharedWindow;
@@ -48,6 +49,7 @@ pub struct Extras {
     pub keys: Vec<StoredKey>,
     pub passwords: Vec<StoredPassword>,
     pub exceptions: Vec<Exception>,
+    pub vnc_exceptions: Vec<Exception>,
 }
 
 /// Starts a session for a target; tests use one that only records.
@@ -119,12 +121,20 @@ impl Workspace {
     /// The tag of the host decides the mark for production and the kind of
     /// device for sending line by line.
     pub fn open(&mut self, target: Target, tag: &str) {
-        let extras = self.gate.is_none().then(|| self.extras());
-        let session = extras.map(|extras| (self.connect)(&target, extras));
         let mut view = View {
-            session,
+            screen: remote::host_of(&target.host).is_some(),
             ..View::default()
         };
+        let tag = self.sidebar.tag_for(&target, tag);
+        let tag = tag.as_str();
+        #[cfg(feature = "rdp")]
+        {
+            view.desktop = crate::desktop::Desktop::of(&target, tag).map(Box::new);
+        }
+        if self.gate.is_none() && !view.is_desktop() {
+            let extras = self.extras();
+            view.session = Some((self.connect)(&target, extras));
+        }
         view.lines.vendor = Vendor::from_tag(tag);
         tag.clone_into(&mut view.saved.tag);
         view.highlighter = Some(Highlighter::new(view.lines.vendor));
@@ -136,7 +146,9 @@ impl Workspace {
                 .note(format!("session opened: {user}@{}", target.host));
             self.dirty = true;
         }
-        self.start_log(&mut view, &target.host, tag);
+        if !view.is_desktop() {
+            self.start_log(&mut view, &target.host, tag);
+        }
         self.add(Tab {
             title: title_of(&target),
             target: Some(target),
@@ -164,6 +176,14 @@ impl Workspace {
 
     /// Start the session of an ended tab again. Nothing typed is repeated.
     fn reconnect(&mut self, index: usize) {
+        #[cfg(feature = "rdp")]
+        if let Some(view) = self.tabs.get_mut(index).map(|tab| &mut tab.view)
+            && let Some(desktop) = &mut view.desktop
+        {
+            desktop.restart();
+            view.ended = false;
+            return;
+        }
         let extras = self.extras();
         let Some(tab) = self.tabs.get_mut(index) else {
             return;
@@ -183,6 +203,10 @@ impl Workspace {
             }
         }
         tab.view.files = None;
+        #[cfg(feature = "vnc")]
+        {
+            tab.view.vnc = None;
+        }
         tab.view.status.clear();
         let line = format!("\r\n--- {} ---\r\n", self.prefs.texts().connecting_again);
         tab.view.terminal.feed(line.as_bytes());
@@ -200,14 +224,24 @@ impl Workspace {
             // Sessions go on while the vault is locked.
             for tab in &mut self.tabs {
                 tab.view.receive(ui);
+                tab.view.release_screen();
             }
             self.unlock(ui);
             self.show_wipe(ui);
             return;
         }
+        // A dialog of the program takes the input away from a remote screen.
+        let blocked = self.keys.open
+            || self.commands.open
+            || self.logs.open
+            || self.import.open
+            || self.shared.open
+            || self.netbox.open
+            || self.wipe.open;
         for tab in &mut self.tabs {
             tab.view.prefs = self.prefs;
             tab.view.can_remember = self.storage.is_some();
+            tab.view.blocked = blocked;
             tab.view.receive(ui);
         }
         self.shortcuts(ui);
@@ -258,6 +292,11 @@ impl Workspace {
         }
         if !self.tabs.is_empty() {
             self.tab_bar(ui);
+        }
+        for (index, tab) in self.tabs.iter_mut().enumerate() {
+            if index != self.active {
+                tab.view.release_screen();
+            }
         }
         self.panes.sync(self.active, self.tabs.len());
         let (tabs, texts) = (&mut self.tabs, self.prefs.texts());
@@ -338,7 +377,14 @@ impl Workspace {
         };
         let directory = storage.directory().to_owned();
         drop(storage);
-        self.tabs.iter_mut().for_each(|tab| tab.view.multi.off());
+        for tab in &mut self.tabs {
+            tab.view.multi.off();
+            tab.view.release_screen();
+            #[cfg(feature = "rdp")]
+            if let Some(desktop) = &mut tab.view.desktop {
+                desktop.forget();
+            }
+        }
         self.gate = Some(Gate::locked(directory));
         self.keys = KeysWindow::default();
         self.commands = SnippetsWindow::default();
@@ -437,6 +483,11 @@ impl Workspace {
                 .as_ref()
                 .map(|s| s.data.exceptions.clone())
                 .unwrap_or_default(),
+            vnc_exceptions: self
+                .storage
+                .as_ref()
+                .map(|s| s.data.vnc_exceptions.clone())
+                .unwrap_or_default(),
             known_hosts: self
                 .storage
                 .as_ref()
@@ -515,8 +566,8 @@ impl Workspace {
         let waiting: Vec<usize> = (0..self.tabs.len()).collect();
         for index in waiting {
             let view = &self.tabs[index].view;
-            // A restored tab waits for a click.
-            if view.session.is_none() && !view.saved.dormant {
+            // A restored tab waits for a click; Remote Desktop has its own.
+            if view.session.is_none() && !view.saved.dormant && !view.is_desktop() {
                 let extras = self.extras();
                 if let Some(target) = &self.tabs[index].target {
                     self.tabs[index].view.session = Some((self.connect)(target, extras));
@@ -528,6 +579,17 @@ impl Workspace {
 
     /// Write what changed to the vault.
     fn store(&mut self) {
+        #[cfg(feature = "rdp")]
+        if let Some(storage) = &mut self.storage {
+            for view in self.tabs.iter_mut().map(|tab| &mut tab.view) {
+                let Some(desktop) = &mut view.desktop else {
+                    continue;
+                };
+                let (changed, password) = desktop.store(&mut storage.data);
+                self.dirty |= changed;
+                view.remember_passwords.extend(password);
+            }
+        }
         // Not on every step of a drag.
         let wanted = self.storage.is_some() && !self.panes.dragging;
         let layout = wanted.then(|| self.layout());
@@ -693,11 +755,8 @@ impl Workspace {
                 for (index, tab) in self.tabs.iter_mut().enumerate() {
                     // A mark shows that a background tab needs an answer.
                     let files = tab.view.files.as_ref().is_some_and(|f| f.asking());
-                    let mark = if tab.view.question.is_some() || files {
-                        "? "
-                    } else {
-                        ""
-                    };
+                    let asking = tab.view.question.is_some() || tab.view.screen_asking();
+                    let mark = if asking || files { "? " } else { "" };
                     let mut title = RichText::new(format!("{mark}{}", tab.title));
                     if tab.production {
                         title = title.color(Color32::WHITE).background_color(PRODUCTION);
@@ -773,6 +832,8 @@ pub fn tag_of(environment: &Environment, target: &Target) -> String {
         },
         exec: &|_| None,
     };
-    let settings = config.lookup(&target.host, target.user.as_deref(), target.port);
+    // Of the host behind a screen destination, not of how it was written.
+    let host = remote::host_of(&target.host).unwrap_or(&target.host);
+    let settings = config.lookup(host, target.user.as_deref(), target.port);
     settings.tag.unwrap_or_default()
 }

@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::cli::{Listed, Target};
 use crate::lang::Texts;
+use crate::remote;
+use crate::storage::Data;
 use crate::window::View;
 use crate::workspace::{PRODUCTION, Tab, Workspace, title_of};
 
@@ -427,12 +429,20 @@ impl Workspace {
                     allow_old: tab.allow_old,
                 }),
             };
-            let mut view = View::default();
+            let mut view = View {
+                screen: remote::host_of(&target.host).is_some(),
+                ..View::default()
+            };
+            let tag = self.sidebar.tag_for(&target, &tab.tag);
+            #[cfg(feature = "rdp")]
+            {
+                view.desktop = crate::desktop::Desktop::of(&target, &tag).map(Box::new);
+            }
             view.lines.vendor = linesender::Vendor::from_tag(&tab.tag);
             view.highlighter = Some(highlight::Highlighter::new(view.lines.vendor));
             view.saved.dormant = true;
             // The tag of the list counts too: it may have changed since.
-            let production = crate::sidebar::is_production(&tab.tag)
+            let production = crate::sidebar::is_production(&tag)
                 || self
                     .sidebar
                     .hosts
@@ -492,7 +502,8 @@ impl Workspace {
             let tab = &mut self.tabs[self.active];
             tab.view.pane = 0;
             tab.view.focused = true;
-            tab.view.ui(ui);
+            let data = self.storage.as_ref().map(|s| &s.data);
+            tab.view.show(ui, data);
         } else {
             for (number, (rect, tab)) in panes.iter().enumerate() {
                 let focused = number == self.panes.focused;
@@ -500,7 +511,8 @@ impl Workspace {
                 let builder = UiBuilder::new().id_salt(("pane", number)).max_rect(*rect);
                 ui.scope_builder(builder, |ui| {
                     ui.set_clip_rect(rect.intersect(ui.clip_rect()));
-                    pane(ui, number, focused, tab, texts);
+                    let data = self.storage.as_ref().map(|s| &s.data);
+                    pane(ui, number, focused, tab, data, texts);
                 });
             }
             self.drag_lines(ui, &lines);
@@ -545,6 +557,19 @@ impl Workspace {
     /// Start a restored tab; only ever after a click.
     pub fn connect_dormant(&mut self, index: usize) {
         if self.gate.is_some() || !self.tabs.get(index).is_some_and(|t| t.view.saved.dormant) {
+            return;
+        }
+        // A Remote Desktop tab connects from its own login screen.
+        if self.tabs[index].view.is_desktop() {
+            let tab = &mut self.tabs[index];
+            tab.view.saved.dormant = false;
+            if let (Some(storage), Some(target)) = (&mut self.storage, &tab.target) {
+                let user = target.user.as_deref().unwrap_or_default();
+                storage
+                    .data
+                    .note(format!("session opened: {user}@{}", target.host));
+                self.dirty = true;
+            }
             return;
         }
         let extras = self.extras();
@@ -609,12 +634,20 @@ impl Workspace {
 }
 
 /// One of several panes: its name, then the terminal.
-fn pane(ui: &mut Ui, number: usize, focused: bool, tab: Option<&mut Tab>, texts: &Texts) {
+fn pane(
+    ui: &mut Ui,
+    number: usize,
+    focused: bool,
+    tab: Option<&mut Tab>,
+    data: Option<&Data>,
+    texts: &Texts,
+) {
     let Some(tab) = tab else {
         ui.label(texts.empty_pane);
         return;
     };
-    let mark = if tab.view.question.is_some() {
+    let files = tab.view.files.as_ref().is_some_and(|f| f.asking());
+    let mark = if tab.view.question.is_some() || tab.view.screen_asking() || files {
         "? "
     } else {
         ""
@@ -629,5 +662,5 @@ fn pane(ui: &mut Ui, number: usize, focused: bool, tab: Option<&mut Tab>, texts:
     ui.add(egui::Label::new(title).truncate());
     tab.view.pane = number;
     tab.view.focused = focused;
-    tab.view.ui(ui);
+    tab.view.show(ui, data);
 }

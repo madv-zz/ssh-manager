@@ -15,7 +15,7 @@ use crate::logging::SessionLog;
 use crate::multi::{Member, Sent};
 use crate::prefs::Prefs;
 use crate::session::{Event, Session};
-use crate::storage::StoredPassword;
+use crate::storage::{Data, StoredPassword};
 use crate::{input, mouse, view};
 
 pub const SCROLLBACK: usize = 10_000;
@@ -71,6 +71,12 @@ pub struct View {
     pub lines: LinePanel,
     /// The file window of this session, when open.
     pub files: Option<Box<FilesWindow>>,
+    /// The destination is a VNC or Remote Desktop screen: nothing typed for
+    /// terminals goes there.
+    pub screen: bool,
+    /// Set for a Remote Desktop tab, which has no terminal and no session.
+    #[cfg(feature = "rdp")]
+    pub desktop: Option<Box<crate::desktop::Desktop>>,
     pub prefs: Prefs,
     /// There is a vault to remember things in.
     pub can_remember: bool,
@@ -85,6 +91,11 @@ pub struct View {
     pub focused: bool,
     pub multi: Member,
     pub saved: Saved,
+    /// The remote screen of a VNC tab, once its session speaks.
+    #[cfg(feature = "vnc")]
+    pub vnc: Option<Box<crate::vnc_window::VncPane>>,
+    /// Another dialog of the program is open: no input for the remote screen.
+    pub blocked: bool,
 }
 
 /// What the layout keeps of a tab, and whether it still waits for a click.
@@ -123,6 +134,9 @@ impl Default for View {
             ended: false,
             lines: LinePanel::default(),
             files: None,
+            screen: false,
+            #[cfg(feature = "rdp")]
+            desktop: None,
             prefs: Prefs::default(),
             can_remember: false,
             remember: Vec::new(),
@@ -131,14 +145,30 @@ impl Default for View {
             focused: true,
             multi: Member::default(),
             saved: Saved::default(),
+            #[cfg(feature = "vnc")]
+            vnc: None,
+            blocked: false,
         }
     }
 }
 
 impl View {
+    /// A Remote Desktop tab.
+    pub fn is_desktop(&self) -> bool {
+        #[cfg(feature = "rdp")]
+        return self.desktop.is_some();
+        #[cfg(not(feature = "rdp"))]
+        false
+    }
+
     /// Handle what the session sent. Also for tabs that are not shown.
     pub fn receive(&mut self, ui: &Ui) {
         self.receive_events(ui);
+        #[cfg(feature = "rdp")]
+        if let Some(desktop) = &mut self.desktop {
+            desktop.receive(ui, self.prefs.texts());
+            self.ended = desktop.ended();
+        }
         if let Some(files) = &mut self.files {
             files.receive(self.prefs.texts());
         }
@@ -154,6 +184,70 @@ impl View {
                     .request_repaint_after(deadline.saturating_duration_since(now));
             }
         }
+    }
+
+    /// A dialog of the remote screen waits for an answer.
+    pub fn screen_asking(&self) -> bool {
+        #[cfg(feature = "rdp")]
+        let desktop = self.desktop.as_ref().is_some_and(|d| d.asking());
+        #[cfg(not(feature = "rdp"))]
+        let desktop = false;
+        #[cfg(feature = "vnc")]
+        let vnc = self.vnc.as_ref().is_some_and(|vnc| vnc.asking());
+        #[cfg(not(feature = "vnc"))]
+        let vnc = false;
+        desktop || vnc
+    }
+
+    /// Let go of keys and buttons held on a remote screen.
+    pub fn release_screen(&mut self) {
+        #[cfg(feature = "vnc")]
+        if let Some(vnc) = &mut self.vnc {
+            vnc.release();
+        }
+        #[cfg(feature = "rdp")]
+        if let Some(desktop) = &mut self.desktop {
+            desktop.release();
+        }
+    }
+
+    /// The remote screen takes the place of the terminal once it is open.
+    /// Returns whether it did.
+    fn screen_ui(&mut self, ui: &mut Ui, texts: &Texts) -> bool {
+        #[cfg(feature = "vnc")]
+        if let Some(vnc) = &mut self.vnc {
+            if vnc.is_open() {
+                let blocked = self.blocked || self.multi.blocked;
+                let place = (self.pane, self.focused);
+                vnc.ui(ui, texts, blocked, place, self.ended);
+                return true;
+            }
+            // Before that the terminal shows the SSH login, with its questions
+            // first.
+            let blocked = self.blocked || self.multi.blocked || !self.focused;
+            if !blocked && self.question.is_none() {
+                vnc.ask(ui, texts);
+            }
+        }
+        let _ = (ui, texts);
+        false
+    }
+
+    /// Draw the tab where its pane is. `data` is the open vault, if any.
+    pub(crate) fn show(&mut self, ui: &mut Ui, data: Option<&Data>) {
+        #[cfg(feature = "rdp")]
+        if !self.saved.dormant && self.desktop.is_some() {
+            self.receive(ui);
+            let texts = self.prefs.texts();
+            let blocked = self.blocked || self.multi.blocked;
+            let place = (self.pane, self.focused);
+            if let Some(desktop) = &mut self.desktop {
+                desktop.ui(ui, data, blocked, place, texts);
+            }
+            return;
+        }
+        let _ = data;
+        self.ui(ui);
     }
 
     pub fn ui(&mut self, ui: &mut Ui) {
@@ -175,6 +269,9 @@ impl View {
         if !self.status.is_empty() {
             Panel::bottom(egui::Id::new(("status", self.pane)))
                 .show_inside(ui, |ui| ui.label(&self.status));
+        }
+        if self.screen_ui(ui, texts) {
+            return;
         }
         if self.search.is_some() {
             Panel::bottom(egui::Id::new(("search", self.pane)))
@@ -229,7 +326,7 @@ impl View {
             self.ask(ui);
         } else if self.to_paste.is_some() {
             self.confirm_paste(ui);
-        } else if self.files.as_ref().is_some_and(|files| files.asking()) {
+        } else if self.screen_asking() || self.files.as_ref().is_some_and(|files| files.asking()) {
         } else if self.pointer.has_keys || self.search.is_some() {
             self.keyboard(ui);
         }
@@ -460,6 +557,12 @@ impl View {
                     });
                 }
                 Event::Remember(password) => self.remember_passwords.push(password),
+                #[cfg(feature = "vnc")]
+                Event::Vnc(message) => {
+                    // A server that floods must not keep the frame going.
+                    handled += PER_FRAME / 8;
+                    self.vnc.get_or_insert_default().receive(ui, message);
+                }
                 Event::Passphrase { file, answer } => {
                     self.question = Some(Question::Passphrase {
                         file,
@@ -472,6 +575,10 @@ impl View {
                     self.question = None;
                     self.ended = true;
                     self.lines.disconnected();
+                    #[cfg(feature = "vnc")]
+                    if let Some(vnc) = &mut self.vnc {
+                        vnc.ended();
+                    }
                 }
             }
         }

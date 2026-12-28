@@ -94,6 +94,7 @@ fn connected(tag: &str) -> Setup {
         keys: Vec::new(),
         passwords: Vec::new(),
         exceptions: Vec::new(),
+        vnc_exceptions: Vec::new(),
     };
     let mut workspace = Workspace::new(Box::new(move |target, _| {
         Session::start(target.clone(), environment.clone(), (80, 24), || {})

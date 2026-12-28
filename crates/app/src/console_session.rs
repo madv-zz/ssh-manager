@@ -50,6 +50,27 @@ pub fn address(text: &str) -> Option<Address> {
     })
 }
 
+/// A typed `telnet://` or `serial:` destination, with the scheme in lower case.
+/// `None` when the text names neither; `Some(None)` when it does but cannot be
+/// used, such as with a user name, which neither has.
+pub(crate) fn destination(text: &str) -> Option<Option<String>> {
+    let lower = text.to_ascii_lowercase();
+    let Some(scheme) = ["telnet:", "serial:"]
+        .into_iter()
+        .find(|scheme| lower.starts_with(scheme))
+    else {
+        let named = ["telnet://", "@telnet:", "@serial:"];
+        return named.iter().any(|n| lower.contains(n)).then_some(None);
+    };
+    let written = format!("{scheme}{}", &text[scheme.len()..]);
+    let usable = match address(&written) {
+        Some(Address::Telnet { host, .. }) => !host.contains('@') && !host.starts_with('-'),
+        Some(Address::Serial { .. }) => true,
+        None => false,
+    };
+    Some(usable.then_some(written))
+}
+
 pub(crate) async fn run(
     address: Address,
     environment: &Environment,

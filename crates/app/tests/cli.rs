@@ -21,6 +21,18 @@ fn prints_its_version() {
     );
 }
 
+/// A console program (a terminal waits for it and gets its output) that asks
+/// Windows for no console window of its own.
+#[cfg(windows)]
+#[test]
+fn asks_for_no_console_window() {
+    let program = std::fs::read(env!("CARGO_BIN_EXE_ssh-manager")).expect("program");
+    let pe = u32::from_le_bytes(program[0x3c..0x40].try_into().expect("offset")) as usize;
+    assert_eq!(program[pe + 92..pe + 94], [3, 0], "console subsystem");
+    let policy = b">detached</consoleAllocationPolicy>";
+    assert!(program.windows(policy.len()).any(|part| part == policy));
+}
+
 #[test]
 fn rejects_unknown_arguments() {
     let (code, stdout) = run(&["--nope"]);

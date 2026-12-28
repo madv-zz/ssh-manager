@@ -4,6 +4,7 @@ mod algorithms;
 pub mod forward;
 pub mod keygen;
 pub mod known_hosts;
+mod options;
 mod shell;
 mod subsystem;
 pub mod x11;
@@ -25,6 +26,7 @@ use russh::{MethodKind, MethodSet};
 use tokio::io::{AsyncRead, AsyncWrite};
 
 pub use algorithms::{Policy, Security, is_old, preferred};
+pub use options::{KeepAlive, Options};
 pub use russh::keys;
 pub use shell::{ShellReader, ShellWriter};
 
@@ -190,7 +192,7 @@ impl Connection {
     pub async fn open(
         host: &str,
         port: u16,
-        security: impl Into<Security>,
+        options: impl Into<Options>,
         check: HostCheck,
     ) -> Result<Self, Error> {
         let stream = tokio::time::timeout(
@@ -200,7 +202,7 @@ impl Connection {
         .await
         .map_err(|_| Error::Timeout)?
         .map_err(|error| Error::Protocol(error.into()))?;
-        Self::over(stream, security, check).await
+        Self::over(stream, options, check).await
     }
 
     /// Connect to a server that can be reached from this one (a jump host).
@@ -208,14 +210,14 @@ impl Connection {
         &self,
         host: &str,
         port: u16,
-        security: impl Into<Security>,
+        options: impl Into<Options>,
         check: HostCheck,
     ) -> Result<Self, Error> {
         let channel = self
             .handle
             .channel_open_direct_tcpip(host, u32::from(port), "127.0.0.1", 0)
             .await?;
-        Self::over(channel.into_stream(), security, check).await
+        Self::over(channel.into_stream(), options, check).await
     }
 
     /// A stream to `host` and `port` as seen from the server, for a protocol
@@ -238,14 +240,19 @@ impl Connection {
     /// Speak SSH over an existing stream, such as a proxy command.
     pub async fn over<S>(
         stream: S,
-        security: impl Into<Security>,
+        options: impl Into<Options>,
         check: HostCheck,
     ) -> Result<Self, Error>
     where
         S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     {
         let mut config = client::Config::default();
-        let security = security.into();
+        let Options {
+            security,
+            keepalive,
+        } = options.into();
+        config.keepalive_interval = keepalive.interval;
+        config.keepalive_max = keepalive.count;
         config.preferred = preferred(&security);
         // Stable sort: known key types first, otherwise the order stays.
         let keys = config.preferred.key.to_mut();

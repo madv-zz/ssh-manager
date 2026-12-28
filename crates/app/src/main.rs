@@ -105,6 +105,7 @@ fn run(start: Start) -> ExitCode {
                 keys: extras.keys,
                 passwords: extras.passwords,
                 exceptions: extras.exceptions,
+                vnc_exceptions: extras.vnc_exceptions,
                 ..surroundings.clone()
             };
             Session::start(target.clone(), surroundings, (80, 24), move || {

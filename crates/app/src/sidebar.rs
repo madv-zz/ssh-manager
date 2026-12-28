@@ -8,8 +8,10 @@ use crate::cli::{Target, destination_of};
 use crate::imported::SavedHost;
 use crate::lang::Texts;
 use crate::netbox_source;
+use crate::remote;
 use crate::resolve::Environment;
 use crate::storage::SharedList;
+use crate::vnc_address;
 
 /// A host that can be picked.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -208,6 +210,36 @@ impl Sidebar {
         self.hosts.extend(outside.map(|(entry, _)| entry.clone()));
     }
 
+    /// The tag of a target. For a screen that is also the tag of a listed host
+    /// of the same name or address; production wins, whatever else names the
+    /// host.
+    pub(crate) fn tag_for(&self, target: &Target, tag: &str) -> String {
+        let Some(host) = remote::host_of(&target.host).map(remote::normal) else {
+            return tag.to_owned();
+        };
+        if is_production(tag) {
+            return tag.to_owned();
+        }
+        let listed: Vec<&str> = self
+            .hosts
+            .iter()
+            .filter(|h| {
+                [&h.name, &h.address]
+                    .iter()
+                    .any(|n| remote::normal(n) == host)
+            })
+            .map(|h| h.tag.as_str())
+            .filter(|tag| !tag.is_empty())
+            .collect();
+        let first = (!tag.is_empty()).then_some(tag).or(listed.first().copied());
+        let found = listed
+            .iter()
+            .copied()
+            .find(|tag| is_production(tag))
+            .or(first);
+        found.unwrap_or_default().to_owned()
+    }
+
     /// Draw the list; returns what was asked to be opened.
     pub fn ui(&mut self, ui: &mut Ui, texts: &Texts) -> Option<(Target, String)> {
         let mut chosen = None;
@@ -295,17 +327,30 @@ impl Sidebar {
                                 if ui.small_button(star).clicked() {
                                     self.toggled = Some(host.name.clone());
                                 }
-                                if ui.button(&host.name).on_hover_text(&host.address).clicked() {
+                                let button = ui.button(&host.name).on_hover_text(&host.address);
+                                let mut screen = false;
+                                if cfg!(feature = "vnc") {
+                                    button.context_menu(|ui| {
+                                        screen = ui.button(texts.vnc_open).clicked();
+                                    });
+                                }
+                                if button.clicked() || screen {
                                     let outside = index.checked_sub(first).and_then(|at| {
                                         let outside = self.imported.iter().chain(&self.netbox);
                                         outside.chain(&self.shared).nth(at)
                                     });
-                                    self.picked = outside.map(|_| host.name.clone());
+                                    // A screen target holds the address too.
+                                    self.picked =
+                                        (outside.is_some() || screen).then(|| host.name.clone());
                                     let outside = outside.map(|(_, target)| target.clone());
-                                    let target = outside.unwrap_or_else(|| Target {
+                                    let mut target = outside.unwrap_or_else(|| Target {
                                         host: host.name.clone(),
                                         ..Target::default()
                                     });
+                                    if screen {
+                                        // The port stays: it is that of SSH.
+                                        target.host = vnc_address::tunnelled(&target.host);
+                                    }
                                     chosen = Some((target, host.tag.clone()));
                                 }
                             });

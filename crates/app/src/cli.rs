@@ -67,8 +67,19 @@ fn connect(destination: &str, options: &[&str]) -> Option<Command> {
     Some(Command::Connect(target))
 }
 
-/// `[user@]host`.
+/// `[user@]host`; for a screen also `vnc://`, `vnc+direct://` and `rdp://`,
+/// with the user before or after the scheme; `telnet://` and `serial:` without
+/// a user.
 pub fn destination_of(text: &str) -> Option<Target> {
+    if let Some(screen) = crate::remote::destination(text) {
+        return screen;
+    }
+    if let Some(line) = crate::console_session::destination(text) {
+        return line.map(|host| Target {
+            host,
+            ..Target::default()
+        });
+    }
     let (user, host) = match text.rsplit_once('@') {
         Some((user, host)) if !user.is_empty() => (Some(user.to_owned()), host),
         Some(_) => return None,

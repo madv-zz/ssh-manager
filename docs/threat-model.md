@@ -22,8 +22,8 @@ Version for the basics phase. It is updated at the end of every block.
 | A hostile SFTP server names a file so that it lands elsewhere or looks like something else | a name must be one ordinary file name; control and direction characters are refused for local files and replaced on screen | names that only look alike (other alphabets) |
 | A hostile SFTP server sends an endless directory or file | at most 100,000 names; a file longer than announced is refused | a server can announce a huge file and fill the disk; the user sees the progress and can cancel |
 | A broken-off download passes for the whole file | written to a `.part` file and renamed only when the announced size has arrived; an existing file is not replaced unasked | the content is as true as the server: nothing compares it to the original; on FAT a crash at the last step can leave an empty file |
-| A hostile VNC server sends huge or broken screens, texts or nonsense | at most 16,777,216 pixels, 1 MiB of clipboard, bounded rectangles per update; time limits while logging in and within a message; parser fuzzed | a server can keep a connection busy by sending very slowly; the user can close it. The VNC screen itself has no window yet |
-| Someone on the way reads or changes a VNC session | through SSH by default; a direct connection has to be chosen | a direct connection is unprotected, and its password scheme is weak (`compliance.md`) |
+| A hostile VNC server sends huge or broken screens, texts or nonsense | at most 16,777,216 pixels, 1 MiB of clipboard, bounded rectangles per update; time limits while logging in and within a message; parser fuzzed | a server can keep a connection busy by sending very slowly; the user can close it. One picture is under way at a time, cut into small textures |
+| Someone on the way reads or changes a VNC session | through SSH by default; a direct connection has to be chosen, is asked about and stays marked | a direct connection is unprotected, and its password scheme is weak (`compliance.md`) |
 | A broken-off upload passes for the whole file, or overwrites another | written to a new `.part` file, opened exclusively, renamed only when the server reports the full size; replaced only when asked, only an ordinary file and only in one step; a local link is not followed | the content is as true as the server's answers; a lost connection leaves the `.part` file behind; the directories of the path are followed as the server has them |
 | Renaming or removing on the server hits more than was meant | no recursion: a directory must be empty; a path ending in a slash is refused and links are renamed or removed themselves; a new name is one file name and must be free; what is removed is looked up first and checked again | SFTP has no way to check and act in one step, so the server, or someone else on it, can still swap something in between |
 | A forward from a configuration file opens a way in to others | loopback unless the line names another address, which is reported as exposed; a SOCKS proxy only on loopback; names to listen on are not looked up | nothing shows the warning yet (no screen); a silently dead network is only noticed when the SSH connection ends |
@@ -122,7 +122,13 @@ limited in number, length and compiled size.
 ## Remote Desktop (only with the `rdp` feature)
 
 - An unknown or changed certificate is refused before anything is sent inside
-  TLS; NTLM only when the caller allows it.
+  TLS; NTLM only when the caller allows it. In the program a changed
+  certificate cannot be accepted by answering a question.
+- With the clipboard ticked, the server can replace the local clipboard while
+  its tab is shown, also in a pane beside the one with the keyboard.
+- The picture is limited to 4096 by 4096 pixels. No key or click is sent while
+  a dialog or the lock screen is up, or another tab or pane has the keyboard
+  (the same for VNC).
 - The login library keeps copies of the password that are not wiped, and uses
   cryptography outside the FIPS module.
 - It brings unmaintained and unsound parts (see `.cargo/audit.toml`); a panic

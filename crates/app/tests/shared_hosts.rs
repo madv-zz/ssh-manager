@@ -182,6 +182,7 @@ fn environment(dir: &Dir, config: &str) -> Environment {
         keys: Vec::new(),
         passwords: Vec::new(),
         exceptions: Vec::new(),
+        vnc_exceptions: Vec::new(),
     }
 }
 
@@ -282,4 +283,25 @@ fn a_list_allows_no_old_algorithms_by_itself() {
         plan.hops[0].security,
         ssh::Security::from(ssh::Policy::Strict)
     );
+}
+
+/// #196: each server on the way gets the keepalive configured for it.
+#[test]
+fn the_configured_keepalive_reaches_each_hop() {
+    let dir = Dir::new("alive");
+    let environment = environment(
+        &dir,
+        "Host far.example.com\n ProxyJump near.example.com\n ServerAliveInterval 5\n ServerAliveCountMax 2\n",
+    );
+    let target = Target {
+        host: "far.example.com".to_owned(),
+        ..Target::default()
+    };
+    let plan = planned(&target, &environment).expect("plan");
+    assert_eq!(plan.hops[0].keepalive, ssh::KeepAlive::default());
+    assert_eq!(
+        plan.hops[1].keepalive,
+        ssh::KeepAlive::configured(Some(5), Some(2))
+    );
+    assert!(plan.unused.is_empty());
 }

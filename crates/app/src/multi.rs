@@ -51,12 +51,12 @@ pub struct Multi {
 
 /// A session that can be typed into.
 fn live(view: &View) -> bool {
-    view.session.is_some() && !view.ended && view.question.is_none()
+    !view.screen && view.session.is_some() && !view.ended && view.question.is_none()
 }
 
 /// The box beside a tab that makes it a receiver.
 pub(crate) fn tick_box(ui: &mut Ui, tab: &mut Tab, texts: &Texts) {
-    if tab.view.session.is_none() || tab.view.ended {
+    if tab.view.screen || tab.view.session.is_none() || tab.view.ended {
         tab.view.multi.off();
         return;
     }

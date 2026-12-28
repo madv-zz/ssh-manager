@@ -25,6 +25,9 @@ pub struct KeysWindow {
     deleting: Option<usize>,
     new_password: StoredPassword,
     new_exception: Exception,
+    new_vnc_exception: Exception,
+    #[cfg(feature = "rdp")]
+    new_ntlm: Exception,
     master: String,
     master_again: String,
     key_file: String,
@@ -69,8 +72,29 @@ impl KeysWindow {
                         ui.separator();
                         changed |= self.passwords(ui, data, texts);
                         ui.separator();
-                        changed |= self.exceptions(ui, data, texts);
+                        changed |= self.exceptions(ui, data, texts, false);
+                        if cfg!(feature = "vnc") {
+                            changed |= self.exceptions(ui, data, texts, true);
+                        }
                         ui.separator();
+                        #[cfg(feature = "rdp")]
+                        {
+                            let new = &mut self.new_ntlm;
+                            if let Some(note) =
+                                crate::desktop::ntlm_exceptions(ui, &mut data.ntlm, new, texts)
+                            {
+                                data.note(note);
+                                changed = true;
+                            }
+                            let list = &mut data.certificates;
+                            if let Some(note) =
+                                crate::desktop::remembered_certificates(ui, list, texts)
+                            {
+                                data.note(note);
+                                changed = true;
+                            }
+                            ui.separator();
+                        }
                         changed |= self.vault(ui, storage, texts);
                     });
             });
@@ -215,11 +239,20 @@ impl KeysWindow {
         changed
     }
 
-    fn exceptions(&mut self, ui: &mut Ui, data: &mut Data, texts: &Texts) -> bool {
+    /// One of the two lists: old SSH algorithms and telnet, or VNC passwords.
+    fn exceptions(&mut self, ui: &mut Ui, data: &mut Data, texts: &Texts, vnc: bool) -> bool {
+        let (list, new, title, kind) = if vnc {
+            let new = &mut self.new_vnc_exception;
+            (&mut data.vnc_exceptions, new, texts.vnc_exceptions, "VNC ")
+        } else {
+            let new = &mut self.new_exception;
+            (&mut data.exceptions, new, texts.exceptions, "")
+        };
+        let mut note = None;
         let today = date::date(date::now());
         let mut delete = None;
-        ui.strong(texts.exceptions);
-        for (index, exception) in data.exceptions.iter().enumerate() {
+        let heading = ui.strong(title).id;
+        for (index, exception) in list.iter().enumerate() {
             ui.horizontal(|ui| {
                 let Exception {
                     hosts,
@@ -237,14 +270,14 @@ impl KeysWindow {
         }
         let mut changed = false;
         if let Some(index) = delete {
-            let gone = data.exceptions.remove(index);
-            data.note(format!("exception removed for {}", gone.hosts));
+            let gone = list.remove(index);
+            note = Some(format!("{kind}exception removed for {}", gone.hosts));
             changed = true;
         }
-        let new = &mut self.new_exception;
         ui.horizontal(|ui| {
             let field = |text| TextEdit::singleline(text).desired_width(140.0);
-            ui.add(field(&mut new.hosts).hint_text(texts.password_hosts_hint));
+            ui.add(field(&mut new.hosts).hint_text(texts.password_hosts_hint))
+                .labelled_by(heading);
             ui.add(field(&mut new.reason).hint_text(texts.exception_reason));
             ui.add(field(&mut new.until).hint_text(texts.exception_until));
             let complete = !new.hosts.trim().is_empty()
@@ -256,14 +289,17 @@ impl KeysWindow {
                 .clicked()
             {
                 let added = std::mem::take(new);
-                data.note(format!(
-                    "exception added for {} until {}: {}",
+                note = Some(format!(
+                    "{kind}exception added for {} until {}: {}",
                     added.hosts, added.until, added.reason
                 ));
-                data.exceptions.push(added);
+                list.push(added);
                 changed = true;
             }
         });
+        if let Some(note) = note {
+            data.note(note);
+        }
         changed
     }
 

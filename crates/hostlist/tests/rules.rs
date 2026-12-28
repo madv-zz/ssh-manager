@@ -63,3 +63,26 @@ fn reports_what_it_does_not_use_and_survives_odd_input() {
     assert_eq!(config.host_names().len(), 1);
     let _ = std::fs::remove_dir_all(home);
 }
+
+/// #196: the keepalive options are read, the first value wins.
+#[test]
+fn reads_the_keepalive_options() {
+    let text = "Host h\n  ServerAliveInterval 15\n  ServerAliveCountMax 4\nHost *\n  ServerAliveInterval 60\n  ServerAliveCountMax often\n";
+    let (home, file) = config_file("alive", text);
+    let config = Config {
+        file,
+        context: Context {
+            home: home.clone(),
+            local_user: "me".to_owned(),
+        },
+        exec: &|_| None,
+    };
+    let h = config.lookup("h", None, None);
+    assert_eq!(h.server_alive_interval, Some(15));
+    assert_eq!(h.server_alive_count_max, Some(4));
+    let other = config.lookup("other", None, None);
+    assert_eq!(other.server_alive_interval, Some(60));
+    assert_eq!(other.server_alive_count_max, None);
+    assert_eq!(other.notes.len(), 1);
+    let _ = std::fs::remove_dir_all(home);
+}

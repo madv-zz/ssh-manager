@@ -37,23 +37,47 @@ server is through SSH; a direct connection is a separate, explicit choice, with
 no fallback from one to the other. Without a password (the server listening on
 its own loopback interface) is the default.
 
+In the application `vnc://[user@]host[:port]` goes through SSH (also from the
+host list, right mouse button). `vnc+direct://host[:port]` is the direct,
+unencrypted connection: it asks before anything is sent and stays marked as
+not encrypted. The clipboard crosses only when a button is clicked, in either
+direction.
+
 **Exception: the VNC password scheme.** It encrypts a challenge with single DES
 and uses only the first 8 bytes of the password. It is not approved
 cryptography; the protocol fixes it. It is used only when the caller chooses it
 for that connection and the server offers nothing without a password. The DES
 implementation is the RustCrypto `des` crate, not the FIPS module. Do not rely on
-it for protection: the tunnel provides that. A reason and end date per host
-come with the exceptions of the profiles.
-## Remote Desktop (`rdp`, only with the `rdp` build feature; no screen yet)
+it for protection: the tunnel provides that. The application only asks for
+such a password when the vault holds a VNC password exception for the host,
+with a reason and an end date that has not passed. That list is separate from
+the exceptions for old SSH algorithms and telnet: neither grants the other. It is typed every time and not stored.
+
+## Remote Desktop (`rdp`, only with the `rdp` build feature)
 
 Only on request. Network Level Authentication (CredSSP) is required; NTLM only
 when allowed for that server. TLS 1.2 or 1.3 through `rustls` on the FIPS
 module. The server certificate is pinned on first use by its SHA-256; no
 credential is sent before it matches.
 
+In the program an unknown certificate is shown with its fingerprint and asked;
+Escape refuses. A certificate other than the remembered one is refused, as a
+changed SSH host key is, until the remembered one is removed in the vault. NTLM needs an exception of its own per host, with a
+reason and an end date, kept apart from the one for old algorithms; its use is
+written in the audit log. A password comes from the vault only from an entry
+whose hosts begin with `rdp://`, or is typed. The text clipboard is offered to
+the server only when ticked for that connection. Drives, printers and audio
+are not redirected.
+
+VNC and Remote Desktop tabs share the window with the terminals: only the
+pane with the keyboard sends input or asks a question, they take no part in
+sending to several sessions, a tab restored from the last time waits for a
+click, and "Wipe all" ends them with everything else.
+
 **The login itself does not use the FIPS module.** CredSSP, Kerberos and NTLM
 come from the `sspi` library and RustCrypto, including MD4, MD5 and RC4 for
 NTLM.
+
 ## Releases and updates
 
 Releases are built by GitHub Actions from a tag, with checksums, a CycloneDX

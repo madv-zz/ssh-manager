@@ -47,9 +47,14 @@ egui-winit = { version = "0.34", default-features = false, features = ["clipboar
 tokio = { version = "1", default-features = false, features = ["rt", "macros", "sync", "process", "io-util", "net", "time"] }
 
 [dev-dependencies]
-# Certificates and TLS for the fake NetBox; both are part of the program.
+# Certificates and TLS for the fake NetBox and Remote Desktop server; both are part of the program.
 rustls = { version = "0.23", default-features = false, features = ["std", "tls12", "fips"] }
 aws-lc-rs = { version = "1.20", default-features = false, features = ["fips"] }
 serial2 = { version = "0.2", default-features = false, features = ["unix"] }
 russh = { version = "0.67.1", default-features = false, features = ["aws-lc-rs"] }
 egui_kittest = { version = "0.34", default-features = false }
+# The fake server of the Remote Desktop tests (crates/rdp/tests/support).
+ironrdp = { version = "0.19", default-features = false, features = ["connector", "session", "input", "graphics", "cliprdr", "displaycontrol", "dvc", "svc", "pdu", "core"] }
+ironrdp-acceptor = "0.14"
+ironrdp-tokio = { version = "0.14", default-features = false }
+tokio-rustls = { version = "0.26", default-features = false, features = ["tls12"] }

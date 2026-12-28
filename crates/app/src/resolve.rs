@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use hostlist::ssh_config::{Config, Context, Settings, expand_home};
-use ssh::{Policy, Security};
+use ssh::{KeepAlive, Policy, Security};
 
 use crate::cli::{Target, destination_of};
 use crate::console_session;
@@ -31,6 +31,7 @@ pub struct Environment {
     pub keys: Vec<StoredKey>,
     pub passwords: Vec<StoredPassword>,
     pub exceptions: Vec<Exception>,
+    pub vnc_exceptions: Vec<Exception>,
 }
 
 impl Environment {
@@ -50,6 +51,7 @@ impl Environment {
             keys: Vec::new(),
             passwords: Vec::new(),
             exceptions: Vec::new(),
+            vnc_exceptions: Vec::new(),
         }
     }
 }
@@ -74,6 +76,7 @@ pub struct Hop {
     /// Where the SSH agent listens, if it may be used.
     pub agent: Option<String>,
     pub security: Security,
+    pub keepalive: KeepAlive,
     /// Content of the `known_hosts` files, and the name to look up in it.
     pub known_hosts: String,
     pub known_as: (String, u16),
@@ -301,6 +304,10 @@ fn hop(environment: &Environment, target: &Target, settings: &Settings) -> Hop {
         agent,
         security,
         needs_exception,
+        keepalive: KeepAlive::configured(
+            settings.server_alive_interval,
+            settings.server_alive_count_max,
+        ),
         known_hosts: known_hosts(&files) + &environment.known_hosts,
         known_as,
         keys_first: keys_for(&environment.keys, &target.host, &tag),
@@ -338,9 +345,17 @@ fn security(settings: &Settings) -> Security {
 
 /// Whether an exception that has not ended names this host.
 pub fn excepted(environment: &Environment, host: &str, tag: &str) -> bool {
+    current(&environment.exceptions, host, tag)
+}
+
+/// The same for the VNC password, which has a list of its own.
+pub fn vnc_excepted(environment: &Environment, host: &str, tag: &str) -> bool {
+    current(&environment.vnc_exceptions, host, tag)
+}
+
+fn current(exceptions: &[Exception], host: &str, tag: &str) -> bool {
     let today = date::date(date::now());
-    environment
-        .exceptions
+    exceptions
         .iter()
         .any(|e| names(&e.hosts, host, tag) && date::is_date(&e.until) && e.until >= today)
 }
@@ -436,9 +451,17 @@ pub fn shell(command: &str) -> (&'static str, [&str; 2]) {
     }
 }
 
+/// Without this a console program we start opens a window of its own when we
+/// have no console ourselves.
+#[cfg(windows)]
+pub(crate) const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
 fn run_check(command: &str) -> bool {
     let (program, args) = shell(command);
-    std::process::Command::new(program)
+    let mut check = std::process::Command::new(program);
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut check, CREATE_NO_WINDOW);
+    check
         .args(args)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())

@@ -38,6 +38,9 @@ pub struct Settings {
     pub ciphers: Option<String>,
     pub macs: Option<String>,
     pub public_key_algorithms: Option<String>,
+    /// `ServerAliveInterval` in seconds and `ServerAliveCountMax`.
+    pub server_alive_interval: Option<u32>,
+    pub server_alive_count_max: Option<u32>,
     pub local_forwards: Vec<String>,
     pub remote_forwards: Vec<String>,
     pub dynamic_forwards: Vec<String>,
@@ -363,6 +366,18 @@ impl Lookup<'_, '_> {
                     set(&mut s.proxy_command, rest());
                 }
             }
+            "serveraliveinterval" => match first.parse() {
+                Ok(seconds) => {
+                    s.server_alive_interval.get_or_insert(seconds);
+                }
+                Err(_) => return false,
+            },
+            "serveralivecountmax" => match first.parse() {
+                Ok(count) => {
+                    s.server_alive_count_max.get_or_insert(count);
+                }
+                Err(_) => return false,
+            },
             "kexalgorithms" => set(&mut s.kex_algorithms, first.clone()),
             "hostkeyalgorithms" => set(&mut s.host_key_algorithms, first.clone()),
             "ciphers" => set(&mut s.ciphers, first.clone()),

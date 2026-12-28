@@ -306,3 +306,36 @@ fn a_pasted_block_can_go_line_by_line() {
     assert_eq!(harness.state().lines.text, "a\nb\n");
     assert_eq!(drain(&mut typed), "");
 }
+
+/// Telnet and serial take no user name. What names one of them is never read
+/// as an SSH destination.
+#[test]
+fn telnet_and_serial_are_never_taken_for_ssh() {
+    let typed = |text: &str| cli::destination_of(text).map(|t| (t.user, t.host));
+    let plain = |host: &str| Some((None, host.to_owned()));
+    for (text, host) in [
+        ("telnet://sw1", "telnet://sw1"),
+        ("TELNET://sw1:2007", "telnet://sw1:2007"),
+        ("telnet://[2001:db8::1]:99", "telnet://[2001:db8::1]:99"),
+        ("serial:/dev/ttyUSB0@115200", "serial:/dev/ttyUSB0@115200"),
+        ("Serial:COM3", "serial:COM3"),
+    ] {
+        assert_eq!(typed(text), plain(host), "{text}");
+    }
+    for wrong in [
+        "telnet://admin@sw1",
+        "admin@telnet://sw1",
+        "admin@TELNET://sw1",
+        "ssh://telnet://sw1",
+        "admin@telnet:sw1",
+        "admin@serial:COM3",
+        "telnet:sw1",
+        "telnet://",
+        "telnet://-x",
+        "telnet://sw1:0",
+        "serial:",
+        "serial:COM3@fast",
+    ] {
+        assert_eq!(typed(wrong), None, "{wrong}");
+    }
+}

@@ -8,6 +8,9 @@ exec dev/run.sh sh -ec '
     cargo fmt --all --check
     cargo clippy --workspace --all-targets --locked -- -D warnings
     cargo test --workspace --locked
+    # Remote Desktop is off by default; its screen is checked on its own.
+    cargo clippy -p ssh-manager --features rdp --all-targets --locked -- -D warnings
+    cargo test -p ssh-manager --features rdp --locked
     cargo deny check
     cargo audit --deny warnings
     scripts/build-release.sh

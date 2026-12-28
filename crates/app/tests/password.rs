@@ -133,6 +133,7 @@ fn environment(passwords: Vec<StoredPassword>) -> Environment {
         keys: Vec::new(),
         passwords,
         exceptions: Vec::new(),
+        vnc_exceptions: Vec::new(),
     }
 }
 

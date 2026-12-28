@@ -82,7 +82,8 @@ impl std::fmt::Debug for StoredKey {
     }
 }
 
-/// A password for the login prompt of the SSH protocol, nothing else.
+/// A password for the login prompt of the SSH protocol, or for Remote Desktop
+/// when its hosts begin with `rdp://`; nothing else.
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct StoredPassword {
@@ -110,6 +111,16 @@ pub struct Exception {
     pub reason: String,
     /// The last day it counts, `YYYY-MM-DD` in UTC.
     pub until: String,
+}
+
+/// The certificate the user accepted for a Remote Desktop server.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Certificate {
+    /// `host:port`.
+    pub host: String,
+    /// `SHA256:` and the digits.
+    pub fingerprint: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -156,6 +167,12 @@ pub struct Data {
     pub keys: Vec<StoredKey>,
     pub passwords: Vec<StoredPassword>,
     pub exceptions: Vec<Exception>,
+    /// Hosts whose VNC server may be given a VNC password; nothing else.
+    pub vnc_exceptions: Vec<Exception>,
+    /// Hosts for which Remote Desktop may log in with NTLM.
+    pub ntlm: Vec<Exception>,
+    /// Remote Desktop certificates the user chose to remember.
+    pub certificates: Vec<Certificate>,
     pub log: Vec<Entry>,
     pub favourites: Vec<String>,
     pub recent: Vec<String>,

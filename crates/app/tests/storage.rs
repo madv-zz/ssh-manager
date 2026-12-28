@@ -10,7 +10,7 @@ use egui_kittest::kittest::Queryable;
 use ssh_manager::cli::Target;
 use ssh_manager::prefs::{Language, Prefs, Profile};
 use ssh_manager::session::Session;
-use ssh_manager::storage::{Appearance, Storage};
+use ssh_manager::storage::{Appearance, Certificate, Exception, Storage};
 use ssh_manager::workspace::Workspace;
 use tokio::sync::{mpsc, watch};
 
@@ -386,4 +386,34 @@ fn sessions_of_named_hosts_are_logged() {
     assert_eq!(files.len(), 1);
     let bytes = fs::read(files[0].path()).expect("read");
     assert!(!bytes.windows(7).any(|w| w == b"display"), "readable");
+}
+
+/// The exception lists and certificates of the screens survive a save.
+#[test]
+fn what_screens_add_to_the_vault_is_kept() {
+    let dir = Dir::new("screens");
+    let data = dir.0.join("data");
+    let mut storage = Storage::create(&data, &PASSWORD).expect("create");
+    let exception = |hosts: &str| Exception {
+        hosts: hosts.to_owned(),
+        reason: "old box".to_owned(),
+        until: "2999-01-01".to_owned(),
+    };
+    let certificate = Certificate {
+        host: "win.example.com:3389".to_owned(),
+        fingerprint: "SHA256:00".to_owned(),
+    };
+    storage
+        .data
+        .vnc_exceptions
+        .push(exception("vnc.example.com"));
+    storage.data.ntlm.push(exception("win.example.com"));
+    storage.data.certificates.push(certificate.clone());
+    storage.save(Prefs::default()).expect("save");
+    drop(storage);
+
+    let kept = Storage::open(&data, &PASSWORD).expect("open").data;
+    assert_eq!(kept.vnc_exceptions, [exception("vnc.example.com")]);
+    assert_eq!(kept.ntlm, [exception("win.example.com")]);
+    assert_eq!(kept.certificates, [certificate]);
 }
