@@ -8,7 +8,7 @@ test reads the server's log and fails on any name that is not on the list.
 | Use | Algorithms |
 |---|---|
 | Key exchange | ECDH P-256 and P-384, DH group 16 (SHA-512), group 14 (SHA-256) |
-| Host and user keys | Ed25519, ECDSA P-256/P-384, RSA with SHA-2 and at least 3072 bits |
+| Host and user keys | Ed25519, ECDSA P-256/P-384/P-521, RSA with SHA-2 and at least 3072 bits |
 | Encryption | AES-GCM, AES-CTR |
 | Integrity | HMAC-SHA-2 |
 

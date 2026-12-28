@@ -29,13 +29,16 @@ const KEX: [kex::Name; 4] = [
 ];
 const OLD_KEX: [kex::Name; 2] = [kex::DH_G14_SHA1, kex::DH_G1_SHA1];
 
-const HOST_KEYS: [Algorithm; 5] = [
+const HOST_KEYS: [Algorithm; 6] = [
     Algorithm::Ed25519,
     Algorithm::Ecdsa {
         curve: EcdsaCurve::NistP256,
     },
     Algorithm::Ecdsa {
         curve: EcdsaCurve::NistP384,
+    },
+    Algorithm::Ecdsa {
+        curve: EcdsaCurve::NistP521,
     },
     Algorithm::Rsa {
         hash: Some(HashAlg::Sha512),

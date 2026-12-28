@@ -184,3 +184,15 @@ fn the_probe_program_runs_one_command_and_needs_a_known_host() {
         String::from_utf8_lossy(&out.stderr)
     );
 }
+
+#[tokio::test]
+async fn a_p521_host_key_is_accepted_by_the_strict_policy() {
+    let server = Server::start("", ("ecdsa", 521));
+    let out = login(&server, "ed25519", 0).await;
+    assert_eq!(out.expect("p521"), b"hello\n", "{}", server.log());
+    assert!(
+        server.log().contains("ecdsa-sha2-nistp521"),
+        "{}",
+        server.log()
+    );
+}
