@@ -8,6 +8,7 @@ use highlight::Highlighter;
 use termscreen::Terminal;
 use tokio::sync::oneshot;
 
+use crate::aliases::Typing;
 use crate::files_window::FilesWindow;
 use crate::lang::{Texts, fill};
 use crate::line_panel::LinePanel;
@@ -17,7 +18,7 @@ use crate::prefs::Prefs;
 use crate::session::{Event, Session};
 use crate::storage::{Data, StoredPassword};
 use crate::tunnel_window::Tunnels;
-use crate::{input, mouse, view};
+use crate::{mouse, view};
 
 pub const SCROLLBACK: usize = 10_000;
 /// Output handled per frame, so that the window keeps reacting during a flood.
@@ -70,6 +71,8 @@ pub struct View {
     /// The session ended; Enter may start a new one.
     pub ended: bool,
     pub lines: LinePanel,
+    /// The line being typed, for the command aliases.
+    pub typing: Typing,
     /// The file window of this session, when open.
     pub files: Option<Box<FilesWindow>>,
     pub tunnels: Tunnels,
@@ -137,6 +140,7 @@ impl Default for View {
             pointer: Pointer::default(),
             ended: false,
             lines: LinePanel::default(),
+            typing: Typing::default(),
             files: None,
             tunnels: Tunnels::default(),
             screen: false,
@@ -181,6 +185,8 @@ impl View {
         if let Some(session) = &self.session {
             let now = std::time::Instant::now();
             if let Some(bytes) = self.lines.tick(now) {
+                let bytes = self.typing.line(&self.terminal, self.lines.vendor, bytes);
+                self.typing.sent(&bytes);
                 let _ = session.input.send(bytes);
                 ui.ctx().request_repaint();
             }
@@ -291,6 +297,7 @@ impl View {
                 .inner;
             if let Some(bytes) = line {
                 self.repeat(Sent::Bytes(bytes.clone()));
+                let bytes = self.typing.line(&self.terminal, self.lines.vendor, bytes);
                 self.send(bytes);
             }
         }
@@ -396,7 +403,7 @@ impl View {
             return;
         }
         let cursor_keys = self.terminal.application_cursor_keys();
-        let bytes = input::to_bytes(&rest, held, cursor_keys);
+        let bytes = self.typing.encode(&rest, held, cursor_keys);
         if !bytes.is_empty() {
             // Typing by hand and sending lines do not mix.
             self.lines.pause();
@@ -415,6 +422,7 @@ impl View {
     pub(crate) fn send(&mut self, bytes: Vec<u8>) {
         if let Some(session) = &self.session {
             self.terminal.scroll_to_newest();
+            self.typing.sent(&bytes);
             let _ = session.input.send(bytes);
         }
     }
@@ -527,6 +535,7 @@ impl View {
                 Event::Output(bytes) => {
                     handled += bytes.len();
                     self.lines.output(&bytes);
+                    self.typing.output(&bytes);
                     if let Some(log) = &mut self.log
                         && let Err(error) = log.write(&bytes)
                     {
@@ -585,6 +594,7 @@ impl View {
                     self.question = None;
                     self.ended = true;
                     self.lines.disconnected();
+                    self.typing.reset();
                     #[cfg(feature = "vnc")]
                     if let Some(vnc) = &mut self.vnc {
                         vnc.ended();

@@ -149,6 +149,11 @@ impl Terminal {
         self.term.mode().contains(TermMode::APP_CURSOR)
     }
 
+    /// A full-screen program, such as an editor, is showing.
+    pub fn alternate_screen(&self) -> bool {
+        self.term.mode().contains(TermMode::ALT_SCREEN)
+    }
+
     /// The text of one row on screen, without trailing spaces.
     pub fn row_text(&self, row: usize) -> String {
         let text: String = self.runs(row).iter().map(|run| run.text.as_str()).collect();

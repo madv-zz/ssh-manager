@@ -232,6 +232,29 @@ written as `{{name}}` are asked for. Choosing a command puts it in the line pane
 nothing is sent until you do that. Under **Shared commands** you can read a
 [command file](shared-lists.md#shared-commands) and accept its commands.
 
+### Command aliases
+
+One way of typing for several vendors. **Settings, Command aliases**: tick
+**Replace aliases on Enter** (off by default). Each alias has a command per device
+type; the starter set has read-only `show` commands such as `sh ip route`, which
+becomes `display ip routing-table` on Huawei and H3C, `show route` on Juniper and
+`show ip route` on Cisco. Change, add or remove them, or **Restore starter set**.
+They are kept in the vault; shared lists cannot add them.
+
+The device type is the one used for sending line by line (tag or profile). On
+Enter, the program erases what you typed and sends the command; the device shows
+it. That only happens when the line on screen is exactly its command prompt
+followed by the alias, and you typed exactly that. Otherwise the line goes as you
+typed it: for an unknown type or an empty field, when the echo has not arrived
+yet, at a password or yes/no question, in a pager or a full-screen program, and
+after arrows, history or Tab completion. Lines sent one by one are translated too,
+but not while several sessions get them. With multi-send every session gets the
+command for its own type, or, if one of them cannot be translated safely, none is.
+
+Juniper completes words when you press Space, so the line no longer matches what
+you typed and nothing is replaced. `set cli complete-on-space off` on the device
+turns that off for the session.
+
 ## Files (SFTP)
 
 With an SSH session open, click **Files**. **Up**, **Home**, **Refresh** and

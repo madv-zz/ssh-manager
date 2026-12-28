@@ -246,6 +246,31 @@ het regelpaneel; er wordt niets verstuurd tot je dat zelf doet. Onder **Gedeelde
 commando's** lees je een [commandobestand](shared-lists.md#shared-commands) en
 accepteer je de commando's.
 
+### Commando-aliassen
+
+Eén manier van typen voor meerdere merken. **Instellingen, Commando-aliassen**:
+vink **Aliassen vervangen bij Enter** aan (standaard uit). Elke alias heeft een
+commando per apparaattype; de startset bevat alleen-lezen `show`-commando's zoals
+`sh ip route`, dat `display ip routing-table` wordt op Huawei en H3C, `show route`
+op Juniper en `show ip route` op Cisco. Je kunt ze wijzigen, toevoegen en
+verwijderen, of **Startset herstellen**. Ze staan in de kluis; gedeelde lijsten
+kunnen ze niet toevoegen.
+
+Het apparaattype is hetzelfde als voor regel voor regel versturen (tag of
+profiel). Bij Enter wist het programma wat je typte en stuurt het commando; het
+apparaat laat dat zien. Dat gebeurt alleen als de regel op het scherm precies de
+commandoprompt met daarachter de alias is, en je precies dat getypt hebt. Anders
+gaat de regel zoals je hem typte: bij een onbekend type of een leeg veld, als de
+echo er nog niet is, bij een wachtwoord- of ja/nee-vraag, in een pager of een
+schermvullend programma, en na pijltjes, historie of aanvullen met Tab. Regels
+die een voor een verstuurd worden, worden ook vertaald, maar niet als meerdere
+sessies ze krijgen. Bij multi-send krijgt elke sessie het commando voor haar
+eigen type, of, als er een niet veilig vertaald kan worden, geen enkele.
+
+Juniper vult woorden aan bij een spatie, waardoor de regel niet meer is wat je
+typte en er niets vervangen wordt. `set cli complete-on-space off` op het apparaat
+zet dat voor de sessie uit.
+
 ## Bestanden (SFTP)
 
 Klik bij een open SSH-sessie op **Bestanden**. Met **Omhoog**, **Thuismap**,

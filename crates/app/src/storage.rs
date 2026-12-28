@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use vault::Vault;
 use zeroize::Zeroizing;
 
+use crate::aliases::Aliases;
 use crate::date;
 use crate::imported::SavedHost;
 use crate::netbox_source::NetboxData;
@@ -212,6 +213,8 @@ pub struct Data {
     pub key_files: Vec<Made>,
     /// Defaults for groups of hosts, in the user's order.
     pub profiles: Vec<HostProfile>,
+    /// Command aliases per device type, and whether they are on.
+    pub aliases: Aliases,
 }
 
 /// One shared list: where it is and what the user decided about it.

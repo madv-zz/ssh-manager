@@ -7,6 +7,7 @@ use egui::{CentralPanel, Color32, ComboBox, Key, Modifiers, Panel, RichText, The
 use hostlist::ssh_config::{Config, Context, Settings};
 use linesender::Vendor;
 
+use crate::aliases_window::AliasesWindow;
 use crate::cli::Target;
 use crate::files_window::FilesWindow;
 use crate::gate::{Choice, Gate, describe};
@@ -89,6 +90,7 @@ pub struct Workspace {
     pub shared: SharedWindow,
     pub netbox: NetboxWindow,
     pub profiles: ProfilesWindow,
+    pub aliases: AliasesWindow,
     pub panes: Panes,
     multi: Multi,
     /// The layout of the last time is back, or there was none.
@@ -127,6 +129,7 @@ impl Workspace {
             shared: SharedWindow::default(),
             netbox: NetboxWindow::default(),
             profiles: ProfilesWindow::default(),
+            aliases: AliasesWindow::default(),
             panes: Panes::default(),
             multi: Multi::default(),
             restored: false,
@@ -304,6 +307,7 @@ impl Workspace {
             || self.shared.open
             || self.netbox.open
             || self.profiles.open
+            || self.aliases.open
             || self.updates.open
             || self.wipe.open;
         for tab in &mut self.tabs {
@@ -371,6 +375,8 @@ impl Workspace {
         self.panes.sync(self.active, self.tabs.len());
         let (tabs, texts) = (&mut self.tabs, self.prefs.texts());
         self.multi.prepare(ui, tabs, self.active, texts);
+        let data = self.storage.as_ref().map(|storage| &storage.data);
+        crate::aliases::prepare(data, tabs, self.active);
         if !self.tabs.is_empty() {
             self.show_panes(ui);
             self.multi.apply(ui, &mut self.tabs, self.active, texts);
@@ -415,6 +421,7 @@ impl Workspace {
         }
         self.show_netbox(ui);
         self.show_profiles(ui);
+        self.show_aliases(ui);
         self.updates.show(ui, self.prefs.texts());
         self.show_wipe(ui);
         if std::mem::take(&mut self.keys.lock) {
@@ -473,6 +480,7 @@ impl Workspace {
         drop(storage);
         for tab in &mut self.tabs {
             tab.view.multi.off();
+            tab.view.typing.forget();
             tab.view.release_screen();
             tab.view.tunnels.lock();
             #[cfg(feature = "rdp")]
@@ -488,6 +496,7 @@ impl Workspace {
         self.shared = SharedWindow::default();
         self.netbox = NetboxWindow::default();
         self.profiles = ProfilesWindow::default();
+        self.aliases = AliasesWindow::default();
         self.wipe.forget();
         self.sidebar.set_imported(&[]);
         self.sidebar.set_netbox(&[]);
@@ -568,6 +577,15 @@ impl Workspace {
         {
             let hosts = &self.sidebar.hosts;
             self.dirty |= self.profiles.show(ui, &mut storage.data, hosts, texts);
+        }
+    }
+
+    fn show_aliases(&mut self, ui: &Ui) {
+        let texts = self.prefs.texts();
+        if let Some(storage) = &mut self.storage
+            && self.aliases.open
+        {
+            self.dirty |= self.aliases.show(ui, &mut storage.data.aliases, texts);
         }
     }
 
@@ -895,6 +913,9 @@ impl Workspace {
             }
             if self.storage.is_some() && ui.button(texts.profiles).clicked() {
                 self.profiles.open = true;
+            }
+            if self.storage.is_some() && ui.button(texts.aliases).clicked() {
+                self.aliases.open = true;
             }
             if self.storage.is_some() && ui.button(texts.import_hosts).clicked() {
                 self.import.open = true;

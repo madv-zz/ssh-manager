@@ -593,4 +593,9 @@ texts! {
     size_small: "Small", "Klein";
     size_normal: "Normal", "Normaal";
     size_large: "Large", "Groot";
+    aliases: "Command aliases", "Commando-aliassen";
+    aliases_explain: "Type one command for several vendors. On Enter, a line that is exactly an alias at a command prompt is replaced by the command for the device type. An empty field sends what you typed.", "Typ één commando voor meerdere merken. Bij Enter wordt een regel die precies een alias is, aan een commandoprompt, vervangen door het commando voor het apparaattype. Een leeg veld stuurt wat je typte.";
+    aliases_on: "Replace aliases on Enter", "Aliassen vervangen bij Enter";
+    alias_typed: "Alias", "Alias";
+    aliases_restore: "Restore starter set", "Startset herstellen";
 }

@@ -9,7 +9,6 @@ use std::time::Instant;
 
 use egui::{Event, Modifiers, Panel, RichText, Ui, WidgetInfo, WidgetType};
 
-use crate::input;
 use crate::lang::{Texts, fill};
 use crate::window::{View, dialog};
 use crate::workspace::{PRODUCTION, Tab};
@@ -50,7 +49,7 @@ pub struct Multi {
 }
 
 /// A session that can be typed into.
-fn live(view: &View) -> bool {
+pub(crate) fn live(view: &View) -> bool {
     !view.screen && view.session.is_some() && !view.ended && view.question.is_none()
 }
 
@@ -76,7 +75,7 @@ pub(crate) fn tick_box(ui: &mut Ui, tab: &mut Tab, texts: &Texts) {
 }
 
 /// Every ticked tab with a session, by number.
-fn receivers(tabs: &[Tab]) -> Vec<usize> {
+pub(crate) fn receivers(tabs: &[Tab]) -> Vec<usize> {
     (0..tabs.len())
         .filter(|&i| tabs[i].view.multi.ticked && live(&tabs[i].view))
         .collect()
@@ -212,7 +211,7 @@ impl Multi {
                 let bytes = match sent {
                     Sent::Keys(events, held) => {
                         let cursor = view.terminal.application_cursor_keys();
-                        input::to_bytes(events, *held, cursor)
+                        view.typing.encode(events, *held, cursor)
                     }
                     Sent::Paste(text) => view.terminal.paste(text),
                     Sent::Bytes(bytes) => bytes.clone(),

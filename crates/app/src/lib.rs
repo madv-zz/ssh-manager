@@ -7,6 +7,8 @@ pub use vnc;
 /// The Remote Desktop client behind the Remote Desktop tabs.
 #[cfg(feature = "rdp")]
 pub use rdp;
+pub mod aliases;
+pub mod aliases_window;
 pub mod cli;
 pub mod console_session;
 pub mod date;
