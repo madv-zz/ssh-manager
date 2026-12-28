@@ -84,6 +84,9 @@ boven de terminal en een statusregel met de sessie en de grootte van de terminal
   **Profielen**, **Aliassen**, **Hosts importeren**, **Gedeelde lijst…** en **NetBox**.
 - **Help:** **Updates**, **Alles wissen** en de versie.
 
+De vensters hiervan (en Bestanden en Tunnels) zijn eigen vensters: je kunt ze
+overal neerzetten, ook op een ander scherm. De sluitknop van het systeem sluit ze.
+
 ## Verbinden
 
 Drie manieren:

@@ -17,11 +17,16 @@ impl AliasesWindow {
     pub fn show(&mut self, ui: &Ui, aliases: &mut Aliases, texts: &Texts) -> bool {
         let mut open = self.open;
         let mut save = false;
-        Window::new(texts.aliases)
-            .open(&mut open)
-            .collapsible(false)
-            .default_width(820.0)
-            .show(ui.ctx(), |ui| {
+        crate::detach::show(
+            ui,
+            "aliases",
+            texts.aliases,
+            [860.0, 560.0],
+            Window::new(texts.aliases)
+                .collapsible(false)
+                .default_width(820.0),
+            Some(&mut open),
+            |ui| {
                 ui.label(texts.aliases_explain);
                 save |= ui.checkbox(&mut aliases.on, texts.aliases_on).changed();
                 ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
@@ -37,7 +42,8 @@ impl AliasesWindow {
                         save = true;
                     }
                 });
-            });
+            },
+        );
         self.open = open;
         // Closing may come before a field gave up the keyboard.
         save |= self.edited && !open;

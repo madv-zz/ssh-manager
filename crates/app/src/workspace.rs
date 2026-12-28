@@ -9,6 +9,7 @@ use linesender::Vendor;
 
 use crate::aliases_window::AliasesWindow;
 use crate::cli::Target;
+use crate::detach::Desk;
 use crate::gate::{Choice, Gate, describe};
 use crate::import_window::ImportWindow;
 use crate::keys_window::KeysWindow;
@@ -385,6 +386,10 @@ impl Workspace {
                 let texts = tab.view.prefs.texts();
                 if let Some(files) = &mut tab.view.files {
                     files.show(ui, &tab.title, tab.production, texts);
+                    if files.closed {
+                        // Closing it cancels what it was doing.
+                        tab.view.files = None;
+                    }
                 }
             }
             None => {
@@ -451,6 +456,10 @@ impl Workspace {
         let by_wall = wall.elapsed().unwrap_or_default();
         let slept = by_wall.saturating_sub(idle) > SLEPT;
         let screen = self.screen_lock.as_ref().is_some_and(ScreenLock::take);
+        // Typing in a tool window counts too.
+        if Desk::used(ui.ctx()) {
+            self.active_at = (Instant::now(), SystemTime::now());
+        }
         let away = idle >= self.lock_after || slept || screen;
         // Also on the lock screen, where the overview can be asked for.
         if away && self.wipe.holds_secrets() {

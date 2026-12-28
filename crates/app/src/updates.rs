@@ -317,11 +317,17 @@ impl Updates {
             return;
         }
         let mut open = true;
-        Window::new(texts.update_title)
-            .open(&mut open)
-            .collapsible(false)
-            .default_width(520.0)
-            .show(ui.ctx(), |ui| self.contents(ui, texts));
+        crate::detach::show(
+            ui,
+            "updates",
+            texts.update_title,
+            [560.0, 420.0],
+            Window::new(texts.update_title)
+                .collapsible(false)
+                .default_width(520.0),
+            Some(&mut open),
+            |ui| self.contents(ui, texts),
+        );
         self.open = open;
     }
 

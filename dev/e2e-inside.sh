@@ -63,6 +63,14 @@ sleep 2
 shot 4-confirm
 xdotool key Escape
 sleep 1
+# A tool window is a window of its own: Help, then Updates.
+xdotool mousemove 156 12 click 1
+sleep 1
+xdotool mousemove 175 38 click 1
+sleep 3
+echo "windows: $(xdotool search --onlyvisible --name 'ssh-manager|updates' | wc -l)"
+shot 5-tool-window
+sleep 1
 ticks() { awk '{print $14+$15}' "/proc/$app/stat"; }
 before=$(ticks); sleep 10
 echo "idle processor ticks in 10 s: $(($(ticks) - before))"

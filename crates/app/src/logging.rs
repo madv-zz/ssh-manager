@@ -107,14 +107,19 @@ impl LogsWindow {
     pub fn show(&mut self, ui: &Ui, storage: &mut Storage, texts: &Texts) -> bool {
         let mut open = self.open;
         let mut changed = false;
-        Window::new(texts.session_logs)
-            .open(&mut open)
-            .collapsible(false)
-            .show(ui.ctx(), |ui| {
+        crate::detach::show(
+            ui,
+            "logs",
+            texts.session_logs,
+            [640.0, 480.0],
+            Window::new(texts.session_logs).collapsible(false),
+            Some(&mut open),
+            |ui| {
                 changed |= settings(ui, &mut storage.data, texts);
                 ui.separator();
                 self.list(ui, storage, texts);
-            });
+            },
+        );
         self.open = open;
         if !open {
             self.logs = None;

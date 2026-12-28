@@ -31,10 +31,14 @@ impl ProfilesWindow {
     pub fn show(&mut self, ui: &Ui, data: &mut Data, hosts: &[HostEntry], texts: &Texts) -> bool {
         let mut open = self.open;
         let mut changed = false;
-        Window::new(texts.profiles)
-            .open(&mut open)
-            .collapsible(false)
-            .show(ui.ctx(), |ui| {
+        crate::detach::show(
+            ui,
+            "profiles",
+            texts.profiles,
+            [640.0, 560.0],
+            Window::new(texts.profiles).collapsible(false),
+            Some(&mut open),
+            |ui| {
                 egui::ScrollArea::vertical()
                     .max_height(420.0)
                     .show(ui, |ui| {
@@ -43,7 +47,8 @@ impl ProfilesWindow {
                         ui.separator();
                         changed |= self.form(ui, data, hosts, texts);
                     });
-            });
+            },
+        );
         if !open {
             *self = Self::default();
         }

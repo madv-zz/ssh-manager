@@ -185,11 +185,17 @@ impl SharedWindow {
         }
         let mut changed = self.receive(data, texts);
         let mut open = self.open;
-        Window::new(texts.shared_title)
-            .open(&mut open)
-            .collapsible(false)
-            .default_width(620.0)
-            .show(ui.ctx(), |ui| changed |= self.contents(ui, data, texts));
+        crate::detach::show(
+            ui,
+            "shared",
+            texts.shared_title,
+            [660.0, 560.0],
+            Window::new(texts.shared_title)
+                .collapsible(false)
+                .default_width(620.0),
+            Some(&mut open),
+            |ui| changed |= self.contents(ui, data, texts),
+        );
         self.open = open;
         if !open {
             self.stage = Stage::Choosing;

@@ -63,10 +63,14 @@ impl KeysWindow {
     ) -> bool {
         let mut open = self.open;
         let mut changed = false;
-        Window::new(texts.keys)
-            .open(&mut open)
-            .collapsible(false)
-            .show(ui.ctx(), |ui| {
+        crate::detach::show(
+            ui,
+            "keys",
+            texts.keys,
+            [640.0, 560.0],
+            Window::new(texts.keys).collapsible(false),
+            Some(&mut open),
+            |ui| {
                 egui::ScrollArea::vertical()
                     .max_height(420.0)
                     .show(ui, |ui| {
@@ -110,7 +114,8 @@ impl KeysWindow {
                         }
                         changed |= self.vault(ui, storage, texts);
                     });
-            });
+            },
+        );
         self.open = open;
         if !open {
             self.passphrase.zeroize();

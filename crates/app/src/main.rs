@@ -1,7 +1,8 @@
 use std::io::IsTerminal;
+mod host;
+
 use std::process::ExitCode;
 
-use egui_software_backend::{SoftwareBackend, SoftwareBackendAppConfiguration};
 use ssh_manager::cli::{self, Command};
 use ssh_manager::prefs::Prefs;
 use ssh_manager::resolve::Environment;
@@ -13,14 +14,6 @@ use ssh_manager::tunnels::X11;
 use ssh_manager::window::View;
 use ssh_manager::wipe::{self, Places};
 use ssh_manager::workspace::{Tab, Workspace, tag_of};
-
-struct App(Workspace);
-
-impl egui_software_backend::App for App {
-    fn ui(&mut self, ui: &mut egui::Ui, _: &mut SoftwareBackend) {
-        self.0.ui(ui);
-    }
-}
 
 /// What to show when the window opens.
 #[derive(Clone)]
@@ -98,10 +91,8 @@ fn main() -> ExitCode {
 }
 
 fn run(start: Start) -> ExitCode {
-    let config = SoftwareBackendAppConfiguration::new()
-        .inner_size(Some(egui::vec2(1100.0, 640.0)))
-        .title(Some("ssh-manager".to_owned()));
-    let result = egui_software_backend::run_app_with_software_backend(config, move |context| {
+    let size = egui::vec2(1100.0, 640.0);
+    let result = host::run("ssh-manager", size, move |context| {
         let mut environment = Environment::of_this_user();
         let (wake, surroundings) = (context.clone(), environment.clone());
         let mut workspace = Workspace::new(Box::new(move |target, extras| {
@@ -158,7 +149,7 @@ fn run(start: Start) -> ExitCode {
                 workspace.open(target, &tag);
             }
         }
-        App(workspace)
+        Box::new(move |ui: &mut egui::Ui| workspace.ui(ui)) as host::Draw
     });
     match result {
         Ok(()) => ExitCode::SUCCESS,

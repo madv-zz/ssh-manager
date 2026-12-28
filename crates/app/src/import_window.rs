@@ -96,11 +96,17 @@ impl ImportWindow {
         self.receive(data, known);
         let mut open = self.open;
         let mut added = false;
-        Window::new(texts.import_title)
-            .open(&mut open)
-            .collapsible(false)
-            .default_width(560.0)
-            .show(ui.ctx(), |ui| added = self.contents(ui, data, texts));
+        crate::detach::show(
+            ui,
+            "import",
+            texts.import_title,
+            [600.0, 480.0],
+            Window::new(texts.import_title)
+                .collapsible(false)
+                .default_width(560.0),
+            Some(&mut open),
+            |ui| added = self.contents(ui, data, texts),
+        );
         self.open = open;
         if !open {
             self.state = State::Choosing;

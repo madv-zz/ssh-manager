@@ -86,10 +86,14 @@ impl WipeWindow {
         }
         let mut open = self.open;
         let mut go = false;
-        Window::new(texts.wipe_all)
-            .open(&mut open)
-            .collapsible(false)
-            .show(ui.ctx(), |ui| {
+        crate::detach::show(
+            ui,
+            "wipe",
+            texts.wipe_all,
+            [560.0, 520.0],
+            Window::new(texts.wipe_all).collapsible(false),
+            Some(&mut open),
+            |ui| {
                 ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
                     ui.label(texts.wipe_explain);
                     ui.monospace(directory.display().to_string());
@@ -111,7 +115,8 @@ impl WipeWindow {
                 if let Some(problem) = &self.problem {
                     ui.colored_label(ui.visuals().error_fg_color, problem);
                 }
-            });
+            },
+        );
         self.open = open;
         if !open {
             self.forget();

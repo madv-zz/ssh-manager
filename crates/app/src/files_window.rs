@@ -43,6 +43,8 @@ enum Question {
 }
 
 pub struct FilesWindow {
+    /// The user closed the window.
+    pub closed: bool,
     /// Keeps the windows of two tabs apart.
     id: u64,
     commands: mpsc::UnboundedSender<Command>,
@@ -89,6 +91,7 @@ impl FilesWindow {
             replies: from_session,
         });
         let mut window = Self {
+            closed: false,
             id: COUNTER.fetch_add(1, Ordering::Relaxed),
             commands,
             replies,
@@ -273,19 +276,22 @@ impl FilesWindow {
     pub fn show(&mut self, ui: &Ui, host: &str, production: bool, texts: &Texts) {
         self.receive(texts);
         let title = fill(texts.files_title, &[host]);
-        // No close button here: the button that opened it also closes it.
-        Window::new(title)
+        let window = Window::new(title.clone())
             .id(Id::new(("files", self.id)))
             .default_size([560.0, 340.0])
-            .default_pos([230.0, 70.0])
-            .show(ui.ctx(), |ui| {
-                if production {
-                    banner(ui, host, texts);
-                }
-                self.contents(ui, texts);
-            });
-        self.dropped(ui, texts);
-        self.ask(ui, host, production, texts);
+            .default_pos([230.0, 70.0]);
+        let key = format!("files {}", self.id);
+        // Inside the main window there is no close button: the button that
+        // opened it also closes it. A window of its own has the system's.
+        let size = [640.0, 480.0];
+        self.closed |= crate::detach::show(ui, &key, &title, size, window, None, |ui| {
+            if production {
+                banner(ui, host, texts);
+            }
+            self.contents(ui, texts);
+            self.dropped(ui, texts);
+            self.ask(ui, host, production, texts);
+        });
     }
 
     fn contents(&mut self, ui: &mut Ui, texts: &Texts) {

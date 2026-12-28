@@ -72,11 +72,14 @@ impl SnippetsWindow {
     pub fn show(&mut self, ui: &Ui, data: &mut Data, texts: &Texts) -> Outcome {
         let mut outcome = Outcome::default();
         let mut open = self.open;
-        Window::new(texts.commands)
-            .open(&mut open)
-            .collapsible(false)
-            .vscroll(true)
-            .show(ui.ctx(), |ui| {
+        crate::detach::show(
+            ui,
+            "commands",
+            texts.commands,
+            [520.0, 560.0],
+            Window::new(texts.commands).collapsible(false).vscroll(true),
+            Some(&mut open),
+            |ui| {
                 self.list(ui, data, texts, &mut outcome);
                 self.shared_list(ui, data, texts, &mut outcome);
                 self.fill_in(ui, texts, &mut outcome);
@@ -90,7 +93,8 @@ impl SnippetsWindow {
                         outcome.changed = true;
                     }
                 });
-            });
+            },
+        );
         self.open = open && outcome.chosen.is_none();
         outcome
     }

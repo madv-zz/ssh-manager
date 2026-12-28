@@ -86,12 +86,19 @@ impl Tunnels {
     fn window(&mut self, ui: &Ui, title: &str, texts: &Texts) {
         let mut open = true;
         let mut asked = None;
-        Window::new(fill(texts.tunnels_title, &[title]))
+        let heading = fill(texts.tunnels_title, &[title]);
+        let window = Window::new(heading.clone())
             .id(Id::new("tunnels"))
-            .open(&mut open)
             .collapsible(false)
-            .default_width(420.0)
-            .show(ui.ctx(), |ui| {
+            .default_width(420.0);
+        crate::detach::show(
+            ui,
+            "tunnels",
+            &heading,
+            [480.0, 420.0],
+            window,
+            Some(&mut open),
+            |ui| {
                 let forwards = self.link.as_ref().map_or(&[][..], |l| &l.forwards[..]);
                 if forwards.is_empty() {
                     ui.label(texts.tunnels_none);
@@ -125,7 +132,8 @@ impl Tunnels {
                 if x11 != X11State::On && ui.button(texts.x11_button).clicked() {
                     asked = Some(Question::X11);
                 }
-            });
+            },
+        );
         self.open = open;
         if asked.is_some() {
             self.question = asked;

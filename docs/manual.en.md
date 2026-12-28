@@ -80,6 +80,9 @@ terminal and a status line with the session and the size of the terminal.
   hosts**, **Shared list…** and **NetBox**.
 - **Help:** **Updates**, **Wipe all** and the version.
 
+The windows of these (and Files and Tunnels) are windows of their own: move them
+anywhere, also to another screen. The system close button closes them.
+
 ## Connecting
 
 Three ways:
