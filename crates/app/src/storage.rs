@@ -13,6 +13,7 @@ use zeroize::Zeroizing;
 use crate::date;
 use crate::imported::SavedHost;
 use crate::netbox_source::NetboxData;
+use crate::panes::SavedLayout;
 use crate::prefs::{Language, Prefs, Profile, theme_from_name, theme_name};
 use crate::shared_commands::SharedCommands;
 
@@ -163,6 +164,8 @@ pub struct Data {
     pub netbox: NetboxData,
     /// The accepted commands of a shared file.
     pub shared_commands: SharedCommands,
+    /// The open tabs and panes, restored without connecting.
+    pub layout: SavedLayout,
 }
 
 /// One shared list: where it is and what the user decided about it.

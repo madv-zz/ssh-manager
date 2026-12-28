@@ -9,6 +9,15 @@ use crate::lang::{Texts, fill};
 
 const PROMPT_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// What the user asked of a panel that sends to several sessions.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Asked {
+    SendAll,
+    Pause,
+    Resume,
+    Stop,
+}
+
 pub struct LinePanel {
     pub open: bool,
     pub text: String,
@@ -18,6 +27,11 @@ pub struct LinePanel {
     pub delay_ms: u64,
     /// The line Ctrl+Enter sends next, counted from 0.
     pub next: usize,
+    /// This terminal has the keyboard.
+    pub focused: bool,
+    /// Other sessions follow this panel; sending all has to be confirmed.
+    pub group: bool,
+    pub asked: Vec<Asked>,
     run: Option<LineSender>,
 }
 
@@ -30,6 +44,9 @@ impl Default for LinePanel {
             fixed_delay: false,
             delay_ms: 500,
             next: 0,
+            focused: true,
+            group: false,
+            asked: Vec::new(),
             run: None,
         }
     }
@@ -53,22 +70,58 @@ impl LinePanel {
         self.run.as_ref().map(LineSender::state)
     }
 
+    /// The lines that sending all would send.
+    pub fn rest(&self) -> String {
+        // Lines already sent one by one are not sent again.
+        self.text
+            .lines()
+            .skip(self.next)
+            .map(|line| format!("{line}\n"))
+            .collect()
+    }
+
     pub fn start(&mut self, now: Instant) {
-        let pace = if self.fixed_delay {
-            Pace::Delay(Duration::from_millis(self.delay_ms))
+        let rest = self.rest();
+        self.start_with(&rest, self.fixed_delay, self.delay_ms, now);
+    }
+
+    /// Send a block that is not the text of this panel, which stays as it is.
+    pub fn start_with(&mut self, block: &str, fixed: bool, delay_ms: u64, now: Instant) {
+        let pace = if fixed {
+            Pace::Delay(Duration::from_millis(delay_ms))
         } else {
             Pace::Prompt {
                 timeout: PROMPT_TIMEOUT,
             }
         };
-        // Lines already sent one by one are not sent again.
-        let rest: String = self
-            .text
-            .lines()
-            .skip(self.next)
-            .map(|line| format!("{line}\n"))
-            .collect();
-        self.run = Some(LineSender::new(&rest, self.vendor, pace, now));
+        self.run = Some(LineSender::new(block, self.vendor, pace, now));
+    }
+
+    pub fn cancel(&mut self) {
+        if let Some(run) = &mut self.run {
+            run.cancel();
+        }
+    }
+
+    /// Do what was asked of the panel that leads.
+    pub fn follow(&mut self, asked: Asked) {
+        match asked {
+            // Starting waits for the confirmation.
+            Asked::SendAll => {}
+            Asked::Pause => self.pause(),
+            Asked::Resume => {
+                if let Some(run) = &mut self.run {
+                    run.resume(Instant::now());
+                }
+            }
+            Asked::Stop => self.cancel(),
+        }
+    }
+
+    fn ask(&mut self, asked: Asked) {
+        if self.group {
+            self.asked.push(asked);
+        }
     }
 
     pub fn output(&mut self, bytes: &[u8]) {
@@ -115,15 +168,14 @@ impl LinePanel {
         let mut single = None;
         let running = self.running();
         // Before the editor, which would otherwise add a new line.
-        let step = ui.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::Enter));
+        let step = self.focused && ui.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::Enter));
         if step && live && !running {
             single = self.step();
         }
         ui.horizontal_wrapped(|ui| {
             if ui.button(texts.close).clicked() {
-                if let Some(run) = &mut self.run {
-                    run.cancel();
-                }
+                self.cancel();
+                self.ask(Asked::Stop);
                 self.open = false;
             }
             ComboBox::from_id_salt("vendor")
@@ -142,13 +194,13 @@ impl LinePanel {
                 Some(State::Ready | State::Waiting) => {
                     if ui.button(texts.pause).clicked() {
                         self.pause();
+                        self.ask(Asked::Pause);
                     }
                 }
                 Some(State::Paused) => {
-                    if ui.button(texts.resume).clicked()
-                        && let Some(run) = &mut self.run
-                    {
-                        run.resume(Instant::now());
+                    if ui.button(texts.resume).clicked() {
+                        self.follow(Asked::Resume);
+                        self.ask(Asked::Resume);
                     }
                 }
                 _ => {
@@ -157,15 +209,17 @@ impl LinePanel {
                         .add_enabled(live && left, egui::Button::new(texts.send_all))
                         .clicked()
                     {
-                        self.start(Instant::now());
+                        if self.group {
+                            self.asked.push(Asked::SendAll);
+                        } else {
+                            self.start(Instant::now());
+                        }
                     }
                 }
             }
-            if self.running()
-                && ui.button(texts.stop).clicked()
-                && let Some(run) = &mut self.run
-            {
-                run.cancel();
+            if self.running() && ui.button(texts.stop).clicked() {
+                self.cancel();
+                self.ask(Asked::Stop);
             }
             ui.label(self.summary(texts));
         });

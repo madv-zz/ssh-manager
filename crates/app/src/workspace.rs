@@ -15,6 +15,8 @@ use crate::keys_window::KeysWindow;
 use crate::lang::fill;
 use crate::logging::{self, LogsWindow, SessionLog};
 use crate::netbox_window::NetboxWindow;
+use crate::multi::{self, Multi};
+use crate::panes::Panes;
 use crate::prefs::{Language, Prefs, Profile};
 use crate::resolve::Environment;
 use crate::session::Session;
@@ -29,7 +31,7 @@ const LOCK_AFTER: Duration = Duration::from_secs(15 * 60);
 /// slept.
 const SLEPT: Duration = Duration::from_secs(60);
 
-const PRODUCTION: Color32 = Color32::from_rgb(0xb0, 0x20, 0x20);
+pub(crate) const PRODUCTION: Color32 = Color32::from_rgb(0xb0, 0x20, 0x20);
 
 pub struct Tab {
     pub title: String,
@@ -68,14 +70,18 @@ pub struct Workspace {
     pub import: ImportWindow,
     pub shared: SharedWindow,
     pub netbox: NetboxWindow,
+    pub panes: Panes,
+    multi: Multi,
+    /// The layout of the last time is back, or there was none.
+    restored: bool,
     /// The vault content changed and has to be written.
-    dirty: bool,
+    pub(crate) dirty: bool,
     /// Lock after this long without keys or mouse.
     pub lock_after: Duration,
     /// When the user last did something, on both clocks.
     active_at: (Instant, SystemTime),
     saved_appearance: Option<Appearance>,
-    connect: Connect,
+    pub(crate) connect: Connect,
 }
 
 impl Workspace {
@@ -95,6 +101,9 @@ impl Workspace {
             import: ImportWindow::default(),
             shared: SharedWindow::default(),
             netbox: NetboxWindow::default(),
+            panes: Panes::default(),
+            multi: Multi::default(),
+            restored: false,
             dirty: false,
             lock_after: LOCK_AFTER,
             active_at: (Instant::now(), SystemTime::now()),
@@ -114,6 +123,7 @@ impl Workspace {
             ..View::default()
         };
         view.lines.vendor = Vendor::from_tag(tag);
+        tag.clone_into(&mut view.saved.tag);
         view.highlighter = Some(Highlighter::new(view.lines.vendor));
         let production = sidebar::is_production(tag);
         if let Some(storage) = &mut self.storage {
@@ -124,12 +134,8 @@ impl Workspace {
             self.dirty = true;
         }
         self.start_log(&mut view, &target.host, tag);
-        let title = match &target.user {
-            Some(user) => format!("{user}@{}", target.host),
-            None => target.host.clone(),
-        };
         self.add(Tab {
-            title,
+            title: title_of(&target),
             target: Some(target),
             production,
             view,
@@ -150,6 +156,7 @@ impl Workspace {
         if self.active > index || self.active >= self.tabs.len() {
             self.active = self.active.saturating_sub(1);
         }
+        self.panes.closed(index, &mut self.active);
     }
 
     /// Start the session of an ended tab again. Nothing typed is repeated.
@@ -161,6 +168,7 @@ impl Workspace {
         let Some(target) = &tab.target else { return };
         tab.view.session = Some((self.connect)(target, extras));
         tab.view.ended = false;
+        tab.view.multi.off();
         // A new session gets a log of its own.
         tab.view.log = None;
         if let Some(storage) = &mut self.storage {
@@ -242,10 +250,15 @@ impl Workspace {
         if !self.tabs.is_empty() {
             self.tab_bar(ui);
         }
-        let active = self.active;
-        match self.tabs.get_mut(active) {
+        self.panes.sync(self.active, self.tabs.len());
+        let (tabs, texts) = (&mut self.tabs, self.prefs.texts());
+        self.multi.prepare(ui, tabs, self.active, texts);
+        if !self.tabs.is_empty() {
+            self.show_panes(ui);
+            self.multi.apply(ui, &mut self.tabs, self.active, texts);
+        }
+        match self.tabs.get_mut(self.active) {
             Some(tab) => {
-                tab.view.ui(ui);
                 let texts = tab.view.prefs.texts();
                 if let Some(files) = &mut tab.view.files {
                     files.show(ui, &tab.title, tab.production, texts);
@@ -310,6 +323,7 @@ impl Workspace {
         };
         let directory = storage.directory().to_owned();
         drop(storage);
+        self.tabs.iter_mut().for_each(|tab| tab.view.multi.off());
         self.gate = Some(Gate::locked(directory));
         self.keys = KeysWindow::default();
         self.commands = SnippetsWindow::default();
@@ -389,7 +403,7 @@ impl Workspace {
         }
     }
 
-    fn extras(&self) -> Extras {
+    pub(crate) fn extras(&self) -> Extras {
         Extras {
             language: self.prefs.language,
             keys: self
@@ -451,11 +465,16 @@ impl Workspace {
             logging::prune(&storage);
             self.dirty = true;
             self.storage = Some(storage);
+            if !std::mem::replace(&mut self.restored, true) {
+                self.restore_layout();
+            }
         }
         // Tabs from the command line waited for this.
         let waiting: Vec<usize> = (0..self.tabs.len()).collect();
         for index in waiting {
-            if self.tabs[index].view.session.is_none() {
+            let view = &self.tabs[index].view;
+            // A restored tab waits for a click.
+            if view.session.is_none() && !view.saved.dormant {
                 let extras = self.extras();
                 if let Some(target) = &self.tabs[index].target {
                     self.tabs[index].view.session = Some((self.connect)(target, extras));
@@ -467,6 +486,9 @@ impl Workspace {
 
     /// Write what changed to the vault.
     fn store(&mut self) {
+        // Not on every step of a drag.
+        let wanted = self.storage.is_some() && !self.panes.dragging;
+        let layout = wanted.then(|| self.layout());
         let remember: String = self
             .tabs
             .iter_mut()
@@ -496,6 +518,12 @@ impl Workspace {
             storage.data.note(format!("host key remembered: {host}"));
         }
         storage.data.known_hosts.push_str(&remember);
+        if let Some(layout) = layout
+            && storage.data.layout != layout
+        {
+            storage.data.layout = layout;
+            changed = true;
+        }
         if !self.ask_profile {
             let profile = Some(self.prefs.profile.name().to_owned());
             changed |= storage.data.profile != profile;
@@ -581,7 +609,12 @@ impl Workspace {
     fn shortcuts(&mut self, ui: &Ui) {
         let keys = Modifiers::CTRL | Modifiers::SHIFT;
         if ui.input_mut(|i| i.consume_key(keys, Key::W)) {
-            self.close(self.active);
+            // An empty pane has no tab to close.
+            if self.panes.focused_empty() {
+                self.panes.close_pane(&mut self.active);
+            } else {
+                self.close(self.active);
+            }
         }
         if !self.tabs.is_empty() {
             let count = self.tabs.len();
@@ -597,7 +630,11 @@ impl Workspace {
             .is_some_and(|tab| tab.view.ended && tab.target.is_some());
         // Only when no text field wants the Enter.
         let free = !ui.ctx().text_edit_focused();
-        if ended && free && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)) {
+        if ended
+            && free
+            && !self.panes.focused_empty()
+            && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter))
+        {
             self.reconnect(self.active);
         }
     }
@@ -607,7 +644,8 @@ impl Workspace {
         let texts = self.prefs.texts();
         Panel::top("tabs").show_inside(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
-                for (index, tab) in self.tabs.iter().enumerate() {
+                let several = self.tabs.len() > 1;
+                for (index, tab) in self.tabs.iter_mut().enumerate() {
                     // A mark shows that a background tab needs an answer.
                     let files = tab.view.files.as_ref().is_some_and(|f| f.asking());
                     let mark = if tab.view.question.is_some() || files {
@@ -618,6 +656,9 @@ impl Workspace {
                     let mut title = RichText::new(format!("{mark}{}", tab.title));
                     if tab.production {
                         title = title.color(Color32::WHITE).background_color(PRODUCTION);
+                    }
+                    if several {
+                        multi::tick_box(ui, tab, texts);
                     }
                     if ui.selectable_label(index == self.active, title).clicked() {
                         self.active = index;
@@ -650,14 +691,16 @@ impl Workspace {
                         None => Some(Box::new(FilesWindow::open(opener))),
                     };
                 }
+                self.pane_buttons(ui);
             });
         });
         if let Some(index) = close {
             self.close(index);
         }
-        if self.tabs.get(self.active).is_some_and(|tab| tab.production) {
+        let production = self.production_shown();
+        if !production.is_empty() {
             Panel::top("production").show_inside(ui, |ui| {
-                let text = fill(texts.production, &[&self.tabs[self.active].title]);
+                let text = fill(texts.production, &[&production]);
                 ui.label(
                     RichText::new(text)
                         .color(Color32::WHITE)
@@ -665,6 +708,13 @@ impl Workspace {
                 );
             });
         }
+    }
+}
+
+pub(crate) fn title_of(target: &Target) -> String {
+    match &target.user {
+        Some(user) => format!("{user}@{}", target.host),
+        None => target.host.clone(),
     }
 }
 

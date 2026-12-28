@@ -345,4 +345,20 @@ texts! {
     shared_commands_changed: "a command you have now does something else", "een commando dat je hebt doet nu iets anders";
     shared_commands_format: "This is not a file with commands.", "Dit is geen bestand met commando's.";
     shared_commands_invalid: "The file holds a name or command that is not allowed (hidden or control characters, empty, too long or double).", "Het bestand bevat een naam of commando dat niet mag (verborgen of stuurtekens, leeg, te lang of dubbel).";
+    split_right: "Split right", "Naast elkaar";
+    split_down: "Split down", "Onder elkaar";
+    close_pane: "Close pane", "Vak sluiten";
+    empty_pane: "Empty. Pick a tab or a host.", "Leeg. Kies een tabblad of een host.";
+    not_connected: "Restored from last time; not connected.", "Teruggezet van de vorige keer; niet verbonden.";
+    connect: "Connect", "Verbinden";
+    multi_tick: "Send to {} too", "Ook naar {} sturen";
+    multi_banner: "Typing goes to {} sessions: {}", "Typen gaat naar {} sessies: {}";
+    multi_elsewhere: "This tab is not one of them: typing stays here.", "Dit tabblad hoort er niet bij: typen blijft hier.";
+    multi_off: "Stop multi-send", "Multi-send uit";
+    multi_stop_all: "Stop all", "Alles stoppen";
+    multi_confirm_title: "Send to several hosts?", "Naar meerdere hosts sturen?";
+    multi_confirm: "What you type will go to all of these hosts, at least one of them production:", "Wat je typt gaat naar al deze hosts, waarvan minstens een productie:";
+    multi_lines: "{} lines will be sent to each of these hosts:", "{} regels gaan naar elk van deze hosts:";
+    multi_also: "This goes to each of: {}", "Dit gaat naar elk van: {}";
+    multi_yes: "Send to these hosts", "Naar deze hosts sturen";
 }

@@ -23,6 +23,8 @@ pub mod logging;
 pub mod mouse;
 pub mod netbox_source;
 pub mod netbox_window;
+pub mod multi;
+pub mod panes;
 pub mod prefs;
 pub mod resolve;
 pub mod review;

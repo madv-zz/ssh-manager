@@ -1,0 +1,186 @@
+//! Sending to several sessions at once, without a screen or a server.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use egui::{Event, Key, Modifiers};
+use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
+use ssh_manager::cli::Target;
+use ssh_manager::session::{Event as FromSession, Session};
+use ssh_manager::workspace::Workspace;
+use tokio::sync::{mpsc, watch};
+
+struct Remote {
+    events: mpsc::Sender<FromSession>,
+    typed: mpsc::UnboundedReceiver<Vec<u8>>,
+}
+
+type Remotes = Rc<RefCell<Vec<Remote>>>;
+
+fn workspace(hosts: &[(&str, &str)]) -> (Harness<'static, Workspace>, Remotes) {
+    let remotes = Remotes::default();
+    let made = remotes.clone();
+    let workspace = Workspace::new(Box::new(move |_: &Target, _| {
+        let (events_in, events) = mpsc::channel(8);
+        let (input, typed) = mpsc::unbounded_channel();
+        let (size, _) = watch::channel((80, 24));
+        made.borrow_mut().push(Remote {
+            events: events_in,
+            typed,
+        });
+        Session {
+            events,
+            input,
+            size,
+            breaks: None,
+            files: None,
+        }
+    }));
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1100.0, 700.0))
+        .build_ui_state(|ui, w: &mut Workspace| w.ui(ui), workspace);
+    for (host, tag) in hosts {
+        let target = Target {
+            host: (*host).to_owned(),
+            ..Target::default()
+        };
+        harness.state_mut().open(target, tag);
+    }
+    harness.run();
+    (harness, remotes)
+}
+
+fn typed(remotes: &Remotes, index: usize) -> Vec<u8> {
+    std::iter::from_fn(|| remotes.borrow_mut()[index].typed.try_recv().ok())
+        .flatten()
+        .collect()
+}
+
+fn click(harness: &mut Harness<'static, Workspace>, label: &str) {
+    harness.get_by_label(label).click();
+    harness.run();
+}
+
+fn type_text(harness: &mut Harness<'static, Workspace>, text: &str) {
+    harness.event(Event::Text(text.into()));
+    harness.run();
+}
+
+fn says(remotes: &Remotes, index: usize, text: &str) {
+    let output = FromSession::Output(text.as_bytes().to_vec());
+    remotes.borrow()[index]
+        .events
+        .try_send(output)
+        .expect("room");
+}
+
+/// 4D.1 and 4D.2
+#[test]
+fn typing_goes_to_ticked_sessions_only() {
+    let (mut harness, remotes) = workspace(&[("alpha", ""), ("beta", ""), ("gamma", "")]);
+    // Off by default.
+    type_text(&mut harness, "a");
+    assert_eq!(typed(&remotes, 2), b"a");
+    assert!(typed(&remotes, 0).is_empty() && typed(&remotes, 1).is_empty());
+
+    click(&mut harness, "Send to gamma too");
+    click(&mut harness, "Send to alpha too");
+    harness.get_by_label("Typing goes to 2 sessions: alpha, gamma");
+    type_text(&mut harness, "b");
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(typed(&remotes, 0), b"b\r");
+    assert_eq!(typed(&remotes, 2), b"b\r");
+    assert!(typed(&remotes, 1).is_empty());
+
+    // In a tab that is not ticked, typing stays there.
+    click(&mut harness, "beta");
+    type_text(&mut harness, "c");
+    assert_eq!(typed(&remotes, 1), b"c");
+    assert!(typed(&remotes, 0).is_empty() && typed(&remotes, 2).is_empty());
+
+    // An ended session drops out, and comes back unticked.
+    click(&mut harness, "gamma");
+    let closed = FromSession::Closed("over".to_owned());
+    remotes.borrow()[0].events.try_send(closed).expect("room");
+    harness.run();
+    type_text(&mut harness, "d");
+    assert_eq!(typed(&remotes, 2), b"d");
+    assert!(typed(&remotes, 0).is_empty());
+    assert!(!harness.state().tabs[0].view.multi.ticked);
+}
+
+/// 4D.4: production is named and confirmed before anything reaches it.
+#[test]
+fn production_hosts_are_confirmed_by_name() {
+    let (mut harness, remotes) = workspace(&[("core", "production"), ("lab", "")]);
+    click(&mut harness, "Send to core too");
+    click(&mut harness, "Send to lab too");
+    harness.get_by_label("Send to several hosts?");
+    type_text(&mut harness, "x");
+    assert!(typed(&remotes, 0).is_empty() && typed(&remotes, 1).is_empty());
+    click(&mut harness, "Cancel");
+    type_text(&mut harness, "y");
+    assert_eq!(typed(&remotes, 1), b"y");
+    assert!(typed(&remotes, 0).is_empty());
+
+    click(&mut harness, "Send to core too");
+    click(&mut harness, "Send to lab too");
+    click(&mut harness, "Send to these hosts");
+    type_text(&mut harness, "z");
+    assert_eq!(typed(&remotes, 0), b"z");
+    assert_eq!(typed(&remotes, 1), b"z");
+}
+
+/// 4D.4: several lines are confirmed with the host names.
+#[test]
+fn pasting_several_lines_names_the_hosts() {
+    let (mut harness, remotes) = workspace(&[("alpha", ""), ("beta", "")]);
+    click(&mut harness, "Send to alpha too");
+    click(&mut harness, "Send to beta too");
+    harness.event(Event::Paste("one\ntwo".into()));
+    harness.input_mut().modifiers = Modifiers::SHIFT;
+    harness.run();
+    harness.input_mut().modifiers = Modifiers::NONE;
+    harness.get_by_label("This goes to each of: alpha, beta");
+    assert!(typed(&remotes, 0).is_empty() && typed(&remotes, 1).is_empty());
+    click(&mut harness, "Paste");
+    assert_eq!(typed(&remotes, 0), b"one\rtwo");
+    assert_eq!(typed(&remotes, 1), b"one\rtwo");
+}
+
+/// 4D.3: each session waits for its own prompt; an error stops only that one.
+#[test]
+fn lines_wait_per_session_and_an_error_stops_one() {
+    let (mut harness, remotes) = workspace(&[("alpha", "vrp"), ("beta", "vrp")]);
+    click(&mut harness, "Send to alpha too");
+    click(&mut harness, "Send to beta too");
+    harness.state_mut().tabs[1]
+        .view
+        .lines
+        .load("display one\ndisplay two\n");
+    harness.run();
+    // The new panel takes one more frame to get its height.
+    harness.run();
+    click(&mut harness, "Send all");
+    // Nothing before the yes.
+    assert!(typed(&remotes, 0).is_empty() && typed(&remotes, 1).is_empty());
+    harness.get_by_label("2 lines will be sent to each of these hosts:");
+    click(&mut harness, "Send to these hosts");
+    assert_eq!(typed(&remotes, 0), b"display one\r");
+    assert_eq!(typed(&remotes, 1), b"display one\r");
+
+    // Only alpha answers: only alpha goes on.
+    says(&remotes, 0, "display one\r\nok\r\n<sw1>");
+    harness.run_steps(3);
+    assert_eq!(typed(&remotes, 0), b"display two\r");
+    assert!(typed(&remotes, 1).is_empty());
+
+    // An error stops beta and leaves alpha running.
+    says(&remotes, 1, "display one\r\nError: wrong\r\n<sw2>");
+    harness.run_steps(3);
+    assert!(typed(&remotes, 1).is_empty());
+    assert!(harness.state().tabs[0].view.lines.running());
+    assert!(!harness.state().tabs[1].view.lines.running());
+}

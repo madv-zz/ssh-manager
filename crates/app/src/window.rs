@@ -12,6 +12,7 @@ use crate::files_window::FilesWindow;
 use crate::lang::{Texts, fill};
 use crate::line_panel::LinePanel;
 use crate::logging::SessionLog;
+use crate::multi::{Member, Sent};
 use crate::prefs::Prefs;
 use crate::session::{Event, Session};
 use crate::storage::StoredPassword;
@@ -79,6 +80,21 @@ pub struct View {
     pub highlighter: Option<Highlighter>,
     /// Set for hosts whose output is logged.
     pub log: Option<SessionLog>,
+    /// Which pane shows this, and whether it has the keyboard.
+    pub pane: usize,
+    pub focused: bool,
+    pub multi: Member,
+    pub saved: Saved,
+}
+
+/// What the layout keeps of a tab, and whether it still waits for a click.
+#[derive(Default)]
+pub struct Saved {
+    /// The tag of the host.
+    pub tag: String,
+    /// Restored, and not connected until the user asks.
+    pub dormant: bool,
+    pub(crate) asked: bool,
 }
 
 /// What the mouse handling remembers between frames.
@@ -111,6 +127,10 @@ impl Default for View {
             can_remember: false,
             remember: Vec::new(),
             remember_passwords: Vec::new(),
+            pane: 0,
+            focused: true,
+            multi: Member::default(),
+            saved: Saved::default(),
         }
     }
 }
@@ -139,25 +159,36 @@ impl View {
     pub fn ui(&mut self, ui: &mut Ui) {
         self.receive(ui);
         let texts = self.prefs.texts();
+        if self.saved.dormant {
+            CentralPanel::default().show_inside(ui, |ui| {
+                ui.label(texts.not_connected);
+                self.saved.asked |= ui.button(texts.connect).clicked();
+            });
+            return;
+        }
+        self.lines.focused = self.focused && !self.multi.blocked;
         self.terminal.set_theme(if ui.visuals().dark_mode {
             &termscreen::DARK
         } else {
             &termscreen::LIGHT
         });
         if !self.status.is_empty() {
-            Panel::bottom("status").show_inside(ui, |ui| ui.label(&self.status));
+            Panel::bottom(egui::Id::new(("status", self.pane)))
+                .show_inside(ui, |ui| ui.label(&self.status));
         }
         if self.search.is_some() {
-            Panel::bottom("search").show_inside(ui, |ui| self.search_bar(ui, texts));
+            Panel::bottom(egui::Id::new(("search", self.pane)))
+                .show_inside(ui, |ui| self.search_bar(ui, texts));
         }
         if self.lines.open {
             let live = self.session.is_some() && !self.ended;
-            let line = Panel::bottom("lines")
+            let line = Panel::bottom(egui::Id::new(("lines", self.pane)))
                 .resizable(true)
                 .default_size(180.0)
                 .show_inside(ui, |ui| self.lines.ui(ui, live, texts))
                 .inner;
             if let Some(bytes) = line {
+                self.repeat(Sent::Bytes(bytes.clone()));
                 self.send(bytes);
             }
         }
@@ -167,7 +198,7 @@ impl View {
             let cell = view::cell(ui);
             let response = ui.allocate_rect(ui.max_rect(), Sense::click_and_drag());
             let free = ui.memory(|m| m.focused().is_none());
-            if response.clicked() || response.drag_started() || free {
+            if response.clicked() || response.drag_started() || (free && self.focused) {
                 response.request_focus();
             }
             ui.memory_mut(|m| {
@@ -179,7 +210,7 @@ impl View {
                 };
                 m.set_focus_lock_filter(response.id, keys);
             });
-            self.pointer.has_keys = response.has_focus();
+            self.pointer.has_keys = self.focused && response.has_focus();
             if self.question.is_none() && self.to_paste.is_none() {
                 self.pointer.paste_asked |= mouse::handle(
                     ui,
@@ -192,7 +223,9 @@ impl View {
             }
             view::draw(ui, &self.terminal, self.highlighter.as_ref());
         });
-        if self.question.is_some() {
+        // Only the focused pane asks and takes keys.
+        if !self.focused || self.multi.blocked {
+        } else if self.question.is_some() {
             self.ask(ui);
         } else if self.to_paste.is_some() {
             self.confirm_paste(ui);
@@ -263,10 +296,18 @@ impl View {
             // Typing by hand and sending lines do not mix.
             self.lines.pause();
             self.send(bytes);
+            self.repeat(Sent::Keys(rest, held));
         }
     }
 
-    fn send(&mut self, bytes: Vec<u8>) {
+    /// Keep what was sent for the other sessions of the group.
+    fn repeat(&mut self, sent: Sent) {
+        if !self.multi.group.is_empty() {
+            self.multi.sent.push(sent);
+        }
+    }
+
+    pub(crate) fn send(&mut self, bytes: Vec<u8>) {
         if let Some(session) = &self.session {
             self.terminal.scroll_to_newest();
             let _ = session.input.send(bytes);
@@ -280,6 +321,7 @@ impl View {
         } else {
             let bytes = self.terminal.paste(&text);
             self.send(bytes);
+            self.repeat(Sent::Paste(text));
         }
     }
 
@@ -292,6 +334,10 @@ impl View {
         let texts = self.prefs.texts();
         dialog(ui, texts.paste_title, |ui| {
             ui.label(fill(texts.paste_count, &[&lines.to_string()]));
+            if !self.multi.group.is_empty() {
+                let hosts = self.multi.group.join(", ");
+                ui.label(egui::RichText::new(fill(texts.multi_also, &[&hosts])).strong());
+            }
             ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
                 // Show what would be sent, including what Enter would run.
                 for line in text.lines().take(500) {
@@ -318,6 +364,7 @@ impl View {
             Some(true) => {
                 let bytes = self.terminal.paste(&text);
                 self.send(bytes);
+                self.repeat(Sent::Paste(text));
             }
             Some(false) => {}
             None => self.to_paste = Some(text),
@@ -328,7 +375,7 @@ impl View {
         let Some(search) = &mut self.search else {
             return;
         };
-        let mut close = ui.input(|i| i.key_pressed(Key::Escape));
+        let mut close = self.focused && ui.input(|i| i.key_pressed(Key::Escape));
         let mut direction = None;
         ui.horizontal(|ui| {
             ui.label(texts.search);
@@ -340,7 +387,7 @@ impl View {
                 // Enter goes back in time, Shift+Enter forward.
                 direction = Some(!ui.input(|i| i.modifiers.shift));
             }
-            if !close {
+            if !close && self.focused {
                 field.request_focus();
             }
             if ui.button(texts.older).clicked() {
