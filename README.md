@@ -5,6 +5,12 @@ A small SSH session manager for Linux and Windows. Working name.
 > **Pre-release.** Nothing here is usable yet, and nothing has had an external
 > security review. Do not trust it with real credentials.
 
+## Manual
+
+- [User manual](docs/manual.en.md) ([Nederlands](docs/manual.nl.md))
+- [Moving from Xshell, MobaXterm or PuTTY](docs/migration.en.md)
+  ([Nederlands](docs/migration.nl.md))
+
 ## Goals
 
 - Runs from a USB stick without installing anything.

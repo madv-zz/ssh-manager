@@ -1,0 +1,289 @@
+# User manual
+
+Also in [Dutch](manual.nl.md). Coming from Xshell, MobaXterm or PuTTY: read the
+[migration guide](migration.en.md) too.
+
+> **Pre-release.** The program has had no external security review. Do not trust
+> it with real credentials yet. See [what is untested](#what-is-untested).
+
+Button names below are those of the English interface. All names in this manual
+under `example.com` are examples.
+
+## Getting the program
+
+There is no published release yet. Build it from source; on Linux only Docker is
+needed. In a checkout of the repository:
+
+```sh
+dev/release.sh sh -ec 'scripts/build-release.sh; mkdir -p target/dist
+    cp "$CARGO_TARGET_DIR"/dist/* target/dist/'
+```
+
+The program is then `target/dist/ssh-manager`, built for Ubuntu 22.04, Debian 12
+and newer (x86-64). Windows builds are made by the release workflow; building by
+hand on Windows is not described here. On Windows the `.exe` and the `.dll` files
+beside it have to stay together.
+
+Put the program in a folder you can write to, for example on a USB stick, and
+start it. Nothing is installed. It keeps everything in a `data` folder beside the
+program, never in your user profile. It does read your SSH files in `~/.ssh`
+(Windows: `%USERPROFILE%\.ssh`) and never writes them.
+
+## First start
+
+The language follows your system (Dutch or English).
+
+1. **Make a vault.** Type a **Master password** of at least 15 characters,
+   type it **Again** and click **Create**. The vault holds keys, passwords, host
+   keys you remember, imported hosts and settings, encrypted. If you lose the
+   password and have no recovery code, the content is lost.
+   **Continue without storing** (or Esc) works too, but then nothing is kept and
+   the Vault, import, list, NetBox, command and log windows are not there.
+2. **Which program are you used to?** Choose **Xshell**, **MobaXterm**, **PuTTY**
+   or **Linux**. This decides what selecting and the mouse buttons do (see
+   [Keys and mouse](#keys-and-mouse)).
+
+Later starts show **Open the vault**: type the password and click **Open**.
+
+**Settings** at the bottom left has **Language**, **Theme** (System, Light,
+Dark), **Keys and mouse**, **Wipe all** and, with a vault, **Session logs**,
+**Commands**, **Vault**, **Import hosts**, **Shared list…** and **NetBox**.
+
+## Connecting
+
+Three ways:
+
+- Type `user@host` in the field at the top left and press Enter. This field takes
+  no port: `host:22` would be read as a host name. Set the port in your SSH
+  configuration.
+- Click a host in the list.
+- From a terminal: `ssh-manager connect [USER@]HOST [-p PORT] [-i KEYFILE]`.
+
+### Where hosts come from
+
+The list shows the hosts named in `~/.ssh/config`, imported hosts, and hosts you
+accepted from a shared list or NetBox. The program has no form to add a single
+host: add it to your SSH configuration and restart.
+
+```
+Host switch1
+    HostName switch1.example.com
+    User admin
+    Port 2222
+    ProxyJump jump.example.com
+    Tag vrp-prod
+```
+
+Applied from the configuration: `HostName`, `User`, `Port`, `IdentityFile`,
+`IdentitiesOnly`, `IdentityAgent`, `UserKnownHostsFile`, `HostKeyAlias`,
+`ProxyJump`, `ProxyCommand`, `ServerAliveInterval`, `ServerAliveCountMax`, `Tag`,
+`Host`, `Match` and `Include`; old algorithms only with an
+[exception](#old-algorithms-and-telnet). Most other options are named in the
+terminal as not used. `LocalForward`, `RemoteForward` and `DynamicForward` are
+ignored **without** that notice: this version forwards no ports.
+
+A `ProxyCommand` or `Match exec` command is only run after you click **Run** in
+the question **Run a command on this computer?**.
+
+### The host list
+
+- **Search hosts** filters on name, address, tag and site.
+- **Group by** File, Site or Tag.
+- The star marks a favourite. **Favourites** and **Recent** are shown on top.
+- A tag `production`, `prod` or ending in `-prod` marks the host red, with the
+  line **PRODUCTION: …** above the terminal.
+- A tag containing `vrp`/`huawei`, `comware`/`h3c`, `cisco`/`ios`,
+  `junos`/`juniper` or `linux`/`debian`/`ubuntu` sets the device type for
+  colouring and [line by line](#sending-line-by-line). The tag counts when you
+  open the host from the list or with `connect`, not from the `user@host` field.
+
+### Host keys
+
+A known key (`~/.ssh/known_hosts`, or remembered in the vault) connects at once.
+An unknown one shows **Unknown host key** with the fingerprint. Compare it with a
+trusted source, then **Do not connect**, **Trust this once** or **Trust and
+remember**. A changed or revoked key is refused; there is no button to override
+it. For a key in `known_hosts`, remove the old line there after you have checked.
+A key remembered in the vault cannot be removed in this version.
+
+### Logging in
+
+Tried in this order: vault keys whose host patterns name the host; the key files
+of the configuration (or `id_ed25519`, `id_ecdsa`, `id_rsa`), through the SSH
+agent when it holds them; the other vault keys without patterns; other agent
+keys (not with `IdentitiesOnly`); a password. The agent is the one in
+`SSH_AUTH_SOCK` or `IdentityAgent`.
+
+An encrypted key file asks for its passphrase. For a password, tick **Remember
+in the vault** if you want, and click **Log in**. Logins that ask a second
+question, such as a one-time code, are not supported.
+
+When a session ends, press Enter to connect again.
+
+## Working in the terminal
+
+### Tabs and panes
+
+Each session is a tab; **x** closes it. **Split right** and **Split down** show up
+to six terminals at once; **Close pane** removes a pane, the tab stays open. With
+a vault, tabs and panes come back at the next start **without** connecting: click
+**Connect**.
+
+### Keys and mouse
+
+| | Xshell | MobaXterm | PuTTY | Linux |
+|---|---|---|---|---|
+| Selecting copies at once | no | yes | yes | no |
+| Right button | menu Copy/Paste | pastes | pastes | menu Copy/Paste |
+| Middle button | - | - | - | pastes the clipboard |
+
+Without a choice the MobaXterm behaviour applies. In every profile:
+
+| Keys | Action |
+|---|---|
+| Ctrl+Shift+C / Ctrl+Shift+V | copy / paste |
+| Ctrl+C, Ctrl+V | sent to the device |
+| Ctrl+Shift+F | search the screen and scrollback (**Older**, **Newer**) |
+| Ctrl+Shift+L | open or close the line panel |
+| Ctrl+Tab, Ctrl+Shift+Tab | next, previous tab |
+| Ctrl+Shift+W | close the tab (or an empty pane) |
+| Shift+PageUp, Shift+PageDown | scroll (10,000 lines are kept) |
+
+### Pasting several lines
+
+Pasting more than one line shows **Paste several lines?** with the text:
+**Cancel**, **Paste** (all at once) or **Line by line**.
+
+### Sending line by line
+
+The line panel sends a block one line at a time and waits for the device prompt
+before the next one (at most 30 seconds). Choose the device type (Huawei, H3C,
+Cisco, Juniper, Linux, Other) or tick **Fixed delay**. **Send all** starts,
+**Pause**, **Resume** and **Stop** control it. It stops by itself on an error
+line, on a question such as `[Y/N]`, a pager or a password prompt, and when no
+prompt comes back. Ctrl+Enter sends one line; click in the text to choose which.
+
+### Multi-send
+
+With more than one tab, each tab has a tick box. What you type or paste in a
+ticked tab also goes to the other ticked tabs; a bar at the top names them. With a
+production host in the group you are asked first (**Send to these hosts**).
+**Stop multi-send** ends it, **Stop all** stops running blocks.
+
+### Saved commands
+
+**Settings, Commands**: give a name and a command and click **Add**. Fields
+written as `{{name}}` are asked for. Choosing a command puts it in the line panel;
+nothing is sent until you do that. Under **Shared commands** you can read a
+[command file](shared-lists.md#shared-commands) and accept its commands.
+
+## Files (SFTP)
+
+With an SSH session open, click **Files**. **Up**, **Home**, **Refresh** and
+**Open folder** move around. **Download** saves the selected file in the folder of
+**Download to folder**; **Upload** sends the **File to upload**, or drag files
+onto the program. Give full paths. **Rename** and **Delete** work on the server;
+deleting asks first and only removes empty folders. Folders are not transferred.
+Replacing an existing file is asked first.
+
+## Telnet and serial
+
+Type in the `user@host` field:
+
+- `serial:/dev/ttyUSB0@115200` or `serial:COM3` (9600 when no speed is given), or
+  open **Serial port**, choose the speed, click **Search ports** and click a
+  port. A serial tab has a **Break** button.
+- `telnet://host` or `telnet://host:2323`. Telnet is not encrypted and needs an
+  exception first.
+
+## VNC
+
+Right-click a host and choose **VNC screen (through SSH)**, or type
+`vnc://user@host:5901`. The program logs in with SSH and reaches the VNC server
+on that computer itself (port 5900 when none is given).
+`vnc+direct://host` goes straight over the network, **not encrypted**, and asks
+you to confirm (**Connect unencrypted**). A VNC server that asks for a VNC
+password needs an exception under **Exceptions for VNC passwords**; that scheme is
+weak. **Send my clipboard** and **Copy the server's clipboard** move text, only
+when you click them.
+
+## The vault
+
+**Settings, Vault** holds:
+
+- **Keys.** Give a **Name**, choose Ed25519, ECDSA P-256 or P-384 and click
+  **Generate**; or give the path of a private key file (OpenSSH or PuTTY `.ppk`)
+  and click **Import**. **Copy public key** gives what you put on the device. In
+  the host field, name hosts for which the key is tried first.
+- **Passwords**, per host pattern and user.
+- **Master password**: **Change master password**.
+- **Key file** as second factor: give a path on another drive, click **Make a key
+  file there**, then set the password with that path still filled in. From then on
+  both are needed.
+- **New recovery code**: shown once. Write it down; it opens the vault in the
+  password field, without password or key file.
+- **Make backup** writes an encrypted copy. To put one back: on the start screen
+  type the password of the backup, open **Restore a backup**, give the file and
+  click **Restore**.
+- **Lock now**, and **Audit log**, **Export** (readable text, not encrypted).
+
+The vault locks itself after 15 minutes without keys or mouse, and after the
+computer slept. Open sessions go on.
+
+Host patterns are separated by spaces or commas; `*` and `?` match, `!` excludes,
+`tag:pattern` matches the tag. They are compared with the host as connected to:
+for an imported or listed host that is its **address**, not its name in the list.
+
+### Old algorithms and telnet
+
+Old SSH algorithms and telnet are only used with an exception: under **Exceptions
+for old algorithms** give the hosts, a reason and a last day (`YYYY-MM-DD`) and
+click **Add**. See [SSH algorithms](ssh-algorithms.md).
+
+## Session logs
+
+Off unless you name hosts. **Settings, Session logs**: fill in host patterns and
+**Days to keep** (90 by default). Logs are encrypted in `data`; **Export** writes
+one as readable text into the `data` folder. It applies to sessions opened after
+you set it.
+
+## Shared host lists
+
+**Settings, Shared list…**: give the path of the list file or its folder and click
+**Fetch**. Nothing is taken over until you **Accept** or **Reject** each change (or
+**Accept all without warnings**) and click **Apply**. The program only reads the
+file; edit it with a text editor. Format: [shared host lists](shared-lists.md).
+
+## NetBox
+
+**Settings, NetBox**: fill in **Address** (`https://netbox.example.com`), **API
+token** (read only is enough) and, if needed, **Extra CA file**; click **Save**,
+then **Fetch**, and accept the changes as for a shared list. Devices and virtual
+machines with a primary IP address are offered. NetBox is only read, only when you
+ask. Accepted hosts also work without a network.
+
+## Wipe all
+
+**Wipe all** (under Settings and on the start screen) destroys the vault, the
+program's data and the program itself after you type `destroy everything`.
+From a terminal: `ssh-manager --destroy`. Read the limits shown on that screen.
+
+## What is not in a default build
+
+- **Remote Desktop** (`rdp://host`). It has to be asked for when building
+  (`--features rdp`); without it the tab says it has no Remote Desktop.
+
+Not in this version at all: port forwarding, X11 forwarding, updating the
+program, and writing to shared lists.
+
+## What is untested
+
+- **Real devices.** The SSH algorithms, line-by-line prompts and errors, telnet,
+  serial and the Break button have not been verified against real equipment.
+- **VNC and Remote Desktop** have not been tried against real servers, only
+  against test servers. Remote Desktop not against a real Windows server.
+- **Windows.** The automated tests run on Windows; the program has not been tried
+  by hand on a Windows computer as a user would, including serial ports, the SSH
+  agent and wiping the program itself.
+- Imports from other programs and NetBox are tested with sample data, not with
+  every version of those products.

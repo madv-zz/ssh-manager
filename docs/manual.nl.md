@@ -1,0 +1,308 @@
+# Handleiding
+
+Ook in het [Engels](manual.en.md). Kom je van Xshell, MobaXterm of PuTTY, lees
+dan ook de [migratiehandleiding](migration.nl.md).
+
+> **Voorversie.** Het programma is niet extern op beveiliging beoordeeld.
+> Vertrouw het nog geen echte inloggegevens toe. Zie
+> [wat niet getest is](#wat-niet-getest-is).
+
+De knopnamen hieronder zijn die van de Nederlandse schermen. Alle namen onder
+`example.com` zijn voorbeelden.
+
+## Het programma krijgen
+
+Er is nog geen gepubliceerde uitgave. Bouw het uit de broncode; op Linux is alleen
+Docker nodig. In een kopie van de repository:
+
+```sh
+dev/release.sh sh -ec 'scripts/build-release.sh; mkdir -p target/dist
+    cp "$CARGO_TARGET_DIR"/dist/* target/dist/'
+```
+
+Het programma is daarna `target/dist/ssh-manager`, gebouwd voor Ubuntu 22.04,
+Debian 12 en nieuwer (x86-64). Windows-versies maakt de releaseworkflow; zelf
+bouwen op Windows wordt hier niet beschreven. Op Windows moeten de `.exe` en de
+`.dll`-bestanden ernaast bij elkaar blijven.
+
+Zet het programma in een map waarin je mag schrijven, bijvoorbeeld op een
+USB-stick, en start het. Er wordt niets geïnstalleerd. Alles wat het bewaart
+staat in een map `data` naast het programma, nooit in je gebruikersprofiel. Je
+SSH-bestanden in `~/.ssh` (Windows: `%USERPROFILE%\.ssh`) leest het wel, maar het
+schrijft ze nooit.
+
+## De eerste keer
+
+De taal volgt je systeem (Nederlands of Engels).
+
+1. **Kluis aanmaken.** Typ een **Hoofdwachtwoord** van minstens 15 tekens, typ
+   het **Nogmaals** en klik **Aanmaken**. In de kluis staan sleutels,
+   wachtwoorden, onthouden hostsleutels, geïmporteerde hosts en instellingen,
+   versleuteld. Raak je het wachtwoord kwijt en heb je geen herstelcode, dan is
+   de inhoud verloren.
+   **Doorgaan zonder opslaan** (of Esc) kan ook, maar dan wordt niets bewaard en
+   zijn de vensters voor kluis, import, lijst, NetBox, commando's en logs er niet.
+2. **Welk programma ben je gewend?** Kies **Xshell**, **MobaXterm**, **PuTTY** of
+   **Linux**. Dit bepaalt wat selecteren en de muisknoppen doen (zie
+   [Toetsen en muis](#toetsen-en-muis)).
+
+Latere starts tonen **Kluis openen**: typ het wachtwoord en klik **Openen**.
+
+**Instellingen** linksonder heeft **Taal**, **Thema** (Systeem, Licht, Donker),
+**Toetsen en muis**, **Alles wissen** en, met een kluis, **Sessielogs**,
+**Commando's**, **Kluis**, **Hosts importeren**, **Gedeelde lijst…** en
+**NetBox**.
+
+## Verbinden
+
+Drie manieren:
+
+- Typ `gebruiker@host` in het veld linksboven en druk op Enter. Dit veld kent
+  geen poort: `host:22` wordt als hostnaam gelezen. Zet de poort in je
+  SSH-configuratie.
+- Klik op een host in de lijst.
+- Vanaf de opdrachtregel: `ssh-manager connect [GEBRUIKER@]HOST [-p POORT] [-i SLEUTELBESTAND]`.
+
+### Waar hosts vandaan komen
+
+De lijst toont de hosts uit `~/.ssh/config`, geïmporteerde hosts, en hosts die je
+uit een gedeelde lijst of NetBox hebt geaccepteerd. Het programma heeft geen
+formulier om één host toe te voegen: zet hem in je SSH-configuratie en herstart.
+
+```
+Host switch1
+    HostName switch1.example.com
+    User admin
+    Port 2222
+    ProxyJump jump.example.com
+    Tag vrp-prod
+```
+
+Uit de configuratie worden toegepast: `HostName`, `User`, `Port`, `IdentityFile`,
+`IdentitiesOnly`, `IdentityAgent`, `UserKnownHostsFile`, `HostKeyAlias`,
+`ProxyJump`, `ProxyCommand`, `ServerAliveInterval`, `ServerAliveCountMax`, `Tag`,
+`Host`, `Match` en `Include`; oude algoritmes alleen met een
+[uitzondering](#oude-algoritmes-en-telnet). De meeste andere opties worden in de
+terminal genoemd als niet gebruikt. `LocalForward`, `RemoteForward` en
+`DynamicForward` worden **zonder** die melding genegeerd: deze versie stuurt geen
+poorten door.
+
+Een commando uit `ProxyCommand` of `Match exec` draait pas nadat je bij **Een
+commando op deze computer uitvoeren?** op **Uitvoeren** klikt.
+
+### De hostlijst
+
+- **Hosts zoeken** filtert op naam, adres, tag en locatie.
+- **Groeperen op** Bestand, Locatie of Tag.
+- De ster maakt een favoriet. **Favorieten** en **Recent** staan bovenaan.
+- Een tag `production`, `prod` of eindigend op `-prod` maakt de host rood, met de
+  regel **PRODUCTIE: …** boven de terminal.
+- Een tag met `vrp`/`huawei`, `comware`/`h3c`, `cisco`/`ios`, `junos`/`juniper` of
+  `linux`/`debian`/`ubuntu` bepaalt het soort apparaat voor kleuren en
+  [regel voor regel](#regel-voor-regel-versturen). De tag telt als je de host uit
+  de lijst of met `connect` opent, niet via het veld `gebruiker@host`.
+
+### Hostsleutels
+
+Bij een bekende sleutel (`~/.ssh/known_hosts`, of onthouden in de kluis) wordt
+direct verbonden. Een onbekende toont **Onbekende hostsleutel** met de
+vingerafdruk. Vergelijk die met een vertrouwde bron en kies **Niet verbinden**,
+**Deze keer vertrouwen** of **Vertrouwen en onthouden**. Een gewijzigde of
+ingetrokken sleutel wordt geweigerd; er is geen knop om dat te omzeilen. Staat de
+sleutel in `known_hosts`, haal daar dan de oude regel weg nadat je dit hebt
+gecontroleerd. Een in de kluis onthouden sleutel is in deze versie niet te
+verwijderen.
+
+### Inloggen
+
+In deze volgorde: kluissleutels waarvan de hostpatronen de host noemen; de
+sleutelbestanden uit de configuratie (of `id_ed25519`, `id_ecdsa`, `id_rsa`), via
+de SSH-agent als die ze heeft; de andere kluissleutels zonder patronen; andere
+sleutels uit de agent (niet bij `IdentitiesOnly`); een wachtwoord. De agent is die
+uit `SSH_AUTH_SOCK` of `IdentityAgent`.
+
+Een versleuteld sleutelbestand vraagt om de wachtwoordzin. Bij een wachtwoord kun
+je **Onthouden in de kluis** aanvinken; klik **Inloggen**. Inloggen met een tweede
+vraag, zoals een eenmalige code, wordt niet ondersteund.
+
+Is een sessie beëindigd, dan verbind je opnieuw met Enter.
+
+## Werken in de terminal
+
+### Tabbladen en vakken
+
+Elke sessie is een tabblad; **x** sluit het. **Naast elkaar** en **Onder elkaar**
+tonen tot zes terminals tegelijk; **Vak sluiten** haalt een vak weg, het tabblad
+blijft. Met een kluis komen tabbladen en vakken bij de volgende start terug
+**zonder** te verbinden: klik **Verbinden**.
+
+### Toetsen en muis
+
+| | Xshell | MobaXterm | PuTTY | Linux |
+|---|---|---|---|---|
+| Selecteren kopieert direct | nee | ja | ja | nee |
+| Rechterknop | menu Kopiëren/Plakken | plakt | plakt | menu Kopiëren/Plakken |
+| Middelste knop | - | - | - | plakt het klembord |
+
+Zonder keuze geldt het gedrag van MobaXterm. In elk profiel:
+
+| Toetsen | Actie |
+|---|---|
+| Ctrl+Shift+C / Ctrl+Shift+V | kopiëren / plakken |
+| Ctrl+C, Ctrl+V | gaan naar het apparaat |
+| Ctrl+Shift+F | zoeken in scherm en terugscrollbuffer (**Ouder**, **Nieuwer**) |
+| Ctrl+Shift+L | regelpaneel openen of sluiten |
+| Ctrl+Tab, Ctrl+Shift+Tab | volgend, vorig tabblad |
+| Ctrl+Shift+W | tabblad sluiten (of een leeg vak) |
+| Shift+PageUp, Shift+PageDown | scrollen (10.000 regels worden bewaard) |
+
+### Meerdere regels plakken
+
+Plak je meer dan één regel, dan verschijnt **Meerdere regels plakken?** met de
+tekst: **Annuleren**, **Plakken** (alles ineens) of **Regel voor regel**.
+
+### Regel voor regel versturen
+
+Het regelpaneel stuurt een blok regel voor regel en wacht op de prompt van het
+apparaat voor de volgende (hooguit 30 seconden). Kies het soort apparaat (Huawei,
+H3C, Cisco, Juniper, Linux, Overig) of vink **Vaste vertraging** aan. **Alles
+versturen** start; **Pauze**, **Hervatten** en **Stoppen** sturen bij. Het stopt
+vanzelf bij een foutregel, bij een vraag zoals `[Y/N]`, een paginastop of een
+wachtwoordprompt, en als er geen prompt terugkomt. Ctrl+Enter verstuurt één
+regel; klik in de tekst om te kiezen welke.
+
+### Multi-send
+
+Bij meer dan één tabblad heeft elk tabblad een vinkje. Wat je typt of plakt in een
+aangevinkt tabblad gaat ook naar de andere aangevinkte; een balk bovenaan noemt
+ze. Zit er een productiehost bij, dan wordt eerst gevraagd (**Naar deze hosts
+sturen**). **Multi-send uit** beëindigt het, **Alles stoppen** stopt lopende
+blokken.
+
+### Bewaarde commando's
+
+**Instellingen, Commando's**: geef een naam en een commando en klik
+**Toevoegen**. Velden als `{{naam}}` worden gevraagd. Een gekozen commando komt in
+het regelpaneel; er wordt niets verstuurd tot je dat zelf doet. Onder **Gedeelde
+commando's** lees je een [commandobestand](shared-lists.md#shared-commands) en
+accepteer je de commando's.
+
+## Bestanden (SFTP)
+
+Klik bij een open SSH-sessie op **Bestanden**. Met **Omhoog**, **Thuismap**,
+**Vernieuwen** en **Map openen** blader je. **Downloaden** zet het gekozen bestand
+in de map bij **Downloaden naar map**; **Uploaden** stuurt het **Te uploaden
+bestand**, of sleep bestanden op het programma. Geef volledige paden.
+**Hernoemen** en **Verwijderen** werken op de server; verwijderen vraagt eerst en
+kan alleen bij lege mappen. Mappen worden niet overgezet. Vervangen van een
+bestaand bestand wordt eerst gevraagd.
+
+## Telnet en serieel
+
+Typ in het veld `gebruiker@host`:
+
+- `serial:/dev/ttyUSB0@115200` of `serial:COM3` (zonder snelheid 9600), of open
+  **Seriële poort**, kies de snelheid, klik **Poorten zoeken** en klik op een
+  poort. Een serieel tabblad heeft een knop **Break**.
+- `telnet://host` of `telnet://host:2323`. Telnet is niet versleuteld en vraagt
+  eerst een uitzondering.
+
+## VNC
+
+Klik met rechts op een host en kies **VNC-scherm (via SSH)**, of typ
+`vnc://gebruiker@host:5901`. Het programma logt in met SSH en bereikt de
+VNC-server op die computer zelf (zonder poort 5900). `vnc+direct://host` gaat
+rechtstreeks over het netwerk, **niet versleuteld**, en vraagt om bevestiging
+(**Onversleuteld verbinden**). Vraagt de VNC-server een VNC-wachtwoord, dan is een
+uitzondering nodig onder **Uitzonderingen voor VNC-wachtwoorden**; dat schema is
+zwak. **Mijn klembord sturen** en **Klembord van de server kopiëren** verplaatsen
+tekst, alleen als je erop klikt.
+
+## De kluis
+
+**Instellingen, Kluis** bevat:
+
+- **Sleutels.** Geef een **Naam**, kies Ed25519, ECDSA P-256 of P-384 en klik
+  **Maken**; of geef het pad van een privésleutelbestand (OpenSSH of PuTTY
+  `.ppk`) en klik **Importeren**. **Publieke sleutel kopiëren** geeft wat je op het
+  apparaat zet. In het hostveld noem je hosts waarvoor de sleutel als eerste wordt
+  geprobeerd.
+- **Wachtwoorden**, per hostpatroon en gebruiker.
+- **Hoofdwachtwoord**: **Hoofdwachtwoord wijzigen**.
+- **Sleutelbestand** als tweede factor: geef een pad op een andere schijf, klik
+  **Daar een sleutelbestand maken** en stel dan het wachtwoord in terwijl dat pad
+  nog is ingevuld. Vanaf dan zijn beide nodig.
+- **Nieuwe herstelcode**: wordt één keer getoond. Schrijf hem op; hij opent de
+  kluis in het wachtwoordveld, zonder wachtwoord of sleutelbestand.
+- **Back-up maken** schrijft een versleutelde kopie. Terugzetten: typ op het
+  startscherm het wachtwoord van de back-up, open **Back-up terugzetten**, geef
+  het bestand en klik **Terugzetten**.
+- **Nu vergrendelen**, en **Logboek**, **Exporteren** (leesbare tekst, niet
+  versleuteld).
+
+De kluis vergrendelt zichzelf na 15 minuten zonder toetsen of muis, en nadat de
+computer heeft geslapen. Open sessies lopen door.
+
+Hostpatronen scheid je met spaties of komma's; `*` en `?` passen, `!` sluit uit,
+`tag:patroon` kijkt naar de tag. Ze worden vergeleken met de host waarmee
+verbonden wordt: bij een geïmporteerde of uit een lijst komende host is dat het
+**adres**, niet de naam in de lijst.
+
+### Oude algoritmes en telnet
+
+Oude SSH-algoritmes en telnet werken alleen met een uitzondering: geef onder
+**Uitzonderingen voor oude algoritmes** de hosts, een reden en een laatste dag
+(`JJJJ-MM-DD`) en klik **Toevoegen**. Zie [SSH algorithms](ssh-algorithms.md)
+(Engels).
+
+## Sessielogs
+
+Uit, tenzij je hosts noemt. **Instellingen, Sessielogs**: vul hostpatronen in en
+**Dagen bewaren** (standaard 90). De logs staan versleuteld in `data`;
+**Exporteren** schrijft er een als leesbare tekst in de map `data`. Het geldt voor
+sessies die je na het instellen opent.
+
+## Gedeelde hostlijsten
+
+**Instellingen, Gedeelde lijst…**: geef het pad van het lijstbestand of de map en
+klik **Ophalen**. Niets wordt overgenomen tot je per wijziging **Accepteren** of
+**Weigeren** kiest (of **Alles zonder waarschuwing accepteren**) en op
+**Toepassen** klikt. Het programma leest het bestand alleen; wijzig het met een
+teksteditor. Formaat: [shared host lists](shared-lists.md) (Engels).
+
+## NetBox
+
+**Instellingen, NetBox**: vul **Adres** (`https://netbox.example.com`),
+**API-token** (alleen lezen is genoeg) en eventueel **Extra CA-bestand** in; klik
+**Opslaan**, dan **Ophalen**, en accepteer de wijzigingen zoals bij een gedeelde
+lijst. Devices en virtuele machines met een primair IP-adres worden aangeboden.
+NetBox wordt alleen gelezen, alleen als je erom vraagt. Geaccepteerde hosts werken
+ook zonder netwerk.
+
+## Alles wissen
+
+**Alles wissen** (onder Instellingen en op het startscherm) vernietigt de kluis,
+de gegevens van het programma en het programma zelf, nadat je
+`alles vernietigen` hebt getypt. Vanaf de opdrachtregel: `ssh-manager --destroy`.
+Lees de grenzen die dat scherm noemt.
+
+## Wat niet in een standaardbouw zit
+
+- **Extern bureaublad** (`rdp://host`). Dat moet je bij het bouwen aanzetten
+  (`--features rdp`); zonder meldt het tabblad dat het er niet in zit.
+
+Helemaal niet in deze versie: poortdoorsturing, X11-doorsturing, het programma
+bijwerken, en schrijven naar gedeelde lijsten.
+
+## Wat niet getest is
+
+- **Echte apparaten.** De SSH-algoritmes, prompts en fouten bij regel voor regel,
+  telnet, serieel en de knop Break zijn niet tegen echte apparatuur
+  gecontroleerd.
+- **VNC en extern bureaublad** zijn niet tegen echte servers geprobeerd, alleen
+  tegen testservers. Extern bureaublad niet tegen een echte Windows-server.
+- **Windows.** De automatische tests draaien op Windows; het programma is niet met
+  de hand op een Windows-computer geprobeerd zoals een gebruiker dat doet,
+  waaronder seriële poorten, de SSH-agent en het wissen van het programma zelf.
+- Importeren uit andere programma's en NetBox is met voorbeeldgegevens getest,
+  niet met elke versie van die producten.
