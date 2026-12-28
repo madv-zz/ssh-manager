@@ -16,23 +16,52 @@ These are not measurements on old hardware.
 which also covers virtual machines and remote desktops. Its library is young
 (version 0.0.3) and holds `egui` at 0.34.
 
-## The program with one SSH session
+## Speed, memory and size of the basic program
 
-| Target | Measured | Limit |
-|---|---|---|
-| Program (basic) | 12 MB | 20 MB |
-| Idle processor time | 0 ticks in 10 s | 0% |
-| Memory, 1 session | 26 MB | 100 MB with 5 sessions |
-| Redraw of a full 1920x1080 screen | 8.5 ms median, 11 ms 95% | key to glyph 20 ms |
+Measured with `dev/speed.sh`: the release build in a virtual screen (Xvfb, no
+graphics card) against a local sshd, on the development laptop. Other builds
+were running at the same time (load 8 to 23), so the times are on the high
+side and vary between runs.
+
+| | 1920x1080 | 1100x640 | 1920x1080, 2 processors | Limit |
+|---|---|---|---|---|
+| Program | 18.4 MB | same | same | 20 MB |
+| Start to first picture, median | 0.07 s | 0.05 s | 0.11 s | 1 s |
+| Idle processor time, 30 s, 1 and 5 sessions | 0 to 0.02 s | 0.01 to 0.03 s | 0.01 s | 0% |
+| Memory (RSS), 1 session | 60 MB | 35 MB | 60 MB | |
+| Memory, 5 sessions, little output | 90 MB | 49 MB | 83 MB | 100 MB |
+| Memory, 5 sessions, full scrollback | **280 MB** | **143 MB** | **279 MB** | 100 MB |
+| Key to glyph, median | 13 to **29** ms | 8 to 12 ms | 16 to **41** ms | 20 ms |
+| Key to glyph, 95% | 17 to **66** ms | 10 to 19 ms | 19 to **105** ms | 20 ms |
+
+Memory is in units of 1024 x 1024 bytes. Key to glyph runs from a key press
+through ssh and the echo until the character is on the screen.
+
+Missed:
+
+- **Memory with full scrollback.** Each session keeps 10,000 lines at the full
+  width (177 columns at 1920x1080), about 40 MB per session. This is the
+  likely cause; it grows with the width of the window.
+- **Key to glyph on a large window.** The processor time per key press follows
+  the size of the window (15 to 37 ms at 1920x1080, 9 to 13 ms at 1100x640),
+  so drawing the window on the processor is the likely cause.
 
 ## Old processor
 
-The release build, including the FIPS module, starts and runs a session under
-`qemu-x86_64 -cpu core2duo` (no AVX). This shows it uses no newer instructions.
-It says nothing about speed.
+The release build, including the FIPS module, starts and runs five sessions
+under `qemu-x86_64 -cpu core2duo` (no AVX). This shows it uses no newer
+instructions. **It says nothing about speed:** every instruction is translated.
+For the record, emulated at 1920x1080: start 0.7 s, memory 108 MB (270 MB with
+full scrollback), idle 0.04 s in 30 s at most, key to glyph about 0.6 s.
+
+The column "2 processors" above pins the program to two efficiency cores of a
+new processor. Each is still much faster than a core of a Core 2 Duo, so an old
+computer will be slower than that column.
 
 ## Open
 
-- Speed on a real old processor. A full redraw could exceed 20 ms there.
-- Key press to glyph has not been measured end to end.
-- Start time up to the password question (there is no vault yet).
+- Speed on a real old processor. A 1920x1080 window is very likely to miss
+  20 ms there.
+- Start time with an empty file cache, and up to the password question of a
+  vault.
+- A real display: the time the screen itself takes is not included.
