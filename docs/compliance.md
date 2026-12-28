@@ -23,6 +23,13 @@ certificates (plus an own CA if given) and this cannot be turned off. No
 redirects or links from an answer are followed, so the API token goes to the
 entered server only. No proxy support.
 
+The API token is stored only in the vault and is left out of errors and the
+audit log. It belongs to the address it was entered for: changing the address
+removes it. Nothing fetched enters the host list before it is shown and
+accepted; the accepted list works without a network. Not wiped: the copies that
+the input events of the window library and the writing of the vault content may
+leave in memory.
+
 ## VNC
 
 VNC (RFB) protects neither the screen nor the input. The normal way to reach a

@@ -14,6 +14,7 @@ use crate::import_window::ImportWindow;
 use crate::keys_window::KeysWindow;
 use crate::lang::fill;
 use crate::logging::{self, LogsWindow, SessionLog};
+use crate::netbox_window::NetboxWindow;
 use crate::prefs::{Language, Prefs, Profile};
 use crate::resolve::Environment;
 use crate::session::Session;
@@ -66,6 +67,7 @@ pub struct Workspace {
     pub logs: LogsWindow,
     pub import: ImportWindow,
     pub shared: SharedWindow,
+    pub netbox: NetboxWindow,
     /// The vault content changed and has to be written.
     dirty: bool,
     /// Lock after this long without keys or mouse.
@@ -92,6 +94,7 @@ impl Workspace {
             logs: LogsWindow::default(),
             import: ImportWindow::default(),
             shared: SharedWindow::default(),
+            netbox: NetboxWindow::default(),
             dirty: false,
             lock_after: LOCK_AFTER,
             active_at: (Instant::now(), SystemTime::now()),
@@ -272,6 +275,7 @@ impl Workspace {
         {
             self.dirty |= self.shared.show(ui, &mut storage.data, self.prefs.texts());
         }
+        self.show_netbox(ui);
         if std::mem::take(&mut self.keys.lock) {
             self.lock();
         }
@@ -310,7 +314,9 @@ impl Workspace {
         self.logs = LogsWindow::default();
         self.import = ImportWindow::default();
         self.shared = SharedWindow::default();
+        self.netbox = NetboxWindow::default();
         self.sidebar.set_imported(&[]);
+        self.sidebar.set_netbox(&[]);
         self.sidebar.favourites.clear();
         self.sidebar.recent.clear();
     }
@@ -365,6 +371,17 @@ impl Workspace {
         let known = self.sidebar.configured();
         if self.import.open && self.import.show(ui, &mut storage.data, known, texts) {
             self.sidebar.set_imported(&storage.data.imported);
+            self.dirty = true;
+        }
+    }
+
+    fn show_netbox(&mut self, ui: &Ui) {
+        let texts = self.prefs.texts();
+        if let Some(storage) = &mut self.storage
+            && self.netbox.open
+            && self.netbox.show(ui, &mut storage.data, texts)
+        {
+            self.sidebar.set_netbox(&storage.data.netbox.hosts());
             self.dirty = true;
         }
     }
@@ -424,6 +441,7 @@ impl Workspace {
             self.sidebar.favourites.clone_from(&storage.data.favourites);
             self.sidebar.recent.clone_from(&storage.data.recent);
             self.sidebar.set_imported(&storage.data.imported);
+            self.sidebar.set_netbox(&storage.data.netbox.hosts());
             let mut storage = *storage;
             storage.data.note("vault opened");
             logging::prune(&storage);
@@ -507,6 +525,9 @@ impl Workspace {
             }
             if self.storage.is_some() && ui.button(texts.shared_list).clicked() {
                 self.shared.open = true;
+            }
+            if self.storage.is_some() && ui.button("NetBox").clicked() {
+                self.netbox.open = true;
             }
             ComboBox::from_label(texts.language)
                 .selected_text(self.prefs.language.name())

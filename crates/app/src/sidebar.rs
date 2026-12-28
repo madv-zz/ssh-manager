@@ -6,6 +6,7 @@ use hostlist::ssh_config::{Config, Context};
 use crate::cli::{Target, destination_of};
 use crate::imported::SavedHost;
 use crate::lang::Texts;
+use crate::netbox_source;
 use crate::resolve::Environment;
 
 /// A host that can be picked.
@@ -128,43 +129,61 @@ pub struct Sidebar {
     /// Serial ports found by the last search.
     ports: Option<Vec<String>>,
     speed: Option<u32>,
-    /// Where the imported hosts go; they are the last ones in `hosts`.
-    imported: Vec<Target>,
-    /// The name of the imported host that was just picked: its target holds
-    /// the address, not the name that favourites and recent go by.
+    /// The imported and accepted NetBox hosts with where they go; they are
+    /// the last ones in `hosts`, in this order.
+    imported: Vec<(HostEntry, Target)>,
+    netbox: Vec<(HostEntry, Target)>,
+    /// The name of such a host that was just picked: its target holds the
+    /// address, not the name that favourites and recent go by.
     pub picked: Option<String>,
 }
 
 impl Sidebar {
-    /// The hosts that do not come from an import.
+    /// The hosts that come from neither an import nor NetBox.
     pub fn configured(&self) -> &[HostEntry] {
-        let count = self.hosts.len().saturating_sub(self.imported.len());
-        &self.hosts[..count]
+        let outside = self.imported.len() + self.netbox.len();
+        &self.hosts[..self.hosts.len().saturating_sub(outside)]
     }
 
     /// Put the imported hosts after the others, instead of the earlier ones.
     pub fn set_imported(&mut self, saved: &[SavedHost]) {
         let count = self.configured().len();
-        self.hosts.truncate(count);
-        self.hosts.extend(saved.iter().map(|host| HostEntry {
-            name: host.name.clone(),
-            address: host.address.clone(),
-            folder: if host.folder.is_empty() {
-                "import".to_owned()
-            } else {
-                host.folder.clone()
-            },
-            ..HostEntry::default()
-        }));
         self.imported = saved
             .iter()
-            .map(|host| Target {
-                host: host.address.clone(),
-                user: host.user.clone(),
-                port: host.port,
-                key: None,
+            .map(|host| {
+                let entry = HostEntry {
+                    name: host.name.clone(),
+                    address: host.address.clone(),
+                    folder: if host.folder.is_empty() {
+                        "import".to_owned()
+                    } else {
+                        host.folder.clone()
+                    },
+                    ..HostEntry::default()
+                };
+                let target = Target {
+                    host: host.address.clone(),
+                    user: host.user.clone(),
+                    port: host.port,
+                    key: None,
+                };
+                (entry, target)
             })
             .collect();
+        self.rebuild(count);
+    }
+
+    /// The same for the accepted NetBox hosts.
+    pub fn set_netbox(&mut self, hosts: &[sync::Host]) {
+        let count = self.configured().len();
+        self.netbox = hosts.iter().map(netbox_source::entry).collect();
+        self.rebuild(count);
+    }
+
+    fn rebuild(&mut self, configured: usize) {
+        self.hosts.truncate(configured);
+        let outside = self.imported.iter().chain(&self.netbox);
+        self.hosts.extend(outside.map(|(entry, _)| entry.clone()));
     }
 
     /// Draw the list; returns what was asked to be opened.
@@ -230,6 +249,7 @@ impl Sidebar {
             lines.splice(0..0, first);
         }
         let height = ui.spacing().interact_size.y;
+        let first = self.configured().len();
         // Only the visible lines are built, so a long list costs little.
         ScrollArea::vertical().auto_shrink(false).show_rows(
             ui,
@@ -254,12 +274,12 @@ impl Sidebar {
                                     self.toggled = Some(host.name.clone());
                                 }
                                 if ui.button(&host.name).on_hover_text(&host.address).clicked() {
-                                    let first = self.hosts.len() - self.imported.len();
-                                    let imported = index
-                                        .checked_sub(first)
-                                        .and_then(|at| self.imported.get(at));
-                                    self.picked = imported.map(|_| host.name.clone());
-                                    let target = imported.cloned().unwrap_or_else(|| Target {
+                                    let outside = index.checked_sub(first).and_then(|at| {
+                                        self.imported.iter().chain(&self.netbox).nth(at)
+                                    });
+                                    self.picked = outside.map(|_| host.name.clone());
+                                    let outside = outside.map(|(_, target)| target.clone());
+                                    let target = outside.unwrap_or_else(|| Target {
                                         host: host.name.clone(),
                                         ..Target::default()
                                     });
