@@ -252,7 +252,7 @@ fn described(field: &Field, kind: Kind, texts: &Texts) -> Vec<String> {
 }
 
 /// Whether a character hides, reorders or imitates something on screen.
-fn hidden(c: char) -> bool {
+pub(crate) fn hidden(c: char) -> bool {
     c.is_control()
         || (c.is_whitespace() && c != ' ')
         || matches!(c, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}'

@@ -1,9 +1,10 @@
-//! Commands kept for later, with fields written as `{{name}}`. They only ever
-//! go into the line panel; nothing is sent from here.
+//! Commands kept for later, personal and shared, with fields written as
+//! `{{name}}`. They only ever go into the line panel; nothing is sent from here.
 
 use egui::{TextEdit, Ui, Window};
 
 use crate::lang::Texts;
+use crate::shared_commands::SharedPanel;
 use crate::storage::{Data, Snippet};
 
 /// The names of the fields, each once, in order of appearance.
@@ -53,8 +54,9 @@ fn is_name(name: &str) -> bool {
 pub struct SnippetsWindow {
     pub open: bool,
     new: Snippet,
-    /// The command being filled in, with a value per field.
-    filling: Option<(usize, Vec<String>)>,
+    /// The text being filled in, with a value per field.
+    filling: Option<(String, Vec<String>)>,
+    pub shared: SharedPanel,
 }
 
 /// What happened in the window.
@@ -73,11 +75,21 @@ impl SnippetsWindow {
         Window::new(texts.commands)
             .open(&mut open)
             .collapsible(false)
+            .vscroll(true)
             .show(ui.ctx(), |ui| {
                 self.list(ui, data, texts, &mut outcome);
-                self.fill_in(ui, data, texts, &mut outcome);
+                self.shared_list(ui, data, texts, &mut outcome);
+                self.fill_in(ui, texts, &mut outcome);
                 ui.separator();
                 self.add(ui, data, texts, &mut outcome);
+                ui.separator();
+                ui.collapsing(texts.shared_commands, |ui| {
+                    if self.shared.ui(ui, data, texts) {
+                        // What was being filled in may be gone or changed.
+                        self.filling = None;
+                        outcome.changed = true;
+                    }
+                });
             });
         self.open = open && outcome.chosen.is_none();
         outcome
@@ -87,18 +99,7 @@ impl SnippetsWindow {
         let mut delete = None;
         for (index, snippet) in data.snippets.iter().enumerate() {
             ui.horizontal(|ui| {
-                if ui
-                    .button(&snippet.name)
-                    .on_hover_text(&snippet.text)
-                    .clicked()
-                {
-                    let count = fields(&snippet.text).len();
-                    if count == 0 {
-                        outcome.chosen = Some(snippet.text.clone());
-                    } else {
-                        self.filling = Some((index, vec![String::new(); count]));
-                    }
-                }
+                self.button(ui, snippet, outcome);
                 if ui.small_button(texts.delete).clicked() {
                     delete = Some(index);
                 }
@@ -111,15 +112,39 @@ impl SnippetsWindow {
         }
     }
 
-    fn fill_in(&mut self, ui: &mut Ui, data: &Data, texts: &Texts, outcome: &mut Outcome) {
-        let Some((index, values)) = &mut self.filling else {
+    /// The accepted shared commands; they change only through their file.
+    fn shared_list(&mut self, ui: &mut Ui, data: &Data, texts: &Texts, outcome: &mut Outcome) {
+        let shared = &data.shared_commands.accepted;
+        if shared.is_empty() {
             return;
-        };
-        let Some(snippet) = data.snippets.get(*index) else {
+        }
+        ui.strong(texts.shared_commands);
+        for snippet in shared {
+            self.button(ui, snippet, outcome);
+        }
+    }
+
+    fn button(&mut self, ui: &mut Ui, snippet: &Snippet, outcome: &mut Outcome) {
+        if ui
+            .button(&snippet.name)
+            .on_hover_text(&snippet.text)
+            .clicked()
+        {
+            let count = fields(&snippet.text).len();
+            if count == 0 {
+                outcome.chosen = Some(snippet.text.clone());
+            } else {
+                self.filling = Some((snippet.text.clone(), vec![String::new(); count]));
+            }
+        }
+    }
+
+    fn fill_in(&mut self, ui: &mut Ui, texts: &Texts, outcome: &mut Outcome) {
+        let Some((text, values)) = &mut self.filling else {
             return;
         };
         ui.separator();
-        let names = fields(&snippet.text);
+        let names = fields(text);
         for (name, value) in names.iter().zip(values.iter_mut()) {
             ui.horizontal(|ui| {
                 let label = ui.label(*name);
@@ -132,7 +157,7 @@ impl SnippetsWindow {
                 .copied()
                 .zip(values.iter().map(String::as_str))
                 .collect();
-            outcome.chosen = Some(filled(&snippet.text, &pairs));
+            outcome.chosen = Some(filled(text, &pairs));
             self.filling = None;
         }
     }

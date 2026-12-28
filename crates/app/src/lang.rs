@@ -336,4 +336,12 @@ texts! {
     netbox_err_large: "The answer of NetBox is too large.", "Het antwoord van NetBox is te groot.";
     netbox_err_protocol: "This does not answer like a NetBox API.", "Dit antwoordt niet als een NetBox-API.";
     netbox_err_changed: "NetBox changed while reading; try again.", "NetBox veranderde tijdens het lezen; probeer opnieuw.";
+    shared_commands: "Shared commands", "Gedeelde commando's";
+    shared_commands_explain: "Commands from a file that others can write. Read only when you ask; accepted ones are never sent by themselves.", "Commando's uit een bestand dat anderen kunnen wijzigen. Alleen gelezen als je erom vraagt; geaccepteerde worden nooit vanzelf verstuurd.";
+    shared_commands_path: "File with commands", "Bestand met commando's";
+    shared_commands_fetch: "Fetch commands", "Commando's ophalen";
+    shared_commands_text: "commands", "commando's";
+    shared_commands_changed: "a command you have now does something else", "een commando dat je hebt doet nu iets anders";
+    shared_commands_format: "This is not a file with commands.", "Dit is geen bestand met commando's.";
+    shared_commands_invalid: "The file holds a name or command that is not allowed (hidden or control characters, empty, too long or double).", "Het bestand bevat een naam of commando dat niet mag (verborgen of stuurtekens, leeg, te lang of dubbel).";
 }

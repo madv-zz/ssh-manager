@@ -57,3 +57,23 @@ Anyone who can write the file can edit it, including this setting, and the user
 name is whatever the program is told. To enforce it, restrict write access to
 the file and its directory on the share, or use a git server with protected
 branches.
+
+## Shared commands
+
+A file of commands is read on request from the commands window. Every new,
+changed and removed command is shown and decided on; only accepted ones are
+kept, in the vault, and work without the file. A command is never sent by
+itself: choosing it puts it in the line panel.
+
+```toml
+version = 1
+
+[[command]]
+name = "uplink"
+text = "show interface {{port}}"
+```
+
+At most 500 commands and 512 KiB; a name of at most 100 bytes and a text of at
+most 8 KiB, which may have several lines. A file with a double name, an unknown
+field or a hidden or control character (tabs included) is refused whole. The
+program does not write this file.

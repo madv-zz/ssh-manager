@@ -27,6 +27,7 @@ pub mod prefs;
 pub mod resolve;
 pub mod review;
 pub mod session;
+pub mod shared_commands;
 pub mod shared_window;
 pub mod sidebar;
 pub mod snippets;

@@ -14,6 +14,7 @@ use crate::date;
 use crate::imported::SavedHost;
 use crate::netbox_source::NetboxData;
 use crate::prefs::{Language, Prefs, Profile, theme_from_name, theme_name};
+use crate::shared_commands::SharedCommands;
 
 const VAULT: &str = "vault";
 const APPEARANCE: &str = "appearance.toml";
@@ -160,6 +161,8 @@ pub struct Data {
     pub shared: Vec<SharedList>,
     /// NetBox: address, token and the accepted list.
     pub netbox: NetboxData,
+    /// The accepted commands of a shared file.
+    pub shared_commands: SharedCommands,
 }
 
 /// One shared list: where it is and what the user decided about it.
