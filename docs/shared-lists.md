@@ -51,6 +51,9 @@ no local repository, no password in the address.
 - git works on a temporary copy in the program's data directory that is removed
   afterwards. Nothing is checked out, so submodules, links and filters in the
   repository do nothing; your git settings and hooks are not used.
+- Closing the window, locking the vault or "Wipe all" stops a fetch that is
+  still running: git and the connection are ended before they go on. A publish
+  that is stopped during the push says that the server may or may not have it.
 - Publishing adds one commit and never forces: when someone else pushed
   meanwhile, nothing is written. Use branch protection on the server to decide
   who may publish. There is no screen for publishing yet, for files either.

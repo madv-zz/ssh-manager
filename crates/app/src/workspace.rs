@@ -566,6 +566,8 @@ impl Workspace {
         // saved from here on.
         self.tabs.clear();
         self.active = 0;
+        // Waits for a fetch from a repository, which writes into the data.
+        self.shared = SharedWindow::default();
         let open = self.storage.take().is_some();
         // An update must not write after this.
         self.updates.stop();

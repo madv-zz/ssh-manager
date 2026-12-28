@@ -13,7 +13,7 @@ mod state;
 pub use file::{Conflict, Edit, FileSource, LIST_NAME};
 pub use format::{Access, Host, List, MAX_BYTES, MAX_HOSTS, is_label};
 #[cfg(feature = "git")]
-pub use git::{GitSource, Remote, Ssh, remove_leftovers};
+pub use git::{Cancel, GitSource, Remote, Ssh, remove_leftovers};
 pub use state::{Change, Kind, State, Warning};
 
 /// Anything a list can be fetched from. A file, or with the
@@ -52,6 +52,10 @@ pub enum Error {
     Exists,
     /// git is not installed.
     NoGit,
+    /// Stopped on request; nothing was published.
+    Cancelled,
+    /// Stopped while publishing: the server may or may not have the change.
+    Unconfirmed,
     /// git failed. What it said, without control characters.
     Git(String),
 }
@@ -78,6 +82,10 @@ impl std::fmt::Display for Error {
             Error::Stale => f.write_str("the change is out of date"),
             Error::Exists => f.write_str("there is already a list here"),
             Error::NoGit => f.write_str("git is not installed"),
+            Error::Cancelled => f.write_str("stopped"),
+            Error::Unconfirmed => {
+                f.write_str("stopped while publishing; the list may or may not have been published")
+            }
             Error::Git(said) => write!(f, "git: {said}"),
         }
     }

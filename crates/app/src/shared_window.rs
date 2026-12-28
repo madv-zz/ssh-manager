@@ -4,6 +4,8 @@
 
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
+#[cfg(feature = "git")]
+use std::thread::JoinHandle;
 
 use egui::{TextEdit, Ui, Window};
 use sync::{Change, Error, FileSource, Source, State};
@@ -28,8 +30,29 @@ struct Looking {
 enum Stage {
     #[default]
     Choosing,
-    Fetching(Receiver<Result<Fetched, Failure>>),
+    Fetching(Job),
     Looking(Box<Looking>),
+}
+
+/// A list being read. Dropped, by closing the window, locking or wiping, a
+/// fetch from a repository is stopped and waited for: after that nothing of it
+/// runs, holds keys or writes. A file cannot be stopped and writes nothing.
+struct Job {
+    result: Receiver<Result<Fetched, Failure>>,
+    #[cfg(feature = "git")]
+    cancel: sync::Cancel,
+    #[cfg(feature = "git")]
+    repository: Option<JoinHandle<()>>,
+}
+
+#[cfg(feature = "git")]
+impl Drop for Job {
+    fn drop(&mut self) {
+        self.cancel.cancel();
+        if let Some(thread) = self.repository.take() {
+            let _ = thread.join();
+        }
+    }
 }
 
 struct Fetched {
@@ -62,6 +85,9 @@ pub struct SharedWindow {
     pub language: Language,
     /// Where temporary files of a repository may go.
     pub scratch: Option<PathBuf>,
+    /// The program git starts in place of ssh, when not the running one; for
+    /// tests.
+    pub program: Option<PathBuf>,
 }
 
 /// Whether this names a repository rather than a file.
@@ -78,18 +104,26 @@ pub fn is_repository(path: &str) -> bool {
 struct Repository {
     environment: Environment,
     scratch: PathBuf,
+    program: Option<PathBuf>,
+    #[cfg(feature = "git")]
+    cancel: sync::Cancel,
 }
 
 #[cfg(feature = "git")]
 fn from_repository(address: &str, repository: &Repository) -> Result<sync::List, Failure> {
     use crate::git_source::{self, Failure as Git};
-    let program = std::env::current_exe().map_err(|error| Failure::List(error.into()))?;
-    let program = git_source::runnable(program);
+    let program = match &repository.program {
+        Some(program) => program.clone(),
+        None => git_source::runnable(
+            std::env::current_exe().map_err(|error| Failure::List(error.into()))?,
+        ),
+    };
     git_source::fetch(
         address,
         &repository.environment,
         &program,
         &repository.scratch,
+        &repository.cancel,
     )
     .map_err(|failure| match failure {
         Git::Git(error) => Failure::List(error),
@@ -160,10 +194,10 @@ impl SharedWindow {
     }
 
     fn receive(&mut self, data: &mut Data, texts: &Texts) -> bool {
-        let Stage::Fetching(result) = &self.stage else {
+        let Stage::Fetching(job) = &self.stage else {
             return false;
         };
-        let fetched = match result.try_recv() {
+        let fetched = match job.result.try_recv() {
             Err(TryRecvError::Empty) => return false,
             // The thread ended without an answer.
             Err(TryRecvError::Disconnected) => {
@@ -219,7 +253,14 @@ impl SharedWindow {
                 ..Environment::of_this_user()
             },
             scratch: self.scratch.clone().unwrap_or_else(std::env::temp_dir),
+            program: self.program.clone(),
+            #[cfg(feature = "git")]
+            cancel: sync::Cancel::default(),
         };
+        #[cfg(feature = "git")]
+        let cancel = repository.cancel.clone();
+        #[cfg(feature = "git")]
+        let stoppable = is_repository(&path);
         let (answer, result) = channel();
         let context = ui.ctx().clone();
         let started = std::thread::Builder::new()
@@ -231,7 +272,17 @@ impl SharedWindow {
             });
         self.message = None;
         self.stage = match started {
-            Ok(_) => Stage::Fetching(result),
+            #[cfg_attr(
+                not(feature = "git"),
+                allow(unused_variables, reason = "only git is waited for")
+            )]
+            Ok(thread) => Stage::Fetching(Job {
+                result,
+                #[cfg(feature = "git")]
+                cancel,
+                #[cfg(feature = "git")]
+                repository: stoppable.then_some(thread),
+            }),
             Err(error) => {
                 self.message = Some((error.to_string(), true));
                 Stage::Choosing
@@ -398,5 +449,39 @@ mod tests {
         ] {
             assert!(!is_repository(file), "{file}");
         }
+    }
+}
+
+#[cfg(all(test, feature = "git"))]
+mod waiting {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::mpsc::channel;
+    use std::time::Duration;
+
+    use super::Job;
+
+    /// What the thread still does after the cancel is done once the drop
+    /// returns, however long it takes.
+    #[test]
+    fn dropping_a_fetch_waits_until_it_ended() {
+        let cancel = sync::Cancel::default();
+        let seen = cancel.clone();
+        let ended = Arc::new(AtomicBool::new(false));
+        let end = Arc::clone(&ended);
+        let thread = std::thread::spawn(move || {
+            while !seen.cancelled() {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            std::thread::sleep(Duration::from_millis(300));
+            end.store(true, Ordering::SeqCst);
+        });
+        let (_, result) = channel();
+        drop(Job {
+            result,
+            cancel,
+            repository: Some(thread),
+        });
+        assert!(ended.load(Ordering::SeqCst));
     }
 }

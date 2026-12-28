@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use sync::{Edit, Error, GitSource, Host, Remote, Source, Ssh, State};
+use sync::{Cancel, Edit, Error, GitSource, Host, List, Remote, Source, Ssh, State};
 
 const LIST: &str = r#"version = 1
 publish = "administrators"
@@ -204,6 +204,110 @@ fn what_git_started_is_stopped_with_it() {
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     assert!(ended(), "a process that git started still runs");
+    assert!(repo.nothing_left());
+}
+
+/// Run `work` on a source that hangs as `hang` says, and cancel it there.
+fn cancel_while_hanging(
+    repo: &Repo,
+    hang: (&str, &str),
+    work: impl FnOnce(GitSource) -> Result<List, Error> + Send + 'static,
+) -> Error {
+    let cancel = Cancel::default();
+    let source = repo
+        .source(&[(hang.0, Path::new(hang.1))])
+        .cancelled_by(cancel.clone());
+    let working = std::thread::spawn(move || work(source));
+    let hanging = repo.dir.join("log.hanging");
+    for _ in 0..1000 {
+        if hanging.exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(hanging.exists(), "never got there");
+    let asked = std::time::Instant::now();
+    cancel.cancel();
+    let done = working.join().expect("thread");
+    let took = asked.elapsed();
+    assert!(took.as_millis() < 1500, "stopped after {took:?}");
+    assert!(repo.nothing_left(), "something still writes");
+    done.expect_err("cancelled")
+}
+
+fn ended(repo: &Repo) -> bool {
+    let child = fs::read_to_string(repo.dir.join("log.child")).expect("child");
+    for _ in 0..100 {
+        let gone = fs::read_to_string(format!("/proc/{}/stat", child.trim()))
+            .map_or(true, |stat| stat.contains(") Z "));
+        if gone {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    false
+}
+
+#[test]
+fn a_cancelled_fetch_stops_git_and_all_it_started() {
+    let repo = Repo::new();
+    let error = cancel_while_hanging(&repo, ("FAKE_HANG", "git-upload-pack"), |source| {
+        source.fetch()
+    });
+    assert!(matches!(error, Error::Cancelled), "{error:?}");
+    assert!(ended(&repo), "a process that git started still runs");
+}
+
+#[test]
+fn a_publish_cancelled_before_the_push_publishes_nothing() {
+    let repo = Repo::new();
+    let before = repo.head();
+    let error = cancel_while_hanging(&repo, ("FAKE_HANG", "git-upload-pack"), |source| {
+        source.publish("alice", &[add("r2")])
+    });
+    assert!(matches!(error, Error::Cancelled), "{error:?}");
+    assert_eq!(repo.head(), before);
+}
+
+#[test]
+fn a_publish_cancelled_during_the_push_does_not_push_afterwards() {
+    let repo = Repo::new();
+    let before = repo.head();
+    let error = cancel_while_hanging(&repo, ("FAKE_HANG", "git-receive-pack"), |source| {
+        source.publish("alice", &[add("r2")])
+    });
+    assert!(matches!(error, Error::Unconfirmed), "{error:?}");
+    // Longer than the stand-in waits before it would have gone on.
+    std::thread::sleep(std::time::Duration::from_secs(3));
+    assert_eq!(repo.head(), before);
+    assert!(ended(&repo), "a process that git started still runs");
+}
+
+/// The server has the commit, so "stopped" alone would not be true.
+#[test]
+fn a_publish_cancelled_after_the_server_took_it_says_it_is_not_known() {
+    let repo = Repo::new();
+    let before = repo.head();
+    let error = cancel_while_hanging(&repo, ("FAKE_AFTER_PUSH", "1"), |source| {
+        source.publish("alice", &[add("r2")])
+    });
+    assert!(matches!(error, Error::Unconfirmed), "{error:?}");
+    assert!(error.to_string().contains("may or may not"));
+    assert_ne!(repo.head(), before);
+}
+
+#[test]
+fn a_cancelled_source_starts_nothing() {
+    let repo = Repo::new();
+    let cancel = Cancel::default();
+    cancel.cancel();
+    let error = repo
+        .source(&[])
+        .cancelled_by(cancel)
+        .fetch()
+        .expect_err("cancelled");
+    assert!(matches!(error, Error::Cancelled), "{error:?}");
+    assert!(!repo.dir.join("log").exists());
     assert!(repo.nothing_left());
 }
 

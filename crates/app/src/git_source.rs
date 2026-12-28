@@ -15,13 +15,14 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::thread;
 use std::time::Duration;
 
 use aws_lc_rs::rand::{SecureRandom, SystemRandom};
-use sync::{Edit, GitSource, List, Remote, Source, Ssh};
+use sync::{Cancel, Edit, GitSource, List, Remote, Source, Ssh};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpListener;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 
 use crate::cli::Target;
@@ -82,17 +83,23 @@ pub fn runnable(current: PathBuf) -> PathBuf {
 ///
 /// Nothing is asked: the host key has to be known and a key has to be in the
 /// vault, the agent or the SSH configuration, without a passphrase to type.
+///
+/// `cancel` stops it: when this returns, git and what it started have ended,
+/// the SSH connection is closed, its keys are dropped and nothing is left in
+/// `scratch`.
 pub fn fetch(
     address: &str,
     environment: &Environment,
     program: &Path,
     scratch: &Path,
+    cancel: &Cancel,
 ) -> Result<List, Failure> {
     through(
         address,
         environment,
         program,
         scratch,
+        cancel,
         "git-upload-pack",
         |source| source.fetch(),
     )
@@ -106,6 +113,7 @@ pub fn publish(
     scratch: &Path,
     user: &str,
     edits: &[Edit],
+    cancel: &Cancel,
 ) -> Result<List, Failure> {
     let (user, edits) = (user.to_owned(), edits.to_vec());
     through(
@@ -113,6 +121,7 @@ pub fn publish(
         environment,
         program,
         scratch,
+        cancel,
         "git-receive-pack",
         move |source| source.publish(&user, &edits),
     )
@@ -126,6 +135,7 @@ fn through(
     environment: &Environment,
     program: &Path,
     scratch: &Path,
+    cancel: &Cancel,
     service: &'static str,
     work: impl FnOnce(&GitSource) -> Result<List, sync::Error> + Send + 'static,
 ) -> Result<List, Failure> {
@@ -143,13 +153,17 @@ fn through(
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
-    runtime.block_on(async {
+    let done = runtime.block_on(async {
         // Every question is dropped, which answers it with no.
         let (events, mut asked) = mpsc::channel(8);
         tokio::spawn(async move { while asked.recv().await.is_some() {} });
-        let mut chain = connect_chain(&target, environment, &Report::new(events))
-            .await
-            .map_err(Failure::Connection)?;
+        let report = Report::new(events);
+        let mut chain = tokio::select! {
+            () = stopped(cancel) => return Err(sync::Error::Cancelled.into()),
+            chain = connect_chain(&target, environment, &report) => {
+                chain.map_err(Failure::Connection)?
+            }
+        };
         let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
         let secret = secret()?;
         let setting = format!("{}:{secret}", listener.local_addr()?.port());
@@ -157,35 +171,65 @@ fn through(
             program: program.to_owned(),
             environment: vec![(RELAY.into(), setting.into())],
         };
-        let source = GitSource::new(remote, ssh, scratch);
-        let mut working = tokio::task::spawn_blocking(move || work(&source));
+        let source = GitSource::new(remote, ssh, scratch).cancelled_by(cancel.clone());
+        // A thread of our own: it is joined after the runtime is gone.
+        let (finished, mut ended) = oneshot::channel::<()>();
+        let working = thread::Builder::new()
+            .name("git".to_owned())
+            .spawn(move || {
+                let _finished = finished;
+                work(&source)
+            })?;
         let (checked, mut calls) = mpsc::channel(4);
         tokio::spawn(guard(listener, secret, allowed, checked));
         let received = Arc::new(AtomicU64::new(0));
-        let done = loop {
-            tokio::select! {
-                done = &mut working => break done,
-                Some((local, command)) = calls.recv() => {
-                    let Some(connection) = chain.last() else { continue };
-                    // Without a channel git sees the end of the connection.
-                    if let Ok(remote) = connection.exec_stream(&command).await {
-                        let received = Arc::clone(&received);
-                        tokio::spawn(async move {
-                            carry(local, remote, &received, MAX_SERVER).await;
-                        });
+        let serve = async {
+            loop {
+                tokio::select! {
+                    _ = &mut ended => break,
+                    Some((local, command)) = calls.recv() => {
+                        let Some(connection) = chain.last() else { continue };
+                        // Without a channel git sees the end of the connection.
+                        if let Ok(remote) = connection.exec_stream(&command).await {
+                            let received = Arc::clone(&received);
+                            tokio::spawn(async move {
+                                carry(local, remote, &received, MAX_SERVER).await;
+                            });
+                        }
                     }
                 }
             }
         };
-        while let Some(connection) = chain.pop() {
-            let _ = connection.close().await;
+        // Stopped, nothing on this runtime runs again: nothing more reaches
+        // the server, and dropping the runtime closes the connections.
+        tokio::select! {
+            biased;
+            () = stopped(cancel) => {}
+            () = serve => {
+                while let Some(connection) = chain.pop() {
+                    let _ = connection.close().await;
+                }
+            }
         }
-        let list = done.map_err(|_| Failure::Git(sync::Error::Git("git stopped".to_owned())))?;
-        if list.is_err() && received.load(Ordering::Relaxed) > MAX_SERVER {
-            return Err(sync::Error::TooLarge.into());
-        }
-        Ok(list?)
-    })
+        Ok::<_, Failure>((working, received))
+    });
+    // Not waiting for a name that is still being looked up.
+    runtime.shutdown_background();
+    let (working, received) = done?;
+    let list = working
+        .join()
+        .map_err(|_| Failure::Git(sync::Error::Git("git stopped".to_owned())))?;
+    if list.is_err() && !cancel.cancelled() && received.load(Ordering::Relaxed) > MAX_SERVER {
+        return Err(sync::Error::TooLarge.into());
+    }
+    Ok(list?)
+}
+
+/// Ready once `cancel` was used.
+async fn stopped(cancel: &Cancel) {
+    while !cancel.cancelled() {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
 }
 
 /// Hand the bytes through both ways. When the server has sent more than `most`,

@@ -12,7 +12,8 @@ use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -161,11 +162,35 @@ pub struct Ssh {
     pub environment: Vec<(OsString, OsString)>,
 }
 
+/// Stops the operations it was given to, from any thread and for good: git
+/// and everything it started are killed and the temporary repository is
+/// removed before the operation returns.
+#[derive(Clone, Debug, Default)]
+pub struct Cancel(Arc<AtomicBool>);
+
+impl Cancel {
+    pub fn cancel(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+
+    pub fn cancelled(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+
+    fn check(&self) -> Result<(), Error> {
+        if self.cancelled() {
+            return Err(Error::Cancelled);
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct GitSource {
     remote: Remote,
     ssh: Ssh,
     scratch: PathBuf,
+    cancel: Cancel,
 }
 
 impl Source for GitSource {
@@ -190,12 +215,24 @@ impl GitSource {
             remote,
             ssh,
             scratch: scratch.to_owned(),
+            cancel: Cancel::default(),
         }
+    }
+
+    /// Let `cancel` stop what this source does.
+    #[must_use]
+    pub fn cancelled_by(mut self, cancel: Cancel) -> Self {
+        self.cancel = cancel;
+        self
     }
 
     /// Add one commit with the edits, all or none, and push it. Nothing is
     /// forced: a server that has moved on refuses it. `user` is the author and
     /// is only checked by this program, see [`crate::Access`].
+    ///
+    /// Cancelled before the push started it ends with [`Error::Cancelled`];
+    /// during the push with [`Error::Unconfirmed`], for the server may have
+    /// taken the commit already.
     pub fn publish(&self, user: &str, edits: &[Edit]) -> Result<List, Error> {
         let Fetched {
             work,
@@ -230,10 +267,21 @@ impl GitSource {
         )?;
         let to = format!("{next}:refs/heads/{branch}");
         let url = self.remote.url();
-        let done = work.run(
-            work.git(&["push", "--porcelain", "--no-verify", "--", &url, &to]),
-            None,
-        )?;
+        self.cancel.check()?;
+        // From here on a stop does not say what the server did.
+        let unknown = |error| {
+            if self.cancel.cancelled() {
+                Error::Unconfirmed
+            } else {
+                error
+            }
+        };
+        let done = work
+            .run(
+                work.git(&["push", "--porcelain", "--no-verify", "--", &url, &to]),
+                None,
+            )
+            .map_err(unknown)?;
         if done.success {
             return Ok(new);
         }
@@ -241,13 +289,13 @@ impl GitSource {
         if report.contains("(fetch first)") || report.contains("(non-fast-forward)") {
             return Err(Error::Changed);
         }
-        Err(Error::Git(shown(
+        Err(unknown(Error::Git(shown(
             &[&done.output[..], &done.said[..]].concat(),
-        )))
+        ))))
     }
 
     fn open(&self) -> Result<Fetched, Error> {
-        let work = Work::new(&self.scratch, &self.ssh)?;
+        let work = Work::new(&self.scratch, &self.ssh, &self.cancel)?;
         work.line(&["init", "--quiet", "--bare", "--template="], None)?;
         let url = self.remote.url();
         let branch = match &self.remote.branch {
@@ -335,6 +383,7 @@ struct Work {
     directory: PathBuf,
     git: PathBuf,
     ssh: Ssh,
+    cancel: Cancel,
 }
 
 impl Drop for Work {
@@ -440,7 +489,8 @@ fn stop(child: &mut Child) {
 }
 
 impl Work {
-    fn new(parent: &Path, ssh: &Ssh) -> Result<Self, Error> {
+    fn new(parent: &Path, ssh: &Ssh, cancel: &Cancel) -> Result<Self, Error> {
+        cancel.check()?;
         static COUNT: AtomicU64 = AtomicU64::new(0);
         let git = find_git()?;
         let time = SystemTime::now()
@@ -451,16 +501,21 @@ impl Work {
             std::process::id(),
             COUNT.fetch_add(1, Ordering::Relaxed)
         ));
-        #[cfg_attr(not(unix), expect(unused_mut, reason = "only Unix sets a mode"))]
-        let mut builder = fs::DirBuilder::new();
         #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        let builder = {
+            let mut builder = fs::DirBuilder::new();
+            std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+            builder
+        };
+        #[cfg(not(unix))]
+        let builder = fs::DirBuilder::new();
         // Fails when it is there already, so nothing planted is used.
         builder.create(&directory)?;
         Ok(Self {
             directory,
             git,
             ssh: ssh.clone(),
+            cancel: cancel.clone(),
         })
     }
 
@@ -557,6 +612,7 @@ impl Work {
             })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        self.cancel.check()?;
         let mut child = command.spawn()?;
         if let (Some(input), Some(mut into)) = (input, child.stdin.take()) {
             thread::spawn(move || into.write_all(&input));
@@ -573,9 +629,12 @@ impl Work {
                 looked = Instant::now();
                 size(&self.directory) > MAX_SCRATCH
             };
-            if large || started.elapsed() > TIMEOUT {
+            let cancelled = self.cancel.cancelled();
+            if cancelled || large || started.elapsed() > TIMEOUT {
                 stop(&mut child);
-                return Err(if large {
+                return Err(if cancelled {
+                    Error::Cancelled
+                } else if large {
                     Error::TooLarge
                 } else {
                     Error::Io(io::ErrorKind::TimedOut.into())
@@ -585,6 +644,10 @@ impl Work {
         };
         if size(&self.directory) > MAX_SCRATCH {
             return Err(Error::TooLarge);
+        }
+        // It failed because its connection was closed under it.
+        if !status.success() && self.cancel.cancelled() {
+            return Err(Error::Cancelled);
         }
         // A process that git started may keep a pipe open; do not wait on it.
         let wait = Duration::from_secs(5);
