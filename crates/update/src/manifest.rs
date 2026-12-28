@@ -27,38 +27,58 @@ pub const MAX_FILE: u64 = 64 * 1024 * 1024;
 pub enum Platform {
     LinuxX86_64,
     WindowsX86_64,
+    /// The build with every part (feature `full`); it never takes the basic
+    /// files, nor the basic build these.
+    LinuxX86_64Full,
+    WindowsX86_64Full,
 }
 
 impl Platform {
     /// What this program was built for, if releases exist for it.
     pub fn current() -> Option<Self> {
+        let full = cfg!(feature = "full");
         if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
-            Some(Self::LinuxX86_64)
+            Some(if full {
+                Self::LinuxX86_64Full
+            } else {
+                Self::LinuxX86_64
+            })
         } else if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
-            Some(Self::WindowsX86_64)
+            Some(if full {
+                Self::WindowsX86_64Full
+            } else {
+                Self::WindowsX86_64
+            })
         } else {
             None
         }
     }
 
+    pub const ALL: [Self; 4] = [
+        Self::LinuxX86_64,
+        Self::WindowsX86_64,
+        Self::LinuxX86_64Full,
+        Self::WindowsX86_64Full,
+    ];
+
     pub fn name(self) -> &'static str {
         match self {
             Self::LinuxX86_64 => "linux-x86_64",
             Self::WindowsX86_64 => "windows-x86_64",
+            Self::LinuxX86_64Full => "linux-x86_64-full",
+            Self::WindowsX86_64Full => "windows-x86_64-full",
         }
     }
 
     pub fn parse(text: &str) -> Option<Self> {
-        [Self::LinuxX86_64, Self::WindowsX86_64]
-            .into_iter()
-            .find(|p| p.name() == text)
+        Self::ALL.into_iter().find(|p| p.name() == text)
     }
 
     /// The name of the program itself.
     pub fn program(self) -> &'static str {
         match self {
-            Self::LinuxX86_64 => "ssh-manager",
-            Self::WindowsX86_64 => "ssh-manager.exe",
+            Self::LinuxX86_64 | Self::LinuxX86_64Full => "ssh-manager",
+            Self::WindowsX86_64 | Self::WindowsX86_64Full => "ssh-manager.exe",
         }
     }
 
@@ -67,7 +87,7 @@ impl Platform {
     /// a user may keep there.
     fn may_install(self, name: &str) -> bool {
         name == self.program()
-            || (self == Self::WindowsX86_64
+            || (matches!(self, Self::WindowsX86_64 | Self::WindowsX86_64Full)
                 && name.starts_with("aws_lc_fips_")
                 && name.ends_with(".dll"))
     }
@@ -248,6 +268,21 @@ mod tests {
 
     fn parse(lines: &[&str]) -> Result<Manifest, Error> {
         Manifest::parse(text(lines).as_bytes())
+    }
+
+    #[test]
+    fn the_full_build_has_files_of_its_own() {
+        let basic = line("linux-x86_64", "5", "a", "ssh-manager");
+        let full = line("linux-x86_64-full", "5", "b", "ssh-manager");
+        let read = Manifest::parse(text(&[&basic, &full]).as_bytes()).expect("both");
+        assert_eq!(read.files[0].platform, Platform::LinuxX86_64);
+        assert_eq!(read.files[1].platform, Platform::LinuxX86_64Full);
+        for platform in Platform::ALL {
+            assert_eq!(Platform::parse(platform.name()), Some(platform));
+        }
+        if let Some(ours) = Platform::current() {
+            assert_eq!(ours.name().ends_with("-full"), cfg!(feature = "full"));
+        }
     }
 
     #[test]

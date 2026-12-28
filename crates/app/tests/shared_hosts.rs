@@ -328,5 +328,5 @@ fn a_build_without_git_says_so_for_a_repository() {
         harness.run();
     }
     harness.run();
-    harness.get_by_label("This build has no git.");
+    harness.get_by_label("This is the basic build; git is in the full download.");
 }

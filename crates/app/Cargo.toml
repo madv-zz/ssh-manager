@@ -10,10 +10,13 @@ publish.workspace = true
 workspace = true
 
 [features]
-default = ["vnc"]
-# The parts that a basic build leaves out: --no-default-features.
+default = []
+# The basic build has none of the parts below; `--features full` has them all
+# and updates itself from the full files of a release.
+full = ["vnc", "rdp", "git", "update/full"]
+# VNC screens.
 vnc = ["dep:vnc"]
-# Remote Desktop, left out unless asked for: `--features rdp`.
+# Remote Desktop.
 rdp = ["dep:rdp"]
 # A git repository as a source of shared lists, with the installed git.
 git = ["sync/git", "dep:aws-lc-rs"]
@@ -37,7 +40,7 @@ netbox = { path = "../netbox" }
 sync = { path = "../sync" }
 # Signed updates.
 update = { path = "../update" }
-# Remote Desktop, left out unless asked for: `--features rdp`.
+# Remote Desktop, only in the full build.
 rdp = { path = "../rdp", optional = true }
 # The secret between git's helper and the program; part of the program already.
 aws-lc-rs = { version = "1.20", default-features = false, features = ["fips"], optional = true }

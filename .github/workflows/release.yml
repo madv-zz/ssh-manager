@@ -61,13 +61,19 @@ jobs:
           dev/release.sh sh -ec '
             scripts/build-release.sh
             scripts/check-budgets.sh "$CARGO_TARGET_DIR"/dist/*
-            mkdir -p target/release-files/linux
+            scripts/build-release.sh full
+            scripts/check-budgets.sh --full "$CARGO_TARGET_DIR"/dist-full/*
+            mkdir -p target/release-files/linux target/release-files/linux-full
             cp "$CARGO_TARGET_DIR"/dist/* target/release-files/linux/
+            cp "$CARGO_TARGET_DIR"/dist-full/* target/release-files/linux-full/
             for t in x86_64-unknown-linux-gnu:linux x86_64-pc-windows-msvc:windows; do
               scripts/notices.sh "${t%:*}" >"target/release-files/THIRD-PARTY-NOTICES-${t#*:}.txt"
+              scripts/notices.sh "${t%:*}" full >"target/release-files/THIRD-PARTY-NOTICES-${t#*:}-full.txt"
             done'
       - name: It starts there
-        run: dev/start-old-linux.sh target/release-files/linux/ssh-manager
+        run: |
+          dev/start-old-linux.sh target/release-files/linux/ssh-manager
+          dev/start-old-linux.sh target/release-files/linux-full/ssh-manager
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux
@@ -90,20 +96,28 @@ jobs:
       - run: rustup toolchain install
       - name: Build without local paths
         shell: bash
-        run: scripts/build-release.sh
+        run: |
+          scripts/build-release.sh
+          scripts/build-release.sh full
       - name: The shipped files start on their own
         shell: bash
         run: |
-          clean=$(mktemp -d)
-          cp target/dist/* "$clean/"
-          cd "$clean"
-          PATH=/usr/bin:/bin ./ssh-manager --version
+          for dist in dist dist-full; do
+            clean=$(mktemp -d)
+            cp target/$dist/* "$clean/"
+            (cd "$clean" && PATH=/usr/bin:/bin ./ssh-manager --version)
+          done
       - shell: bash
-        run: scripts/check-budgets.sh target/dist/*
+        run: |
+          scripts/check-budgets.sh target/dist/*
+          scripts/check-budgets.sh --full target/dist-full/*
+          mkdir -p target/windows-files/basic target/windows-files/full
+          cp target/dist/* target/windows-files/basic/
+          cp target/dist-full/* target/windows-files/full/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows
-          path: target/dist/
+          path: target/windows-files/
           if-no-files-found: error
           retention-days: 1
 
@@ -127,6 +141,8 @@ jobs:
           mkdir -p target/sbom
           scripts/sbom.sh x86_64-unknown-linux-gnu target/sbom/ssh-manager-linux-x86_64.cdx.json
           scripts/sbom.sh x86_64-pc-windows-msvc target/sbom/ssh-manager-windows-x86_64.cdx.json
+          scripts/sbom.sh x86_64-unknown-linux-gnu target/sbom/ssh-manager-linux-x86_64-full.cdx.json full
+          scripts/sbom.sh x86_64-pc-windows-msvc target/sbom/ssh-manager-windows-x86_64-full.cdx.json full
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sbom
@@ -156,7 +172,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: windows
-          path: target/release-files/windows
+          path: target/release-files/windows-files
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: sbom
@@ -166,10 +182,10 @@ jobs:
         run: cargo build --release --locked -p update --bin release-tool
       - name: Put the release together
         run: |
-          for f in linux windows; do
-            cp "target/release-files/sbom/ssh-manager-$f-x86_64.cdx.json" target/release-files/
-          done
-          chmod +x target/release-files/linux/ssh-manager
+          cp target/release-files/sbom/*.cdx.json target/release-files/
+          mv target/release-files/windows-files/basic target/release-files/windows
+          mv target/release-files/windows-files/full target/release-files/windows-full
+          chmod +x target/release-files/linux/ssh-manager target/release-files/linux-full/ssh-manager
           scripts/package.sh "$VERSION" target/release-files target/assets
           mapfile -t files <target/assets/files.txt
           rm target/assets/files.txt
@@ -284,6 +300,20 @@ jobs:
             assets/ssh-manager-linux-x86_64
             assets/ssh-manager-*-linux-x86_64.tar.gz
           sbom-path: assets/ssh-manager-linux-x86_64.cdx.json
+      - name: What the full Linux program is made of
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            assets/ssh-manager-linux-x86_64-full
+            assets/ssh-manager-*-linux-x86_64-full.tar.gz
+          sbom-path: assets/ssh-manager-linux-x86_64-full.cdx.json
+      - name: What the full Windows program is made of
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            assets/ssh-manager-windows-x86_64-full.exe
+            assets/ssh-manager-*-windows-x86_64-full.zip
+          sbom-path: assets/ssh-manager-windows-x86_64-full.cdx.json
       - name: What the Windows program is made of
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:

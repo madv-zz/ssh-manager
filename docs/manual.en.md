@@ -14,18 +14,22 @@ under `example.com` are examples.
 There is no published release yet. Build it from source; on Linux only Docker is
 needed. In a checkout of the repository:
 
+A release has two downloads: the **basic** one, without VNC, Remote Desktop and
+git, and the **full** one (file names ending in `-full`) with all three. Each
+updates only from its own kind; to change kind, download the other one and put
+it over the program. To build the basic program in a checkout of the repository:
+
 ```sh
 dev/release.sh sh -ec 'scripts/build-release.sh; mkdir -p target/dist
     cp "$CARGO_TARGET_DIR"/dist/* target/dist/'
 ```
 
 The program is then `target/dist/ssh-manager`, built for Ubuntu 22.04, Debian 12
-and newer (x86-64). For [shared lists from git](#from-a-git-repository) build
-with that feature instead:
+and newer (x86-64). For the full program:
 
 ```sh
-dev/release.sh sh -ec 'cargo build --release --locked -p ssh-manager --features git
-    mkdir -p target/dist; cp "$CARGO_TARGET_DIR"/release/ssh-manager target/dist/'
+dev/release.sh sh -ec 'scripts/build-release.sh full; mkdir -p target/dist-full
+    cp "$CARGO_TARGET_DIR"/dist-full/* target/dist-full/'
 ```
 
 Windows builds are made by the release workflow; building by
@@ -296,8 +300,8 @@ file; there is no screen for publishing, so edit it with a text editor. Format:
 
 ### From a git repository
 
-Only in a build with the feature `git`, which is off by default; other builds say
-**This build has no git.** It uses the git installed on your computer, over SSH
+Only in the full download; the basic one says
+**This is the basic build; git is in the full download.** It uses the git installed on your computer, over SSH
 only. In the same field give `user@example.com:team/lists.git` or
 `ssh://user@example.com:2222/srv/lists.git`, with `#branch` behind it for another
 branch. The list is `hosts.toml` at the top of the repository. Locking the vault,
@@ -331,14 +335,14 @@ it again. See [releases](releasing.md) for how it is meant to work.
 program's data and the program itself after you type `destroy everything`.
 From a terminal: `ssh-manager --destroy`. Read the limits shown on that screen.
 
-## What is not in a default build
+## What is only in the full download
 
-- **Remote Desktop** (`rdp://host`). It has to be asked for when building
-  (`--features rdp`); without it the tab says it has no Remote Desktop.
-- **Git** as the source of a shared list (`--features git`).
+- **VNC** (`vnc://host`) and **Remote Desktop** (`rdp://host`).
+- **Git** as the source of a shared list; it uses the git installed on the
+  computer.
 
-Not in this version: publishing to shared lists, and an X server. Updating waits
-for the release key.
+The basic program says so when you try one of them. Not in this version:
+publishing to shared lists, and an X server. Updating waits for the release key.
 
 ## What is untested
 

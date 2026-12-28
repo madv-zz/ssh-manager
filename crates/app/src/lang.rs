@@ -293,7 +293,7 @@ texts! {
     shared_title: "Shared host list", "Gedeelde hostlijst";
     shared_explain: "Nothing is taken over until you accept it and press Apply. What you leave undecided comes back next time; what you reject stays away until the list changes again.", "Niets wordt overgenomen tot je het accepteert en op Toepassen klikt. Wat je openlaat komt de volgende keer terug; wat je weigert blijft weg tot de lijst weer verandert.";
     shared_path: "list file, folder or user@host:repository", "lijstbestand, map of gebruiker@host:repository";
-    shared_git_not_built: "This build has no git.", "Deze uitvoering heeft geen git.";
+    shared_git_not_built: "This is the basic build; git is in the full download.", "Dit is de basisversie; git zit in de volledige download.";
     shared_git_missing: "git is not installed on this computer.", "git is niet geïnstalleerd op deze computer.";
     shared_git_failed: "git could not do this: {}", "git kon dit niet doen: {}";
     shared_fetch: "Fetch", "Ophalen";
@@ -445,8 +445,8 @@ texts! {
     vnc_protocol: "The server does not speak VNC as expected.", "De server spreekt geen VNC zoals verwacht.";
     vnc_security: "The VNC server offers no supported way to log in.", "De VNC-server biedt geen ondersteunde manier van inloggen.";
     vnc_refused: "The VNC server refused: {}", "De VNC-server weigerde: {}";
-    vnc_not_built: "This build has no VNC.", "Deze uitvoering heeft geen VNC.";
-    desktop_not_built: "This build has no Remote Desktop.", "Deze uitvoering heeft geen extern bureaublad.";
+    vnc_not_built: "This is the basic build; VNC is in the full download.", "Dit is de basisversie; VNC zit in de volledige download.";
+    desktop_not_built: "This is the basic build; Remote Desktop is in the full download.", "Dit is de basisversie; extern bureaublad zit in de volledige download.";
     desktop_title: "Remote Desktop to {}", "Extern bureaublad naar {}";
     desktop_user: "User", "Gebruiker";
     desktop_from_vault: "from the vault", "uit de kluis";

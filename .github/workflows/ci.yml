@@ -32,10 +32,9 @@ jobs:
       - run: rustup toolchain install
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      # The basic build leaves the heavy parts out.
-      - run: cargo clippy -p ssh-manager --no-default-features --locked -- -D warnings
-      - run: cargo clippy -p ssh-manager --features rdp --all-targets --locked -- -D warnings
-      - run: cargo clippy -p ssh-manager -p sync --features ssh-manager/git,sync/git --all-targets --locked -- -D warnings
+      # The workspace run is the basic program; the full one has VNC, Remote
+      # Desktop and git.
+      - run: cargo clippy -p ssh-manager -p sync --features ssh-manager/full,sync/git --all-targets --locked -- -D warnings
 
   test:
     timeout-minutes: 40
@@ -63,11 +62,8 @@ jobs:
           CARGO_PROFILE_RELEASE_LTO: "off"
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
         run: cargo test --workspace --locked ${{ runner.os == 'Windows' && '--release' || '' }}
-      # Remote Desktop is off by default; its screen is tested on its own.
       - if: runner.os == 'Linux'
-        run: cargo test -p ssh-manager --features rdp --locked
-      - if: runner.os == 'Linux'
-        run: cargo test -p ssh-manager -p sync --features ssh-manager/git,sync/git --locked
+        run: cargo test -p ssh-manager -p sync -p update --features ssh-manager/full,sync/git --locked
       - name: Tests pass without any network
         if: runner.os == 'Linux'
         run: |
@@ -87,16 +83,21 @@ jobs:
       - run: rustup toolchain install
       - name: Build without local paths
         shell: bash
-        run: scripts/build-release.sh
+        run: |
+          scripts/build-release.sh
+          scripts/build-release.sh full
       - name: The shipped files start on their own
         shell: bash
         run: |
-          clean=$(mktemp -d)
-          cp target/dist/* "$clean/"
-          cd "$clean"
-          PATH=/usr/bin:/bin ./ssh-manager --version
+          for dist in dist dist-full; do
+            clean=$(mktemp -d)
+            cp target/$dist/* "$clean/"
+            (cd "$clean" && PATH=/usr/bin:/bin ./ssh-manager --version)
+          done
       - shell: bash
-        run: scripts/check-budgets.sh target/dist/*
+        run: |
+          scripts/check-budgets.sh target/dist/*
+          scripts/check-budgets.sh --full target/dist-full/*
 
   # Releases are built on the oldest supported system; prove it still builds
   # there, that the result starts there, and that the release scripts work.
@@ -116,7 +117,9 @@ jobs:
             mkdir -p target/dist-linux
             cp "$CARGO_TARGET_DIR"/dist/* target/dist-linux/
             scripts/notices.sh x86_64-unknown-linux-gnu >/dev/null
-            scripts/notices.sh x86_64-pc-windows-msvc >/dev/null'
+            scripts/notices.sh x86_64-pc-windows-msvc >/dev/null
+            scripts/notices.sh x86_64-unknown-linux-gnu full >/dev/null
+            scripts/notices.sh x86_64-pc-windows-msvc full >/dev/null'
       - run: dev/start-old-linux.sh target/dist-linux/ssh-manager
 
   supply-chain:

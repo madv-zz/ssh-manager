@@ -33,8 +33,8 @@ The path may be the file or a directory that holds `hosts.toml`.
 
 ## From a git repository
 
-Only in a build with the feature `git` (`cargo build --features git`); a basic
-build has no git code and says so. It uses the git installed on the computer.
+Only in the full build (`scripts/build-release.sh full`, or `--features git`);
+the basic build has no git code and says so. It uses the git installed on the computer.
 
 In the shared list window, give the address instead of a path:
 `user@host:team/lists.git` or `ssh://user@host:2222/srv/lists.git`, with

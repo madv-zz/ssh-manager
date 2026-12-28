@@ -15,18 +15,23 @@ De knopnamen hieronder zijn die van de Nederlandse schermen. Alle namen onder
 Er is nog geen gepubliceerde uitgave. Bouw het uit de broncode; op Linux is alleen
 Docker nodig. In een kopie van de repository:
 
+Een uitgave heeft twee downloads: de **basisversie**, zonder VNC, extern
+bureaublad en git, en de **volledige** (bestandsnamen die op `-full` eindigen)
+met alle drie. Elk werkt zichzelf alleen bij met zijn eigen soort; wil je
+wisselen, download dan de andere en zet die over het programma. De basisversie
+zelf bouwen, in een kopie van de repository:
+
 ```sh
 dev/release.sh sh -ec 'scripts/build-release.sh; mkdir -p target/dist
     cp "$CARGO_TARGET_DIR"/dist/* target/dist/'
 ```
 
 Het programma is daarna `target/dist/ssh-manager`, gebouwd voor Ubuntu 22.04,
-Debian 12 en nieuwer (x86-64). Voor [gedeelde lijsten uit git](#uit-een-git-repository)
-bouw je in plaats daarvan met die functie:
+Debian 12 en nieuwer (x86-64). De volledige versie:
 
 ```sh
-dev/release.sh sh -ec 'cargo build --release --locked -p ssh-manager --features git
-    mkdir -p target/dist; cp "$CARGO_TARGET_DIR"/release/ssh-manager target/dist/'
+dev/release.sh sh -ec 'scripts/build-release.sh full; mkdir -p target/dist-full
+    cp "$CARGO_TARGET_DIR"/dist-full/* target/dist-full/'
 ```
 
 Windows-versies maakt de releaseworkflow; zelf
@@ -315,8 +320,8 @@ om te publiceren, dus wijzig het met een teksteditor. Formaat:
 
 ### Uit een git-repository
 
-Alleen in een bouw met de functie `git`, die standaard uit staat; andere bouwen
-melden **Deze uitvoering heeft geen git.** Het gebruikt de git die op je computer
+Alleen in de volledige download; de basisversie meldt
+**Dit is de basisversie; git zit in de volledige download.** Het gebruikt de git die op je computer
 staat, alleen over SSH. Geef in hetzelfde veld
 `gebruiker@example.com:team/lists.git` of
 `ssh://gebruiker@example.com:2222/srv/lists.git`, met `#branch` erachter voor een
@@ -356,14 +361,14 @@ de gegevens van het programma en het programma zelf, nadat je
 `alles vernietigen` hebt getypt. Vanaf de opdrachtregel: `ssh-manager --destroy`.
 Lees de grenzen die dat scherm noemt.
 
-## Wat niet in een standaardbouw zit
+## Wat alleen in de volledige download zit
 
-- **Extern bureaublad** (`rdp://host`). Dat moet je bij het bouwen aanzetten
-  (`--features rdp`); zonder meldt het tabblad dat het er niet in zit.
-- **Git** als bron van een gedeelde lijst (`--features git`).
+- **VNC** (`vnc://host`) en **extern bureaublad** (`rdp://host`).
+- **Git** als bron van een gedeelde lijst; dat gebruikt de git die op de computer
+  staat.
 
-Niet in deze versie: publiceren naar gedeelde lijsten, en een X-server. Bijwerken
-wacht op de releasesleutel.
+De basisversie meldt dit als je er een probeert. Niet in deze versie: publiceren
+naar gedeelde lijsten, en een X-server. Bijwerken wacht op de releasesleutel.
 
 ## Wat niet getest is
 

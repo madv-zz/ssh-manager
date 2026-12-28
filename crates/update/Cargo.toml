@@ -9,6 +9,10 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# This program is the full build and takes the full files of a release.
+full = []
+
 # Nothing here that the program does not carry already: no new third party.
 [dependencies]
 # Ed25519 signatures and SHA-256, from the same FIPS module as the rest.

@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Writes the licence notices of everything in the program built for TARGET to
-# standard output: notices.sh TARGET. Fails for a part whose notice is unknown.
+# standard output: notices.sh TARGET [full]. Fails for a part whose notice is unknown.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-[ $# -eq 1 ] || { echo "usage: notices.sh TARGET" >&2; exit 2; }
+[ $# -eq 1 ] || [ "${2:-}" = full ] || { echo "usage: notices.sh TARGET [full]" >&2; exit 2; }
+features=()
+[ $# -eq 1 ] || features=(--features full)
 cargo fetch --locked >&2
 registry=${CARGO_HOME:-$HOME/.cargo}/registry/src
-list=$(cargo tree --locked -p ssh-manager --target "$1" -e normal --prefix none -f '{p}|{l}' |
+list=$(cargo tree --locked -p ssh-manager "${features[@]}" --target "$1" -e normal --prefix none -f '{p}|{l}' |
     sed 's/ (\*)//' | sort -u)
 
 rule() { printf '\n%s\n%s\n%s\n' "$(printf '=%.0s' {1..72})" "$1" "$(printf '=%.0s' {1..72})"; }

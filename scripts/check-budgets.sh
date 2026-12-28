@@ -1,15 +1,20 @@
 #!/usr/bin/env bash
 # Fails when the release binary is too large, leaks a build path or the
-# dependency tree grew past its budget. Usage: check-budgets.sh FILE...
+# dependency tree grew past its budget. Usage: check-budgets.sh [--full] FILE...
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . ./budgets.env
-[ $# -ge 1 ] || { echo "usage: check-budgets.sh BINARY [LIBRARY...]" >&2; exit 2; }
+max=$MAX_BINARY_BYTES
+if [ "${1:-}" = --full ]; then
+    max=$MAX_FULL_BINARY_BYTES
+    shift
+fi
+[ $# -ge 1 ] || { echo "usage: check-budgets.sh [--full] BINARY [LIBRARY...]" >&2; exit 2; }
 fail=0
 size=$(cat -- "$@" | wc -c)
 packages=$(grep -c '^\[\[package\]\]' Cargo.lock)
-echo "binary: $size bytes (max $MAX_BINARY_BYTES), locked packages: $packages (max $MAX_LOCKED_PACKAGES)"
-[ "$size" -le "$MAX_BINARY_BYTES" ] || { echo "binary too large" >&2; fail=1; }
+echo "binary: $size bytes (max $max), locked packages: $packages (max $MAX_LOCKED_PACKAGES)"
+[ "$size" -le "$max" ] || { echo "binary too large" >&2; fail=1; }
 [ "$packages" -le "$MAX_LOCKED_PACKAGES" ] || { echo "too many dependencies" >&2; fail=1; }
 dirs=("$PWD" "${HOME:-/nonexistent}" "${CARGO_HOME:-/nonexistent}")
 # The Windows toolchain writes paths as D:\..., not as the shell shows them.

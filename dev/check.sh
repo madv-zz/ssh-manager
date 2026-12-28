@@ -8,14 +8,14 @@ exec dev/run.sh sh -ec '
     cargo fmt --all --check
     cargo clippy --workspace --all-targets --locked -- -D warnings
     cargo test --workspace --locked
-    # Remote Desktop is off by default; its screen is checked on its own.
-    cargo clippy -p ssh-manager --features rdp --all-targets --locked -- -D warnings
-    cargo test -p ssh-manager --features rdp --locked
-    # So is the git source of shared lists.
-    cargo clippy -p ssh-manager -p sync --features ssh-manager/git,sync/git --all-targets --locked -- -D warnings
-    cargo test -p ssh-manager -p sync --features ssh-manager/git,sync/git --locked
+    # The workspace run is the basic program; the full one has VNC, Remote
+    # Desktop and git.
+    cargo clippy -p ssh-manager -p sync --features ssh-manager/full,sync/git --all-targets --locked -- -D warnings
+    cargo test -p ssh-manager -p sync -p update --features ssh-manager/full,sync/git --locked
     cargo deny check
     cargo audit --deny warnings
     scripts/build-release.sh
     scripts/check-budgets.sh "$CARGO_TARGET_DIR"/dist/*
+    scripts/build-release.sh full
+    scripts/check-budgets.sh --full "$CARGO_TARGET_DIR"/dist-full/*
 '

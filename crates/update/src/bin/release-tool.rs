@@ -127,7 +127,7 @@ fn verify(dir: &str, key: PublicKey) -> Result<(), String> {
     sums(Path::new(dir), key)?;
     let folder = Folder(dir.into());
     let mut found = 0;
-    for platform in [Platform::LinuxX86_64, Platform::WindowsX86_64] {
+    for platform in Platform::ALL {
         let running = Running {
             version: Version(0, 0, 0),
             platform,

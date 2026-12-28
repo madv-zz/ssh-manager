@@ -97,9 +97,16 @@ Linux builds are made on Ubuntu 22.04 (`dev/release.Dockerfile`, glibc 2.35)
 and started there and on Debian 12 before they are released. Windows builds are
 made on Windows Server 2025.
 
+## Two downloads
+
+Every release has a basic program and a full one (VNC, Remote Desktop and git),
+built with `scripts/build-release.sh` and `scripts/build-release.sh full`. In
+the signed list the full files have platforms of their own
+(`linux-x86_64-full`, `windows-x86_64-full`), so a program only ever updates to
+its own kind. The full one may be larger (`budgets.env`).
+
 ## Not there yet
 
-- One flavour only. The "full" release (with RDP, VNC and X11) needs the
-  program to have those as optional parts first.
+- No X server in the full download (see `docs/x-server.md`).
 - No Windows code signing: Windows warns on first start.
 - No proxy support for the update check; reading a folder works without network.
