@@ -4,6 +4,15 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # These move together, and only when egui_software_backend follows (see the
+    # issue about a newer egui). Security updates are not affected.
+    ignore:
+      - dependency-name: egui
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: egui-winit
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: egui_kittest
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
