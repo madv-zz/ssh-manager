@@ -7,6 +7,10 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use ssh_manager::cli::{self, Command};
 use ssh_manager::input::to_bytes;
+#[cfg(target_os = "linux")]
+use ssh_manager::prefs::Language;
+#[cfg(target_os = "linux")]
+use ssh_manager::resolve::Environment;
 use ssh_manager::session::{Event as FromSession, Session};
 use ssh_manager::window::{Question, View};
 use tokio::sync::{mpsc, oneshot, watch};
@@ -338,4 +342,82 @@ fn telnet_and_serial_are_never_taken_for_ssh() {
     ] {
         assert_eq!(typed(wrong), None, "{wrong}");
     }
+}
+
+/// 3C.4: a pasted block goes to a serial line one line at a time, each after
+/// the prompt. A pseudo terminal stands in for the port and the device.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_block_goes_line_by_line_over_a_serial_line() {
+    use std::os::fd::AsRawFd;
+    use std::time::{Duration, Instant};
+
+    let (mut device, port) = serial2::SerialPort::pair().expect("pair");
+    let name = std::fs::read_link(format!("/proc/self/fd/{}", port.as_raw_fd())).expect("name");
+    device
+        .set_read_timeout(Duration::from_millis(10))
+        .expect("timeout");
+    let environment = Environment {
+        home: std::env::temp_dir().join("no-such-home"),
+        local_user: "user".to_owned(),
+        agent: None,
+        language: Language::English,
+        known_hosts: String::new(),
+        keys: Vec::new(),
+        passwords: Vec::new(),
+        exceptions: Vec::new(),
+        vnc_exceptions: Vec::new(),
+    };
+    let target = cli::Target {
+        host: format!("serial:{}", name.display()),
+        ..cli::Target::default()
+    };
+    let view = View {
+        session: Some(Session::start(target, environment, (80, 24), || {})),
+        ..View::default()
+    };
+    let mut harness = harness(view);
+
+    // What the device has received once `wanted` bytes arrived and it then
+    // stayed quiet.
+    let received = |harness: &mut Harness<'_, View>, wanted: usize| {
+        let mut got = Vec::new();
+        let started = Instant::now();
+        let mut quiet = 0;
+        while got.len() < wanted || quiet < 20 {
+            assert!(started.elapsed() < Duration::from_secs(10), "{got:?}");
+            harness.step();
+            let mut buffer = [0; 256];
+            match device.read(&mut buffer) {
+                Ok(n) if n > 0 => {
+                    got.extend_from_slice(&buffer[..n]);
+                    quiet = 0;
+                }
+                _ => quiet += 1,
+            }
+        }
+        String::from_utf8(got).expect("text")
+    };
+    let prompt = |text: &str| device.write_all(text.as_bytes()).expect("write");
+
+    harness
+        .state_mut()
+        .paste("configure\ninterface g1\nexit\n".to_owned());
+    harness.run();
+    harness.get_by_label("Line by line").click();
+    harness.run();
+    assert_eq!(received(&mut harness, 0), "", "nothing is sent yet");
+    harness.state_mut().lines.vendor = linesender::Vendor::Cisco;
+    harness.get_by_label("Send all").click();
+    assert_eq!(received(&mut harness, 10), "configure\r");
+    prompt("configure\r\nswitch(config)#");
+    assert_eq!(received(&mut harness, 13), "interface g1\r");
+    prompt("interface g1\r\nswitch(config-if)#");
+    assert_eq!(received(&mut harness, 5), "exit\r");
+    prompt("exit\r\nswitch(config)#");
+    assert_eq!(received(&mut harness, 0), "", "nothing after the last line");
+    assert_eq!(
+        harness.state().lines.state(),
+        Some(&linesender::State::Done)
+    );
 }
