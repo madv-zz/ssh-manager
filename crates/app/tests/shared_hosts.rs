@@ -305,3 +305,28 @@ fn the_configured_keepalive_reaches_each_hop() {
     );
     assert!(plan.unused.is_empty());
 }
+
+#[cfg(not(feature = "git"))]
+#[test]
+fn a_build_without_git_says_so_for_a_repository() {
+    let dir = Dir::new("nogit");
+    let data = dir.0.join("data");
+    let password = secret();
+    drop(Storage::create(&data, &password).expect("create"));
+    let (mut harness, _) = workspace(&data, &password);
+    harness.state_mut().shared.open = true;
+    harness
+        .state_mut()
+        .shared
+        .set_path("git@git.example.com:team/lists.git");
+    harness.run();
+    click(&mut harness, "Fetch");
+    let until = Instant::now() + Duration::from_secs(20);
+    while harness.state().shared.fetching() {
+        assert!(Instant::now() < until, "never fetched");
+        std::thread::sleep(Duration::from_millis(10));
+        harness.run();
+    }
+    harness.run();
+    harness.get_by_label("This build has no git.");
+}

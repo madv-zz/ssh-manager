@@ -31,6 +31,30 @@ secrets: do not put any there.
 
 The path may be the file or a directory that holds `hosts.toml`.
 
+## From a git repository
+
+Only in a build with the feature `git` (`cargo build --features git`); a basic
+build has no git code and says so. It uses the git installed on the computer.
+
+In the shared list window, give the address instead of a path:
+`user@host:team/lists.git` or `ssh://user@host:2222/srv/lists.git`, with
+`#branch` after it for another branch than the server's own. The list is the
+file `hosts.toml` at the top of the repository. Only SSH is used: no `https`,
+no local repository, no password in the address.
+
+- The program makes the SSH connection itself, under the rules of a session.
+  The server's host key has to be known already: connect to the server once in
+  a tab (a git server refuses the shell, after the key was asked), then fetch.
+- It logs in with a key from the vault, the SSH agent or a key file from your
+  SSH configuration without a passphrase. Stored passwords are not used and
+  nothing is asked.
+- git works on a temporary copy in the program's data directory that is removed
+  afterwards. Nothing is checked out, so submodules, links and filters in the
+  repository do nothing; your git settings and hooks are not used.
+- Publishing adds one commit and never forces: when someone else pushed
+  meanwhile, nothing is written. Use branch protection on the server to decide
+  who may publish. There is no screen for publishing yet, for files either.
+
 ## Accepting
 
 - A rejected change stays away until the source changes that host again.

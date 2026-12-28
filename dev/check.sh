@@ -11,6 +11,9 @@ exec dev/run.sh sh -ec '
     # Remote Desktop is off by default; its screen is checked on its own.
     cargo clippy -p ssh-manager --features rdp --all-targets --locked -- -D warnings
     cargo test -p ssh-manager --features rdp --locked
+    # So is the git source of shared lists.
+    cargo clippy -p ssh-manager -p sync --features ssh-manager/git,sync/git --all-targets --locked -- -D warnings
+    cargo test -p ssh-manager -p sync --features ssh-manager/git,sync/git --locked
     cargo deny check
     cargo audit --deny warnings
     scripts/build-release.sh

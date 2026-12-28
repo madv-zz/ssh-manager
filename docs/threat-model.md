@@ -42,6 +42,8 @@ Version for the basics phase. It is updated at the end of every block.
 | An old copy of the vault is put back | none: there is no state outside the file | accepted |
 | An old copy and an old password | changing the password replaces the content key | the old copy itself stays readable with the old password |
 | A shared list that was tampered with | nothing changes without acceptance; another address, jump host or old algorithm is marked and not accepted in bulk; strict parsing, size limits, fuzzed | a list is not signed; "administrators only" is advice (`shared-lists.md`) |
+| A hostile git server or repository runs something here (feature `git`) | nothing is checked out; `hosts.toml` must be an ordinary file of limited size; git runs without user and system settings and hooks, speaks SSH only, on a new temporary repository; addresses that could be read as an option or a remote helper are refused; time and disk use are bounded | the installed git parses what the server sends: keep it up to date; the disk limit is checked a few times per second, not enforced by the system |
+| Another program on the computer uses the connection made for git | loopback only, a new 256-bit secret per operation in the environment of git, and only reading (when publishing: writing) this one repository | a program of the same user can read that environment, as it can read the memory of the program |
 
 ## Outside what the program can do
 

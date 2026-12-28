@@ -78,6 +78,16 @@ click, and "Wipe all" ends them with everything else.
 come from the `sspi` library and RustCrypto, including MD4, MD5 and RC4 for
 NTLM.
 
+## Git repository (only with the `git` build feature)
+
+The installed git is used; it is not part of the program or its releases, and
+keeping it up to date is up to the organisation. The SSH connection is the
+program's own, with the same algorithm lists and host key checks as a session.
+**Git names its objects with SHA-1** (with collision detection), which is not
+approved for protecting integrity (NIST SP 800-131A): the program does not
+rely on it, integrity on the way comes from SSH, and what arrives still has to
+be accepted change by change.
+
 ## Releases and updates
 
 Releases are built by GitHub Actions from a tag, with checksums, a CycloneDX
