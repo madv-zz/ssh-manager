@@ -13,6 +13,9 @@ updates:
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: egui_kittest
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      # A newer one brings a second set of windows crates.
+      - dependency-name: windows-registry
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
