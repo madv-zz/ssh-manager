@@ -11,7 +11,7 @@
 use std::collections::VecDeque;
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpStream};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -57,6 +57,23 @@ impl From<sync::Error> for Failure {
 impl From<std::io::Error> for Failure {
     fn from(error: std::io::Error) -> Self {
         Self::Git(error.into())
+    }
+}
+
+/// `current`, the path of this program, as something git can start. Linux
+/// reports a program whose file was replaced while it runs, by an update, as
+/// `… (deleted)`; what runs stays reachable through `/proc`.
+pub fn runnable(current: PathBuf) -> PathBuf {
+    let replaced = cfg!(target_os = "linux")
+        && current
+            .as_os_str()
+            .as_encoded_bytes()
+            .ends_with(b" (deleted)")
+        && !current.exists();
+    if replaced {
+        format!("/proc/{}/exe", std::process::id()).into()
+    } else {
+        current
     }
 }
 
@@ -333,7 +350,19 @@ mod tests {
 
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-    use super::{accepted, carry, guard};
+    use super::{accepted, carry, guard, runnable};
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_replaced_program_can_still_be_started() {
+        let program = runnable("/nowhere/ssh-manager (deleted)".into());
+        assert_eq!(
+            std::fs::canonicalize(program).ok(),
+            std::env::current_exe().ok()
+        );
+        let as_it_is = std::path::PathBuf::from("/nowhere/ssh-manager");
+        assert_eq!(runnable(as_it_is.clone()), as_it_is);
+    }
 
     #[tokio::test]
     async fn idle_connections_do_not_pile_up() {

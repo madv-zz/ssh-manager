@@ -84,6 +84,7 @@ struct Repository {
 fn from_repository(address: &str, repository: &Repository) -> Result<sync::List, Failure> {
     use crate::git_source::{self, Failure as Git};
     let program = std::env::current_exe().map_err(|error| Failure::List(error.into()))?;
+    let program = git_source::runnable(program);
     git_source::fetch(
         address,
         &repository.environment,
