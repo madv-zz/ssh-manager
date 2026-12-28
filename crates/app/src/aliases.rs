@@ -228,9 +228,11 @@ impl Typing {
         }
     }
 
-    /// Bytes that came from the device.
+    /// Bytes that came from the device. What Enter was to do instead was
+    /// decided on the screen before them, which may now ask something else.
     pub(crate) fn output(&mut self, bytes: &[u8]) {
         self.answered |= bytes.contains(&b'\n');
+        self.enter = None;
     }
 
     /// A new connection, or none.

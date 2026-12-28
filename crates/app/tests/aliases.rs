@@ -374,3 +374,26 @@ fn a_receiver_with_something_else_typed_stops_the_replacing() {
     assert_eq!(typed(&remotes, 0), "sh ver\r");
     assert_eq!(typed(&remotes, 1), "xsh ver\r");
 }
+
+/// Output that arrives in the frame of the Enter, after it was decided what
+/// Enter does, cancels the replacement.
+#[test]
+fn output_after_the_decision_leaves_enter_as_typed() {
+    for question in ["\r\nPassword: ", "\r\nContinue? [Y/N]:"] {
+        let (mut harness, remotes, _dir) = workspace("late", true, &[("sw", "vrp")]);
+        says(&mut harness, &remotes, 0, "\r\n<sw1>");
+        type_text(&mut harness, "sh ip route");
+        says(&mut harness, &remotes, 0, "sh ip route");
+        assert_eq!(typed(&remotes, 0), "sh ip route");
+        // One frame takes only so much: the question comes after the first
+        // part, which changes nothing on the screen.
+        let filler = "\x1b[0m".repeat(70_000);
+        for text in [filler.as_str(), question] {
+            let output = FromSession::Output(text.as_bytes().to_vec());
+            remotes.borrow()[0].events.try_send(output).expect("room");
+        }
+        harness.key_press(Key::Enter);
+        harness.step();
+        assert_eq!(typed(&remotes, 0), "\r", "{question}");
+    }
+}
