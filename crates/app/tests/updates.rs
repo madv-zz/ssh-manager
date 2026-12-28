@@ -14,7 +14,9 @@ use egui_kittest::kittest::Queryable;
 use ssh_manager::lang::{ENGLISH, fill};
 use ssh_manager::wipe;
 use ssh_manager::workspace::Workspace;
-use update::{Error, File, Folder, MANIFEST, Manifest, Platform, SIGNATURE, SigningKey, Version};
+use update::{
+    Error, File, Folder, MANIFEST, Manifest, Platform, SIGNATURE, SigningKey, Source, Version,
+};
 
 const OLD: &str = "the old program";
 const NEW: &[u8] = b"the new program";
@@ -339,7 +341,114 @@ fn works_without_the_vault_and_is_wiped_with_the_rest() {
     harness.get_by_label_contains("Version 99.0.0 is available");
 
     let found = wipe::listing(&site.data());
+    let lock = site.data().join("update.lock");
+    assert!(found.own.iter().any(|(path, _)| *path == lock));
     let seen = site.data().join("update-seen.toml");
     assert!(found.own.iter().any(|(path, _)| *path == seen));
     assert!(found.damaged.is_empty() && found.unknown.is_empty());
+}
+
+#[test]
+fn a_newer_offer_in_another_window_stops_an_older_install() {
+    let site = Site::new("two");
+    let (mut first, _) = site.window();
+    check(&mut first);
+    site.publish(Version(100, 0, 0));
+    let (mut second, _) = site.window();
+    check(&mut second);
+    second.get_by_label_contains("Version 100.0.0 is available");
+    // The files of the first offer are still there.
+    site.publish(Version(99, 0, 0));
+    click(&mut first, &install_button("99.0.0"));
+    settle(&mut first);
+    first.get_by_label(&fill(ENGLISH.update_err_rollback, &["99.0.0"]));
+    assert_eq!(site.installed(), OLD);
+}
+
+#[test]
+fn a_higher_version_kept_during_the_check_refuses_the_offer() {
+    let site = Site::new("meanwhile");
+    let (mut harness, _) = site.window();
+    let (data, release) = (site.data(), site.release());
+    harness.state_mut().updates.online = Arc::new(move || {
+        // Another window, after this one read what was kept.
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(
+            data.join("update-seen.toml"),
+            "highest_seen = \"100.0.0\"\n",
+        )
+        .unwrap();
+        Ok(Box::new(Folder(release.clone())))
+    });
+    check(&mut harness);
+    harness.get_by_label(&fill(ENGLISH.update_err_rollback, &["99.0.0"]));
+}
+
+#[test]
+fn nothing_is_installed_while_another_window_holds_the_lock() {
+    let site = Site::new("locked-out");
+    let (mut harness, _) = site.window();
+    check(&mut harness);
+    let held = std::fs::File::options()
+        .write(true)
+        .open(site.data().join("update.lock"))
+        .unwrap();
+    held.lock().unwrap();
+    click(&mut harness, &install_button("99.0.0"));
+    settle(&mut harness);
+    harness.get_by_label(ENGLISH.update_busy);
+    assert_eq!(site.installed(), OLD);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_in_the_data_folder_is_not_written_through() {
+    let site = Site::new("link");
+    std::fs::create_dir_all(site.data()).unwrap();
+    let victim = site.root.join("victim");
+    std::fs::write(&victim, "mine").unwrap();
+    std::os::unix::fs::symlink(&victim, site.data().join("update-seen.new")).unwrap();
+    let (mut harness, _) = site.window();
+    check(&mut harness);
+    harness.get_by_label_contains("Version 99.0.0 is available");
+    assert_eq!(std::fs::read_to_string(victim).unwrap(), "mine");
+}
+
+/// Gives the release folder, but holds back the program until told.
+struct Held {
+    folder: Folder,
+    wait: mpsc::Receiver<()>,
+    done: mpsc::Sender<()>,
+}
+
+impl Source for Held {
+    fn get(&self, version: Option<Version>, name: &str, limit: usize) -> Result<Vec<u8>, Error> {
+        if name == "asset" {
+            let _ = self.wait.recv_timeout(Duration::from_secs(20));
+            let _ = self.done.send(());
+        }
+        self.folder.get(version, name, limit)
+    }
+}
+
+#[test]
+fn nothing_is_installed_after_the_program_closed() {
+    let site = Site::new("closed");
+    let (mut harness, _) = site.window();
+    let (release, wait) = mpsc::channel();
+    let (done, downloaded) = mpsc::channel();
+    let held = Mutex::new(Some((wait, done)));
+    let folder = site.release();
+    harness.state_mut().updates.online = Arc::new(move || {
+        let (wait, done) = held.lock().unwrap().take().unwrap();
+        let folder = Folder(folder.clone());
+        Ok(Box::new(Held { folder, wait, done }))
+    });
+    check(&mut harness);
+    click(&mut harness, &install_button("99.0.0"));
+    drop(harness);
+    release.send(()).unwrap();
+    downloaded.recv_timeout(Duration::from_secs(20)).unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(site.installed(), OLD);
 }

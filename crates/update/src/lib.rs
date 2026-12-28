@@ -45,6 +45,8 @@ pub enum Error {
     Rollback(Version),
     /// A file is not the one that was signed.
     Mismatch,
+    /// Installing failed and these files could not be put back.
+    NotRestored(Vec<String>),
     Tls(String),
     Unreachable(std::io::ErrorKind),
     Timeout,
@@ -68,6 +70,11 @@ impl std::fmt::Display for Error {
                 "version {v} is older than one offered before; the update is refused"
             ),
             Error::Mismatch => f.write_str("a downloaded file is not the signed one"),
+            Error::NotRestored(names) => write!(
+                f,
+                "installing failed and not all old files are back; rename by hand from .old: {}",
+                names.join(", ")
+            ),
             Error::Tls(why) => write!(f, "secure connection refused: {why}"),
             Error::Unreachable(kind) => write!(f, "the update site cannot be reached: {kind}"),
             Error::Timeout => f.write_str("the update site did not answer in time"),

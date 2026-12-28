@@ -24,7 +24,7 @@ use zeroize::Zeroizing;
 use crate::lang::{Texts, fill};
 use crate::resolve::names;
 use crate::storage::Data;
-use crate::updates::{SEEN, SEEN_KEY, SEEN_NEW};
+use crate::updates::{LOCK as UPDATE_LOCK, SEEN, SEEN_KEY, SEEN_NEW};
 
 const LOGS: &str = "logs";
 const LOCK: &str = "vault.lock";
@@ -46,6 +46,7 @@ pub enum Kind {
     Lock,
     Appearance,
     UpdateSeen,
+    UpdateLock,
     AuditExport,
     LogExport,
     SessionLog,
@@ -120,6 +121,7 @@ fn kind_of(name: &str) -> Option<Kind> {
         LOCK => Kind::Lock,
         "appearance.toml" => Kind::Appearance,
         SEEN | SEEN_NEW => Kind::UpdateSeen,
+        UPDATE_LOCK => Kind::UpdateLock,
         "audit-log.txt" => Kind::AuditExport,
         _ if name.strip_suffix(".txt").is_some_and(hexadecimal) => Kind::LogExport,
         _ => return None,
@@ -168,7 +170,7 @@ fn content(path: &Path, kind: Kind) -> Result<(), Why> {
     let mut file = File::open(path).map_err(read)?;
     // An empty lock file is not read: Windows refuses that while another handle
     // holds the lock.
-    let lock = matches!(kind, Kind::Lock)
+    let lock = matches!(kind, Kind::Lock | Kind::UpdateLock)
         || (kind == Kind::SessionLog && name_of(path).ends_with(".lock"));
     if lock && file.metadata().map_err(read)?.len() == 0 {
         return Ok(());
@@ -182,7 +184,7 @@ fn content(path: &Path, kind: Kind) -> Result<(), Why> {
         Kind::Vault => start.starts_with(MAGIC),
         Kind::SessionLog if name_of(path).ends_with(".smlog") => start.starts_with(LOG_MAGIC),
         // Lock files are never written to.
-        Kind::SessionLog | Kind::Lock => start.is_empty(),
+        Kind::SessionLog | Kind::Lock | Kind::UpdateLock => start.is_empty(),
         Kind::AuditExport | Kind::LogExport => start.starts_with(EXPORT_HEADER.as_bytes()),
         Kind::UpdateSeen => std::str::from_utf8(&start)
             .is_ok_and(|text| text.is_empty() || text.starts_with(SEEN_KEY)),
@@ -602,7 +604,7 @@ fn hold(path: &Path) -> Result<Option<File>, InUse> {
 
 /// The program and what an update leaves beside it.
 fn program_files(program: &Path) -> Vec<PathBuf> {
-    ["", ".old", ".new"]
+    ["", ".old", ".new", ".old.tmp"]
         .iter()
         .map(|suffix| {
             let mut name = program.as_os_str().to_owned();
@@ -624,7 +626,7 @@ fn libraries(program: &Path) -> Vec<PathBuf> {
         .filter(|path| {
             let name = name_of(path).to_ascii_lowercase();
             name.starts_with("aws_lc_fips_")
-                && [".dll", ".dll.old", ".dll.new"]
+                && [".dll", ".dll.old", ".dll.new", ".dll.old.tmp"]
                     .iter()
                     .any(|end| name.ends_with(end))
         })

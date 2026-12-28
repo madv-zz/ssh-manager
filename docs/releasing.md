@@ -82,6 +82,15 @@ version and installs only after a second click. The program must still be named
 `data/update-seen.toml`; anything older is refused. After half a year a release
 build suggests looking for an update, without using the network.
 
+### Going back, or an install that was cut off
+
+The replaced files stay beside the program with `.old` added. Close the program
+and rename them back: `ssh-manager.old` to `ssh-manager`, or on Windows
+`ssh-manager.exe.old` to `ssh-manager.exe` and each `aws_lc_fips_*.dll.old` to
+`.dll`. Do the same when the program is missing after the computer lost power
+during an install. A leftover `.new` or `.old.tmp` file can be removed. The
+program still refuses a release older than one offered before.
+
 ## Supported systems
 
 Linux builds are made on Ubuntu 22.04 (`dev/release.Dockerfile`, glibc 2.35)

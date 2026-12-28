@@ -5,7 +5,7 @@
 //! before a second one that names the version. Reading, downloading and
 //! writing happen on a thread of their own.
 
-use std::fs;
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
@@ -24,6 +24,9 @@ use crate::lang::{Texts, fill};
 pub(crate) const SEEN: &str = "update-seen.toml";
 pub(crate) const SEEN_NEW: &str = "update-seen.new";
 pub(crate) const SEEN_KEY: &str = "highest_seen = ";
+/// Locked while the above is written and while files are installed, so that two
+/// windows cannot put an older release over a newer one.
+pub(crate) const LOCK: &str = "update.lock";
 
 type Files = Box<dyn Source + Send>;
 
@@ -37,6 +40,8 @@ enum Failure {
     NoKey,
     /// The highest version offered cannot be read or kept.
     Memory(Option<io::ErrorKind>),
+    /// Another window holds the lock.
+    Busy,
     /// Wiped meanwhile, or the thread ended without an answer.
     Stopped,
 }
@@ -99,6 +104,13 @@ impl Default for Updates {
     }
 }
 
+/// On exit a thread that is writing is waited for, and no other one starts to.
+impl Drop for Updates {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
 /// What the file says; a file that is there but cannot be understood stops the
 /// check, or an older release could be offered again.
 fn highest_seen(data: &Path) -> Result<Option<Version>, Failure> {
@@ -114,14 +126,39 @@ fn highest_seen(data: &Path) -> Result<Option<Version>, Failure> {
         .ok_or(Failure::Memory(None))
 }
 
+/// Held until the file is dropped. Not waited for: the window must be able to
+/// stop its threads.
+fn lock(data: &Path) -> Result<File, Failure> {
+    let open = || {
+        fs::create_dir_all(data)?;
+        let mut options = OpenOptions::new();
+        options.write(true).create(true).truncate(false);
+        options.open(data.join(LOCK))
+    };
+    let file = open().map_err(|error: io::Error| Failure::Memory(Some(error.kind())))?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(TryLockError::WouldBlock) => Err(Failure::Busy),
+        Err(TryLockError::Error(error)) => Err(Failure::Memory(Some(error.kind()))),
+    }
+}
+
+/// Keep `version` as the highest offered; refused when a higher one was offered
+/// meanwhile. Only with the lock held.
 fn remember(data: &Path, version: Version) -> Result<(), Failure> {
-    if highest_seen(data)?.is_some_and(|seen| seen >= version) {
-        return Ok(());
+    match highest_seen(data)? {
+        Some(seen) if seen > version => return Err(Error::Rollback(version).into()),
+        Some(seen) if seen == version => return Ok(()),
+        _ => {}
     }
     let write = || {
-        fs::create_dir_all(data)?;
         let new = data.join(SEEN_NEW);
-        let mut file = fs::File::create(&new)?;
+        // Never through a link that was put there.
+        match fs::remove_file(&new) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+            _ => {}
+        }
+        let mut file = OpenOptions::new().write(true).create_new(true).open(&new)?;
         file.write_all(format!("{SEEN_KEY}\"{version}\"\n").as_bytes())?;
         file.sync_all()?;
         fs::rename(new, data.join(SEEN))
@@ -186,6 +223,7 @@ impl Updates {
                     return Err(Failure::Stopped);
                 }
                 // Before it is shown: also when it is not installed.
+                let _lock = lock(&data)?;
                 remember(&data, offer.version)?;
                 Ok((offer, source))
             })();
@@ -207,6 +245,10 @@ impl Updates {
         let Step::Found(offer, source) = std::mem::replace(&mut self.step, Step::Idle) else {
             return;
         };
+        let Some(data) = self.data.clone() else {
+            self.step = Step::Failed(Failure::Memory(None));
+            return;
+        };
         let version = offer.version;
         let stopped = self.stopped.clone();
         let (answer, receiver) = channel();
@@ -217,6 +259,9 @@ impl Updates {
                 if *stopped {
                     return Err(Failure::Stopped);
                 }
+                let _lock = lock(&data)?;
+                // Another window may have been offered a newer one since.
+                remember(&data, version)?;
                 update.install(&directory)?;
                 Ok(())
             })();
@@ -377,6 +422,7 @@ fn describe(failure: &Failure, running: Version, texts: &Texts) -> String {
         Failure::NoKey => return texts.update_no_key.to_owned(),
         Failure::Memory(None) => return texts.update_memory_damaged.to_owned(),
         Failure::Memory(Some(kind)) => return fill(texts.update_memory, &[&kind.to_string()]),
+        Failure::Busy => return texts.update_busy.to_owned(),
         Failure::Stopped => return texts.update_stopped.to_owned(),
         Failure::Update(error) => error,
     };
@@ -389,6 +435,7 @@ fn describe(failure: &Failure, running: Version, texts: &Texts) -> String {
         Error::NotNewer(v) => fill(texts.update_err_older, &[&v.to_string()]),
         Error::Rollback(v) => fill(texts.update_err_rollback, &[&v.to_string()]),
         Error::Mismatch => texts.update_err_mismatch.to_owned(),
+        Error::NotRestored(names) => fill(texts.update_err_restore, &[&names.join(", ")]),
         Error::Tls(why) => fill(texts.update_err_tls, &[why]),
         Error::Unreachable(kind) => fill(texts.update_err_unreachable, &[&kind.to_string()]),
         Error::Timeout => texts.update_err_timeout.to_owned(),

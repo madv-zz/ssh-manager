@@ -518,6 +518,8 @@ texts! {
     update_memory: "The highest offered version cannot be kept or read ({}); nothing is offered.", "De hoogste aangeboden versie kan niet worden bewaard of gelezen ({}); er wordt niets aangeboden.";
     update_memory_damaged: "The file update-seen.toml in the data folder cannot be used; nothing is offered. Remove it only if you know why it changed.", "Het bestand update-seen.toml in de datamap is onbruikbaar; er wordt niets aangeboden. Verwijder het alleen als je weet waarom het veranderd is.";
     update_stopped: "The update was stopped.", "De update is afgebroken.";
+    update_busy: "Another window is busy updating. Try again in a moment.", "Een ander venster is bezig met bijwerken. Probeer het zo opnieuw.";
+    update_err_restore: "Installing failed and not all old files are back. Close the program and rename these by hand, from the name ending in .old: {}", "Installeren mislukte en niet alle oude bestanden staan terug. Sluit het programma en hernoem deze met de hand, vanaf de naam die op .old eindigt: {}";
     update_err_unsupported: "There is no release for this computer.", "Er is geen release voor deze computer.";
     update_err_signature: "Refused: the signature is wrong.", "Geweigerd: de handtekening klopt niet.";
     update_err_malformed: "This is not an update list this version understands.", "Dit is geen updatelijst die deze versie begrijpt.";

@@ -33,7 +33,7 @@ Version for the basics phase. It is updated at the end of every block.
 | Accidentally accepting an unknown key | the dialog puts "Do not connect" first; Enter does not accept | the user can still click through |
 | A forged or old release is offered as an update | Ed25519 signature checked first; not older than what runs or was ever offered; size and SHA-256 of every file; nothing fetched or installed without a click | the highest offered version is a plain file beside the program and goes with "Wipe all": a new or wiped copy accepts any signed release newer than itself; whoever holds the release key can make any update |
 | Vulnerable or malicious dependency | locked versions, `cargo audit`, `cargo deny`, dependency review, Dependabot, package budget | a young drawing library (0.0.3) with one maintainer |
-| Tampering with the build | actions pinned by commit, protected main branch, signed commits | no release signing yet |
+| Tampering with the build | actions pinned by commit, protected main branch, signed commits; releases signed with Ed25519 in a protected environment and checked by the updater | the release key is not added yet, so nothing is released or accepted; no Windows code signing |
 | Theft of the computer or USB drive | the vault: AES-256-GCM, a password of 15 characters or more, PBKDF2 (the program does not store anything in it yet) | lock and second factor (block 1I) |
 | Someone guesses the master password on a stolen vault | 600,000 rounds of PBKDF2 per guess | a weak but long password can still be guessed |
 | The vault file is changed | every byte is authenticated | |
