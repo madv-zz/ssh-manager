@@ -164,11 +164,16 @@ impl<F: FnOnce(Context) -> Draw> Host<F> {
         event_loop.exit();
     }
 
-    fn redraw(&mut self) {
-        self.at(Instant::now());
+    fn redraw(&self) {
         if let Some(main) = &self.main {
             main.window.request_redraw();
         }
+    }
+
+    fn hidden(&self) -> bool {
+        self.main.as_ref().is_some_and(|main| {
+            main.window.is_minimized() == Some(true) || main.window.is_visible() == Some(false)
+        })
     }
 
     fn at(&mut self, when: Instant) {
@@ -288,10 +293,7 @@ impl<F: FnOnce(Context) -> Draw> ApplicationHandler<Wake> for Host<F> {
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         if self.next.is_some_and(|next| next <= Instant::now()) {
             self.next = None;
-            let hidden = self.main.as_ref().is_some_and(|main| {
-                main.window.is_minimized() == Some(true) || main.window.is_visible() == Some(false)
-            });
-            if !hidden {
+            if !self.hidden() {
                 self.redraw();
             } else if let Some(wait) = self
                 .hidden_frame
@@ -355,6 +357,10 @@ impl<F: FnOnce(Context) -> Draw> ApplicationHandler<Wake> for Host<F> {
         };
         if wanted {
             self.redraw();
+            // A minimized main window does not answer that.
+            if self.hidden() {
+                self.at(Instant::now());
+            }
         }
     }
 }
