@@ -220,6 +220,8 @@ texts! {
     import_link: "a link, which is not followed", "een koppeling, die niet wordt gevolgd";
     import_too_deep: "folders nested too deeply", "mappen te diep genest";
     import_store: "Import {} hosts", "{} hosts importeren";
+    import_local: "Read PuTTY on this computer", "PuTTY op deze computer lezen";
+    import_no_putty: "No PuTTY data found on this computer.", "Geen PuTTY-gegevens gevonden op deze computer.";
     import_stored: "Imported: {}.", "Geïmporteerd: {}.";
     files: "Files", "Bestanden";
     files_title: "Files on {}", "Bestanden op {}";

@@ -10,6 +10,8 @@ use import::Dropped;
 
 use crate::imported::{self, Failure, Found, Preview, SavedHost, Why};
 use crate::lang::{Texts, fill};
+use crate::putty_local;
+use crate::resolve::Environment;
 use crate::sidebar::HostEntry;
 use crate::storage::Data;
 
@@ -37,12 +39,19 @@ pub struct ImportWindow {
     pub open: bool,
     path: String,
     state: State,
+    /// Where the user's own files are; `None` for this user.
+    environment: Option<Environment>,
 }
 
 impl ImportWindow {
     /// The file or folder to read.
     pub fn set_path(&mut self, path: &str) {
         path.clone_into(&mut self.path);
+    }
+
+    /// Look in other places than those of this user.
+    pub fn set_environment(&mut self, environment: Environment) {
+        self.environment = Some(environment);
     }
 
     /// Whether a file is still being read.
@@ -86,15 +95,23 @@ impl ImportWindow {
         };
     }
 
-    fn read(&mut self, ui: &Ui) {
-        let path = PathBuf::from(self.path.trim());
+    /// Read `path`, or what `PuTTY` has on this computer when there is none.
+    fn read(&mut self, ui: &Ui, path: Option<PathBuf>) {
+        let environment = self
+            .environment
+            .clone()
+            .unwrap_or_else(Environment::of_this_user);
         let (answer, result) = channel();
         let context = ui.ctx().clone();
         let started = std::thread::Builder::new()
             .name("import".to_owned())
             .spawn(move || {
                 // Nobody listens any more when the window was closed.
-                let _ = answer.send(imported::read(&path));
+                let read = match path {
+                    Some(path) => imported::read(&path),
+                    None => putty_local::read(&environment),
+                };
+                let _ = answer.send(read);
                 context.request_repaint();
             });
         self.state = match started {
@@ -106,6 +123,7 @@ impl ImportWindow {
     fn contents(&mut self, ui: &mut Ui, data: &mut Data, texts: &Texts) -> bool {
         ui.label(texts.import_explain);
         let busy = self.reading();
+        let mut wanted = None;
         ui.horizontal(|ui| {
             ui.add(TextEdit::singleline(&mut self.path).hint_text(texts.import_path));
             let ready = !busy && !self.path.trim().is_empty();
@@ -113,9 +131,18 @@ impl ImportWindow {
                 .add_enabled(ready, egui::Button::new(texts.import_read))
                 .clicked()
             {
-                self.read(ui);
+                wanted = Some(Some(PathBuf::from(self.path.trim())));
             }
         });
+        if ui
+            .add_enabled(!busy, egui::Button::new(texts.import_local))
+            .clicked()
+        {
+            wanted = Some(None);
+        }
+        if let Some(path) = wanted {
+            self.read(ui, path);
+        }
         let mut store = false;
         let mut cancel = false;
         match &self.state {
@@ -264,5 +291,6 @@ fn failed(failure: Failure, texts: &Texts) -> &'static str {
         Failure::TooMany => texts.import_too_many,
         Failure::UnknownFormat => texts.import_unknown,
         Failure::Zipped => texts.import_zipped,
+        Failure::NoPutty => texts.import_no_putty,
     }
 }

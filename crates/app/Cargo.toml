@@ -48,6 +48,11 @@ egui_software_backend = "0.0.3"
 egui-winit = { version = "0.34", default-features = false, features = ["clipboard"] }
 tokio = { version = "1", default-features = false, features = ["rt", "macros", "sync", "process", "io-util", "net", "time"] }
 
+# The sessions and host keys `PuTTY` has in the registry. Already in the lock
+# file, and its API needs no `unsafe` here.
+[target.'cfg(windows)'.dependencies]
+windows-registry = "0.6"
+
 [dev-dependencies]
 # Certificates and TLS for the fake NetBox and Remote Desktop server; both are part of the program.
 rustls = { version = "0.23", default-features = false, features = ["std", "tls12", "fips"] }

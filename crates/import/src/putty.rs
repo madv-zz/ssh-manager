@@ -58,6 +58,26 @@ pub fn session_file(file_name: &str, bytes: &[u8]) -> Result<Import, Error> {
     Ok(import)
 }
 
+/// Sessions as read from the registry itself: for each the name of its key and
+/// its values, numbers written out in decimal.
+///
+/// # Errors
+/// When there are too many sessions.
+pub fn stored<I>(sessions: I) -> Result<Import, Error>
+where
+    I: IntoIterator<Item = (String, Vec<(String, String)>)>,
+{
+    let mut import = Import::default();
+    for (key, values) in sessions {
+        let values = values
+            .into_iter()
+            .map(|(name, value)| (name.to_ascii_lowercase(), value))
+            .collect();
+        finish(&mut import, Some((unescape_name(&key), values)))?;
+    }
+    Ok(import)
+}
+
 /// The session name, if the registry key is directly one session.
 fn section(key: &str) -> Option<String> {
     let at = key.to_ascii_lowercase().find(SESSIONS)?;

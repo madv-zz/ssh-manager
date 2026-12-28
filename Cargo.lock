@@ -4766,6 +4766,7 @@ dependencies = [
  "update",
  "vault",
  "vnc",
+ "windows-registry",
  "zeroize",
 ]
 

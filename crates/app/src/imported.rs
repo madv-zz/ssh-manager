@@ -55,6 +55,8 @@ pub enum Failure {
     UnknownFormat,
     /// An `.xts` file is a zip, which is not unpacked here.
     Zipped,
+    /// No `PuTTY` data on this computer.
+    NoPutty,
 }
 
 /// Why one entry is not taken over.
@@ -79,7 +81,7 @@ pub struct Found {
 }
 
 impl Found {
-    fn take(&mut self, import: Import) -> Result<(), Failure> {
+    pub(crate) fn take(&mut self, import: Import) -> Result<(), Failure> {
         self.sessions.extend(import.sessions);
         for skipped in import.skipped {
             let why = match skipped.reason {
@@ -222,7 +224,7 @@ fn folder(root: &Path, found: &mut Found) -> Result<(), Failure> {
                     Err(Failure::TooMany) => return Err(Failure::TooMany),
                     Err(Failure::TooLarge) => found.skip(&below, Why::TooLarge)?,
                     Err(Failure::Unreadable) => found.skip(&below, Why::Unreadable)?,
-                    Err(Failure::UnknownFormat | Failure::Zipped) => {
+                    Err(Failure::UnknownFormat | Failure::Zipped | Failure::NoPutty) => {
                         found.skip(&below, Why::UnknownFormat)?;
                     }
                 }
