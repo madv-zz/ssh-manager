@@ -626,4 +626,5 @@ texts! {
     netbox_selection_clear: "Clear selection", "Selectie wissen";
     netbox_selection_stored: "A stored selection applies to the next fetch.", "Een bewaarde selectie geldt voor de volgende keer ophalen.";
     netbox_outside: "{} of the removals are hosts outside the selection.", "{} van de verwijderingen zijn hosts buiten de selectie.";
+    import_keys_no_config: "Your SSH configuration is not used, so separate known_hosts files that it names were not compared.", "Je SSH-configuratie wordt niet gebruikt, dus aparte known_hosts-bestanden die daarin staan zijn niet vergeleken.";
 }

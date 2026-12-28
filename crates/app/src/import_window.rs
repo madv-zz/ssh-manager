@@ -31,6 +31,8 @@ enum State {
 struct Read {
     found: imported::Found,
     keys: Vec<Offered>,
+    /// Whether the SSH configuration told which `known_hosts` files there are.
+    config_compared: bool,
 }
 
 #[derive(Default)]
@@ -38,6 +40,7 @@ struct Looking {
     preview: Preview,
     rows: Vec<Row>,
     keys: Vec<Offered>,
+    config_compared: bool,
     /// What was stored so far; hosts and host keys are decided apart.
     done: Vec<String>,
 }
@@ -67,6 +70,8 @@ pub struct ImportWindow {
     state: State,
     /// Where the user's own files are; `None` for this user.
     environment: Option<Environment>,
+    /// The user's surroundings and choice about the SSH configuration.
+    pub surroundings: Option<Environment>,
 }
 
 impl ImportWindow {
@@ -112,7 +117,11 @@ impl ImportWindow {
             // The thread ended without an answer.
             Err(TryRecvError::Disconnected) => State::Failed(Failure::Unreadable),
             Ok(Err(failure)) => State::Failed(failure),
-            Ok(Ok(Read { found, keys })) => {
+            Ok(Ok(Read {
+                found,
+                keys,
+                config_compared,
+            })) => {
                 let names = known.iter().map(|h| h.name.as_str());
                 let preview = imported::preview(found, names, &data.imported);
                 let rows = rows(&preview);
@@ -120,6 +129,7 @@ impl ImportWindow {
                     preview,
                     rows,
                     keys,
+                    config_compared,
                     done: Vec::new(),
                 }))
             }
@@ -128,10 +138,16 @@ impl ImportWindow {
 
     /// Read `path`, or what `PuTTY` has on this computer when there is none.
     fn read(&mut self, ui: &Ui, data: &Data, path: Option<PathBuf>) {
+        let surroundings = self
+            .surroundings
+            .clone()
+            .unwrap_or_else(Environment::of_this_user);
         let mut environment = self
             .environment
             .clone()
-            .unwrap_or_else(Environment::of_this_user);
+            .unwrap_or_else(|| surroundings.clone());
+        // Only the user says whether the SSH configuration is read.
+        environment.read_ssh_config = surroundings.read_ssh_config;
         environment.known_hosts.clone_from(&data.known_hosts);
         let (answer, result) = channel();
         let context = ui.ctx().clone();
@@ -147,7 +163,11 @@ impl ImportWindow {
                     let (keys, unreadable) = host_keys::judge(&keys, &environment);
                     let unreadable = unreadable.into_iter().map(|name| (name, Why::Invalid));
                     found.skipped.extend(unreadable);
-                    Read { found, keys }
+                    Read {
+                        found,
+                        keys,
+                        config_compared: environment.read_ssh_config,
+                    }
                 });
                 // Nobody listens any more when the window was closed.
                 let _ = answer.send(read);
@@ -283,6 +303,9 @@ fn show_keys(ui: &mut Ui, looking: &Looking, texts: &Texts) {
         ],
     ));
     ui.colored_label(ui.visuals().warn_fg_color, texts.import_keys_warning);
+    if !looking.config_compared {
+        ui.colored_label(ui.visuals().warn_fg_color, texts.import_keys_no_config);
+    }
     // What differs from a record is seen first.
     let mut order: Vec<&Offered> = looking.keys.iter().collect();
     order.sort_by_key(|key| match key.standing {

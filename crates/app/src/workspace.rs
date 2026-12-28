@@ -548,6 +548,9 @@ impl Workspace {
 
     fn show_import(&mut self, ui: &Ui) {
         let texts = self.prefs.texts();
+        if self.import.open {
+            self.import.surroundings = Some(self.surroundings());
+        }
         let Some(storage) = &mut self.storage else {
             return;
         };
@@ -708,6 +711,15 @@ impl Workspace {
         } else {
             Wizard::new()
         });
+    }
+
+    /// This user's surroundings, with the choice about the SSH configuration.
+    fn surroundings(&self) -> Environment {
+        let environment = self.sidebar.environment.clone();
+        Environment {
+            read_ssh_config: self.prefs.ssh_config,
+            ..environment.unwrap_or_else(Environment::of_this_user)
+        }
     }
 
     /// Read the hosts of the SSH configuration, or take them out of the list.

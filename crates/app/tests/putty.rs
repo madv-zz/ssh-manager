@@ -15,6 +15,7 @@ use ssh::keys::{HashAlg, PublicKey};
 use ssh_manager::cli::Target;
 use ssh_manager::host_keys::{Standing, judge};
 use ssh_manager::imported::Failure;
+use ssh_manager::lang::ENGLISH;
 use ssh_manager::putty_local;
 use ssh_manager::resolve::{Environment, PAGEANT, agent_address};
 use ssh_manager::session::Session;
@@ -383,4 +384,53 @@ fn the_button_reads_putty_here() {
     harness.get_by_label("Trust 1 host keys").click();
     harness.run();
     harness.get_by_label("Host keys trusted: 1.");
+}
+
+/// `known_hosts` files that only the SSH configuration names count when, and
+/// only when, the user chose to have it used.
+#[test]
+fn separate_known_hosts_files_count_when_the_user_uses_the_configuration() {
+    let dir = Dir::new("config-hosts");
+    dir.file(
+        ".ssh/config",
+        "Host *\n  UserKnownHostsFile ~/.ssh/work_hosts\n",
+    );
+    let record = format!("new.example.com {}\n", VECTORS[2].1);
+    dir.file(".ssh/work_hosts", &record);
+    let line = stored(1, "ssh-ed25519@22:new.example.com");
+    let (name, value) = line.split_once(' ').expect("parts");
+    let export = format!(
+        "Windows Registry Editor Version 5.00\n\n\
+         [HKEY_CURRENT_USER\\Software\\SimonTatham\\PuTTY\\SshHostKeys]\n\
+         \"{name}\"=\"{value}\"\n"
+    );
+    let export = dir.file("keys.reg", &export);
+    for (read_config, label) in [
+        (false, "new.example.com  ssh-ed25519  —  new"),
+        (
+            true,
+            "new.example.com  ssh-ed25519  —  DIFFERS from another key for this host; not taken over",
+        ),
+    ] {
+        let data = dir.0.join(format!("data-{read_config}"));
+        let password = secret();
+        drop(Storage::create(&data, &password).expect("create"));
+        let mut harness = workspace(&data, dir.environment());
+        unlock(&mut harness, &password);
+        // The window takes the place of the files from the environment above;
+        // the choice is the one the menu makes.
+        harness.state_mut().set_ssh_config(read_config);
+        harness.state_mut().import.open = true;
+        harness
+            .state_mut()
+            .import
+            .set_path(export.to_str().expect("path"));
+        harness.run();
+        harness.get_by_label(ENGLISH.import_read).click();
+        harness.run();
+        wait(&mut harness);
+        harness.get_by_label(label);
+        let note = harness.query_by_label(ENGLISH.import_keys_no_config);
+        assert_eq!(note.is_some(), !read_config);
+    }
 }
