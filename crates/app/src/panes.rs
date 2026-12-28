@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use egui::{CursorIcon, Pos2, Rect, RichText, Sense, Ui, UiBuilder, Vec2};
 use serde::{Deserialize, Serialize};
 
-use crate::cli::Target;
+use crate::cli::{Listed, Target};
 use crate::lang::Texts;
 use crate::window::View;
 use crate::workspace::{PRODUCTION, Tab, Workspace, title_of};
@@ -285,6 +285,10 @@ pub struct SavedTab {
     pub port: Option<u16>,
     pub key: Option<String>,
     pub tag: String,
+    /// The host came from a list, with its jump host and old algorithms.
+    pub listed: bool,
+    pub jump: Option<String>,
+    pub allow_old: Vec<String>,
 }
 
 /// A node of the tree, written parent first.
@@ -378,6 +382,13 @@ impl Workspace {
                         .and_then(|k| k.to_str())
                         .map(str::to_owned),
                     tag: tab.view.saved.tag.clone(),
+                    listed: target.listed.is_some(),
+                    jump: target.listed.as_ref().and_then(|l| l.jump.clone()),
+                    allow_old: target
+                        .listed
+                        .as_ref()
+                        .map(|l| l.allow_old.clone())
+                        .unwrap_or_default(),
                 });
                 Some(tabs.len() - 1)
             })
@@ -411,6 +422,10 @@ impl Workspace {
                 user: tab.user,
                 port: tab.port,
                 key: tab.key.map(PathBuf::from),
+                listed: tab.listed.then_some(Listed {
+                    jump: tab.jump,
+                    allow_old: tab.allow_old,
+                }),
             };
             let mut view = View::default();
             view.lines.vendor = linesender::Vendor::from_tag(&tab.tag);
