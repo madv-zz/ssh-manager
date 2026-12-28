@@ -8,6 +8,9 @@ use zeroize::Zeroizing;
 
 use crate::{Error, LogKey, Reader, State};
 
+/// The first line of every export, so that the program knows its own files.
+pub const EXPORT_HEADER: &str = "# ssh-manager export\n";
+
 /// Longest control string (window title and the like) that is left out.
 const MAX_STRING: usize = 4096;
 
@@ -151,6 +154,7 @@ pub fn export(log: &Path, key: &LogKey, to: &Path) -> Result<State, Error> {
 fn write_text(reader: &mut Reader, mut to: BufWriter<fs::File>) -> Result<State, Error> {
     let mut plain = Plain::new();
     let mut text = Zeroizing::new(String::new());
+    to.write_all(EXPORT_HEADER.as_bytes())?;
     while let Some((_, output)) = reader.next_output()? {
         plain.feed(&output, &mut text);
         to.write_all(text.as_bytes())?;

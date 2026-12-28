@@ -28,8 +28,8 @@ fn rejects_unknown_arguments() {
     assert!(stdout.is_empty());
 }
 
-/// From a script or a pipe nothing happens, whatever is fed in. A copy of the
-/// program is used, in a directory of its own.
+/// From a pipe nothing happens, whatever is fed in. A copy of the program is
+/// used, in a directory of its own.
 #[cfg(target_os = "linux")]
 #[test]
 fn destroy_needs_a_terminal_and_the_phrase() {

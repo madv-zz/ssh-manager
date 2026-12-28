@@ -210,7 +210,8 @@ fn the_log_has_no_secrets_and_favourites_are_kept() {
     assert_eq!(storage.data.recent, ["a", "b"]);
     let path = storage.export_log().expect("export");
     let text = fs::read_to_string(path).expect("read");
-    assert_eq!(text.lines().count(), 1);
+    assert!(text.starts_with(sessionlog::EXPORT_HEADER));
+    assert_eq!(text.lines().count(), 2);
     assert!(
         text.ends_with("\tsession opened: a@b forged line\n"),
         "{text}"

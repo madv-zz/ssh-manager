@@ -10,10 +10,8 @@ use egui_kittest::kittest::Queryable;
 use ssh_manager::lang::{DUTCH, ENGLISH};
 use ssh_manager::prefs::Prefs;
 use ssh_manager::session::Session;
-use ssh_manager::storage::{Storage, StoredKey};
-#[cfg(unix)]
-use ssh_manager::wipe::Why;
-use ssh_manager::wipe::{self, Kind, Places, Program, Request};
+use ssh_manager::storage::{Data, Made, Storage, StoredKey};
+use ssh_manager::wipe::{self, Kind, Places, Program, Request, Why};
 use ssh_manager::workspace::Workspace;
 use tokio::sync::{mpsc, watch};
 
@@ -141,21 +139,26 @@ fn installed(name: &str) -> Installed {
 impl Installed {
     fn request(&self, with_backup: bool) -> Request {
         // The backup that was put back was made before it was recorded.
-        let data = ssh_manager::storage::Data {
-            backups: vec![self.backup.to_str().expect("path").to_owned()],
-            ..Default::default()
+        let content = fs::read(&self.backup).unwrap_or_default();
+        let data = Data {
+            backups: vec![made(&self.backup, &content)],
+            ..Data::default()
         };
         Request {
             places: Places {
                 data: self.data.clone(),
                 program: Some(self.program.clone()),
             },
-            outside: if with_backup {
-                wipe::outside(&data)
-            } else {
-                Vec::new()
-            },
+            outside: wipe::outside(&data),
+            outside_too: with_backup,
         }
+    }
+}
+
+fn made(path: &Path, content: &[u8]) -> Made {
+    Made {
+        path: path.to_str().expect("path").to_owned(),
+        sha256: vault::sha256_hex(content),
     }
 }
 
@@ -182,19 +185,192 @@ fn nothing_of_the_program_remains() {
 fn backups_stay_unless_asked_for() {
     let installed = installed("kept");
     let before = fs::read(&installed.backup).expect("backup");
-    wipe::destroy(&installed.request(false)).expect("destroy");
+    let report = wipe::destroy(&installed.request(false)).expect("destroy");
     assert_eq!(fs::read(&installed.backup).expect("backup"), before);
+    assert_eq!(report.kept, std::slice::from_ref(&installed.backup));
+    let path = installed.backup.display().to_string();
+    assert!(report.lines(&ENGLISH).iter().any(|l| l.contains(&path)));
 }
 
-/// A recorded path that holds something else now is not destroyed.
+/// Another vault's key file or backup at a recorded path is not destroyed.
 #[test]
-fn a_replaced_backup_is_left_alone() {
+fn other_content_at_a_recorded_path_is_left_alone() {
     let installed = installed("replaced");
-    let request = installed.request(true);
-    fs::write(&installed.backup, "a letter").expect("replace");
+    let key = installed.root.0.join("key.bin");
+    fs::write(&key, [1; 64]).expect("key");
+    let data = Data {
+        backups: vec![made(&installed.backup, b"what was made")],
+        key_files: vec![made(&key, &[2; 64])],
+        ..Data::default()
+    };
+    let mut request = installed.request(true);
+    request.outside = wipe::outside(&data);
+    assert!(request.outside.iter().all(|o| !o.ours));
+    // Both look right: a vault, and 64 bytes.
+    let backup = fs::read(&installed.backup).expect("backup");
     let report = wipe::destroy(&request).expect("destroy");
-    assert_eq!(fs::read(&installed.backup).expect("read"), b"a letter");
-    assert_eq!(report.left, std::slice::from_ref(&installed.backup));
+    assert_eq!(fs::read(&installed.backup).expect("read"), backup);
+    assert_eq!(fs::read(&key).expect("read"), [1; 64]);
+    assert_eq!(
+        report.failed,
+        [
+            (installed.backup.clone(), Why::Changed),
+            (key, Why::Changed)
+        ]
+    );
+    assert_eq!(report.program, Program::Kept);
+}
+
+/// The record the program itself keeps is what destroys them.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_key_file_and_backup_the_program_made_are_recognised() {
+    let installed = installed("made");
+    let elsewhere = Dir::under(Path::new("/dev/shm"), "made");
+    let key = elsewhere.0.join("key.bin");
+    let copy = elsewhere.0.join("copy");
+    let mut storage = Storage::open(&installed.data, &PASSWORD).expect("open");
+    storage.make_key_file(&key).expect("key file");
+    storage.backup(&copy).expect("backup");
+    let outside = wipe::outside(&storage.data);
+    drop(storage);
+    let request = Request {
+        outside,
+        ..installed.request(true)
+    };
+    assert!(
+        request
+            .outside
+            .iter()
+            .filter(|o| o.path != installed.backup)
+            .all(|o| o.ours)
+    );
+    let report = wipe::destroy(&request).expect("destroy");
+    assert!(!key.exists() && !copy.exists(), "{:?}", report.failed);
+}
+
+/// Names alone are not enough: files of others in a `data` directory that was
+/// there already stay.
+#[test]
+fn files_with_our_names_but_other_content_stay() {
+    let root = Dir::new("foreign");
+    let data = root.0.join("data");
+    fs::create_dir_all(data.join("logs")).expect("dir");
+    let hex = "b".repeat(32);
+    let foreign: Vec<PathBuf> = [
+        format!("{hex}.txt"),
+        "vault".to_owned(),
+        "vault.lock".to_owned(),
+        "audit-log.txt".to_owned(),
+        "appearance.toml".to_owned(),
+        format!("logs/{hex}.smlog"),
+        format!("logs/{hex}.lock"),
+    ]
+    .iter()
+    .map(|name| data.join(name))
+    .collect();
+    for path in &foreign {
+        fs::write(path, "theirs").expect("write");
+    }
+    let places = Places {
+        data: data.clone(),
+        program: None,
+    };
+    let found = wipe::listing(&data);
+    assert!(found.own.is_empty(), "{:?}", found.own);
+    let report = wipe::destroy(&Request {
+        places: places.clone(),
+        ..Request::default()
+    })
+    .expect("destroy");
+    assert_eq!(report.failed.len(), foreign.len());
+    assert!(
+        report
+            .failed
+            .iter()
+            .all(|(_, why)| *why == Why::Unrecognised)
+    );
+    for path in &foreign {
+        assert_eq!(fs::read(path).expect("there"), b"theirs");
+    }
+    // The terminal says the same as the screen.
+    let mut out = Vec::new();
+    wipe::command_line(&places, &mut "".as_bytes(), &mut out, &ENGLISH).expect("run");
+    let said = String::from_utf8(out).expect("text");
+    let lines = wipe::survey(&places, &ENGLISH);
+    assert_eq!(lines.len(), foreign.len());
+    assert!(lines.iter().all(|line| said.contains(line)));
+}
+
+#[test]
+fn a_backup_that_cannot_be_destroyed_is_reported() {
+    let installed = installed("missing");
+    let request = installed.request(true);
+    fs::remove_file(&installed.backup).expect("gone");
+    let report = wipe::destroy(&request).expect("destroy");
+    assert_eq!(report.failed, [(installed.backup.clone(), Why::Missing)]);
+    assert_eq!(report.program, Program::Kept);
+    assert!(report.lines(&ENGLISH)[0].contains("NOT"));
+}
+
+#[test]
+fn a_recorded_backup_is_named_once() {
+    let installed = installed("once");
+    let inside = installed.data.join("my-backup");
+    fs::copy(&installed.backup, &inside).expect("copy");
+    let data = Data {
+        backups: vec![made(&inside, &fs::read(&inside).expect("read"))],
+        ..Data::default()
+    };
+    let mut request = installed.request(true);
+    request.outside = wipe::outside(&data);
+    let report = wipe::destroy(&request).expect("destroy");
+    assert_eq!(report.failed, []);
+    assert_eq!(report.left, Vec::<PathBuf>::new());
+    assert!(!installed.data.exists());
+}
+
+#[test]
+fn libraries_beside_the_program_are_named_not_removed() {
+    let installed = installed("libraries");
+    let beside = installed.program.parent().expect("parent");
+    let libraries = [
+        beside.join("aws_lc_fips_0_crypto.dll"),
+        beside.join("aws_lc_fips_0_crypto.dll.old"),
+    ];
+    for library in &libraries {
+        fs::write(library, "library").expect("write");
+    }
+    let request = installed.request(false);
+    let shown = wipe::survey(&request.places, &ENGLISH).join("\n");
+    assert!(shown.contains("aws_lc_fips_0_crypto.dll.old"));
+    assert!(shown.contains("ssh-manager.old"));
+    let report = wipe::destroy(&request).expect("destroy");
+    assert_eq!(report.libraries, libraries);
+    assert!(libraries.iter().all(|l| l.exists()));
+}
+
+/// The overview that the lock screen can show is forgotten when the user is
+/// away.
+#[test]
+fn the_overview_is_forgotten_when_idle() {
+    let installed = installed("idle");
+    let mut harness = workspace(&installed);
+    harness.run();
+    harness.get_by_label("Wipe all").click();
+    harness.run();
+    harness.state_mut().wipe.password = PASSWORD.clone();
+    harness.run();
+    harness.get_by_label("Show overview").click();
+    harness.run();
+    assert!(harness.state().wipe.holds_secrets());
+    assert!(harness.state().storage.is_none(), "still locked");
+    harness.state_mut().wipe.outside_too = true;
+    harness.state_mut().lock_after = std::time::Duration::from_millis(200);
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    harness.run_steps(2);
+    let wipe = &harness.state().wipe;
+    assert!(!wipe.holds_secrets() && !wipe.open && !wipe.outside_too);
 }
 
 #[test]
@@ -292,7 +468,7 @@ fn nothing_under_dot_ssh_is_touched() {
             data: data.clone(),
             program: None,
         },
-        outside: Vec::new(),
+        ..Request::default()
     })
     .expect("destroy");
     assert_eq!(report.removed, Vec::<PathBuf>::new());
@@ -319,8 +495,16 @@ fn interrupted_anywhere_and_run_again() {
             !stopped
         })
         .expect("destroy");
-        // The backup and then every vault copy have been overwritten.
-        if stop_after > vaults {
+        // The vault copies go before anything outside.
+        if stop_after == vaults {
+            assert!(installed.backup.exists());
+            assert!(
+                fs::read(&installed.backup)
+                    .expect("backup")
+                    .starts_with(b"SSHMVLT")
+            );
+        }
+        if stop_after >= vaults {
             assert!(Storage::open(&installed.data, &PASSWORD).is_err());
             for path in all(&installed.data) {
                 let name = path.file_name().expect("name").to_string_lossy();
@@ -330,13 +514,11 @@ fn interrupted_anywhere_and_run_again() {
                 }
             }
         }
-        let report = wipe::destroy(&installed.request(true)).expect("again");
+        // A second run only knows of a backup that is still there.
+        let again = installed.request(installed.backup.exists());
+        let report = wipe::destroy(&again).expect("again");
         assert_eq!(report.failed, [], "after {stop_after} steps");
         assert!(!installed.data.exists());
-        if stop_after > 0 {
-            // Destroyed, or already gone.
-            assert!(!installed.backup.exists() || cfg!(windows));
-        }
         if !stopped {
             assert!(stop_after > 5, "there were steps to interrupt");
             break;
@@ -393,7 +575,7 @@ fn not_while_another_window_has_the_vault_open() {
 /// 1J.5
 #[test]
 fn shows_where_keys_are_used() {
-    let mut data = ssh_manager::storage::Data::default();
+    let mut data = Data::default();
     for (name, hosts) in [("lab", "*.lab.example.com"), ("any", "")] {
         data.keys.push(StoredKey {
             name: name.to_owned(),

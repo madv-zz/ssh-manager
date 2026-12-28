@@ -18,6 +18,13 @@ fn made(dir: &Dir, key: &LogKey, time: u64, output: &[u8]) -> PathBuf {
     path
 }
 
+/// The export without its first line.
+fn text(path: &std::path::Path) -> String {
+    let all = fs::read_to_string(path).expect("text");
+    let rest = all.strip_prefix(sessionlog::EXPORT_HEADER);
+    rest.expect("header").to_owned()
+}
+
 #[test]
 fn only_old_logs_of_this_key_are_removed() {
     let dir = Dir::new("prune");
@@ -83,7 +90,7 @@ fn export_is_plain_new_and_private() {
     let to = dir.0.join("out.txt");
 
     assert_eq!(export(&log, &key, &to).expect("export"), State::Complete);
-    assert_eq!(fs::read_to_string(&to).expect("text"), "Error: no\n");
+    assert_eq!(text(&to), "Error: no\n");
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -111,7 +118,7 @@ fn export_is_plain_new_and_private() {
         export(&log, &key, &part).expect("export"),
         State::Unfinished
     );
-    assert_eq!(fs::read_to_string(&part).expect("text"), "Error: no\n");
+    assert_eq!(text(&part), "Error: no\n");
 }
 
 #[test]
@@ -168,10 +175,6 @@ fn the_export_hides_no_more_than_the_screen() {
         let log = made(&dir, &key, 1, output.as_bytes());
         let to = dir.0.join(format!("{code}.txt"));
         export(&log, &key, &to).expect("export");
-        assert_eq!(
-            fs::read_to_string(&to).expect("text"),
-            terminal.row_text(0),
-            "U+{code:04X}"
-        );
+        assert_eq!(text(&to), terminal.row_text(0), "U+{code:04X}");
     }
 }

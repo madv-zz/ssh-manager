@@ -3,8 +3,10 @@
 //! First the key material: every copy of the vault is overwritten, so that
 //! what is left encrypted cannot be read from them. Then the files are
 //! overwritten and removed, and the program itself last. Only files that are
-//! recognised as the program's own are touched: the fixed names in the data
-//! directory, and backups and key files that the vault says the program made.
+//! recognised as the program's own are touched: files in the data directory
+//! with one of the fixed names *and* the matching content, and backups and key
+//! files that the vault says the program made and that still hold what was
+//! made.
 //! Links and junctions are never followed, and a directory is only removed
 //! when it is empty.
 //!
@@ -12,10 +14,12 @@
 //! on file systems that write elsewhere, old copies can survive it.
 
 use std::fs::{self, File, Metadata, OpenOptions, TryLockError};
-use std::io::{self, BufRead, Read, Write};
+use std::io::{self, BufRead, Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
 
+use sessionlog::EXPORT_HEADER;
 use vault::format::MAGIC;
+use zeroize::Zeroizing;
 
 use crate::lang::{Texts, fill};
 use crate::resolve::names;
@@ -23,8 +27,9 @@ use crate::storage::Data;
 
 const LOGS: &str = "logs";
 const LOCK: &str = "vault.lock";
-/// The size of a key file the program makes.
-const KEY_FILE: u64 = 64;
+const LOG_MAGIC: &[u8] = b"SSHMLOG\0";
+/// A backup is a vault, which is never larger.
+const MAX_OUTSIDE: u64 = 64 * 1024 * 1024;
 
 /// Where the program keeps things.
 #[derive(Clone, Debug, Default)]
@@ -50,6 +55,9 @@ pub struct Listing {
     pub own: Vec<(PathBuf, Kind)>,
     /// Not made by the program; never touched.
     pub unknown: Vec<PathBuf>,
+    /// A name of the program with other content: damaged, or someone else's.
+    /// Not touched either.
+    pub damaged: Vec<(PathBuf, Why)>,
     /// The data or log directory is a link or cannot be read: nothing in it is
     /// touched.
     pub blocked: Vec<(PathBuf, Why)>,
@@ -67,6 +75,14 @@ pub enum Why {
     Overwrite(io::ErrorKind),
     Remove(io::ErrorKind),
     Read(io::ErrorKind),
+    /// Has a name of the program, but not its content.
+    Unrecognised,
+    /// Recorded, but not there (or on a drive that is not connected).
+    Missing,
+    /// Recorded, but it holds something else now.
+    Changed,
+    /// Replaced while being destroyed.
+    Swapped,
 }
 
 impl Why {
@@ -79,6 +95,10 @@ impl Why {
             Self::Overwrite(kind) => with(texts.wipe_why_overwrite, kind),
             Self::Remove(kind) => with(texts.wipe_why_remove, kind),
             Self::Read(kind) => with(texts.wipe_why_read, kind),
+            Self::Unrecognised => texts.wipe_why_unrecognised.to_owned(),
+            Self::Missing => texts.wipe_why_missing.to_owned(),
+            Self::Changed => texts.wipe_why_changed.to_owned(),
+            Self::Swapped => texts.wipe_why_swapped.to_owned(),
         }
     }
 }
@@ -138,6 +158,34 @@ fn name_of(path: &Path) -> &str {
         .unwrap_or_default()
 }
 
+/// Whether the file holds what its name says. All zeros counts: that is what
+/// an interrupted run leaves, and there is nothing to lose.
+fn content(path: &Path, kind: Kind) -> Result<(), Why> {
+    let read = |error: io::Error| Why::Read(error.kind());
+    let mut file = File::open(path).map_err(read)?;
+    let mut start = Vec::new();
+    Read::by_ref(&mut file)
+        .take(4096)
+        .read_to_end(&mut start)
+        .map_err(read)?;
+    let ours = match kind {
+        Kind::Vault => start.starts_with(MAGIC),
+        Kind::SessionLog if name_of(path).ends_with(".smlog") => start.starts_with(LOG_MAGIC),
+        // Lock files are never written to.
+        Kind::SessionLog | Kind::Lock => start.is_empty(),
+        Kind::AuditExport | Kind::LogExport => start.starts_with(EXPORT_HEADER.as_bytes()),
+        Kind::Appearance => std::str::from_utf8(&start).is_ok_and(|text| {
+            text.lines()
+                .all(|line| line.starts_with("language = ") || line.starts_with("theme = "))
+        }),
+    };
+    if ours || (start.iter().all(|&b| b == 0) && zeros(file)) {
+        Ok(())
+    } else {
+        Err(Why::Unrecognised)
+    }
+}
+
 /// Everything in the data directory, the program's own and the rest.
 pub fn listing(data: &Path) -> Listing {
     let mut found = Listing::default();
@@ -145,19 +193,31 @@ pub fn listing(data: &Path) -> Listing {
         found.blocked.push((data.to_owned(), Why::Shared));
         return found;
     }
+    let mut candidates = Vec::new();
     for path in entries(data, &mut found.blocked).unwrap_or_default() {
         if name_of(&path) == LOGS {
             for log in entries(&path, &mut found.blocked).unwrap_or_default() {
-                match log_of(name_of(&log)) {
-                    Some(kind) => found.own.push((log, kind)),
-                    None => found.unknown.push(log),
-                }
+                let kind = log_of(name_of(&log));
+                candidates.push((log, kind));
             }
         } else {
-            match kind_of(name_of(&path)) {
-                Some(kind) => found.own.push((path, kind)),
-                None => found.unknown.push(path),
-            }
+            let kind = kind_of(name_of(&path));
+            candidates.push((path, kind));
+        }
+    }
+    for (path, kind) in candidates {
+        let Some(kind) = kind else {
+            found.unknown.push(path);
+            continue;
+        };
+        // A link or a directory is reported when it is its turn.
+        let checked = match inspect(&path) {
+            Ok(Some(_)) => content(&path, kind),
+            _ => Ok(()),
+        };
+        match checked {
+            Ok(()) => found.own.push((path, kind)),
+            Err(why) => found.damaged.push((path, why)),
         }
     }
     found
@@ -173,48 +233,53 @@ fn in_ssh_directory(path: &Path) -> bool {
 pub struct Outside {
     pub path: PathBuf,
     pub key_file: bool,
-    /// Still the file that the program made; only then can it be destroyed.
+    /// Of what the program made there.
+    pub sha256: String,
+    /// Still that; only then can it be destroyed.
     pub ours: bool,
 }
 
 /// What the vault says was made elsewhere, and whether it is still that.
 pub fn outside(data: &Data) -> Vec<Outside> {
-    let backups = data.backups.iter().map(|path| (path, false));
-    let keys = data.key_files.iter().map(|path| (path, true));
+    let backups = data.backups.iter().map(|made| (made, false));
+    let keys = data.key_files.iter().map(|made| (made, true));
     backups
         .chain(keys)
-        .map(|(path, key_file)| {
-            let path = PathBuf::from(path);
-            let ours = still_ours(&path, key_file);
+        .map(|(made, key_file)| {
+            let path = PathBuf::from(&made.path);
             Outside {
+                ours: still_ours(&path, &made.sha256).is_ok(),
                 path,
                 key_file,
-                ours,
+                sha256: made.sha256.clone(),
             }
         })
         .collect()
 }
 
-/// A recorded path may hold something else by now.
-fn still_ours(path: &Path, key_file: bool) -> bool {
-    let Ok(Some(meta)) = inspect(path) else {
-        return false;
+/// A recorded path may hold something else by now, such as the key file of
+/// another vault on another drive.
+fn still_ours(path: &Path, sha256: &str) -> Result<(), Why> {
+    let Some(meta) = inspect(path)? else {
+        return Err(Why::Missing);
     };
     // The record holds the path without links; one now means it moved.
-    if fs::canonicalize(path).ok().as_deref() != Some(path) || in_ssh_directory(path) {
-        return false;
+    if fs::canonicalize(path).ok().as_deref() != Some(path)
+        || in_ssh_directory(path)
+        || meta.len() > MAX_OUTSIDE
+    {
+        return Err(Why::Changed);
     }
-    if key_file {
-        return meta.len() == KEY_FILE;
+    let content = Zeroizing::new(fs::read(path).map_err(|error| Why::Read(error.kind()))?);
+    let zeroed = !content.is_empty() && content.iter().all(|&b| b == 0);
+    if zeroed || vault::sha256_hex(&content) == sha256 {
+        Ok(())
+    } else {
+        Err(Why::Changed)
     }
-    let mut start = [0; MAGIC.len()];
-    let Ok(mut file) = File::open(path) else {
-        return false;
-    };
-    file.read_exact(&mut start).is_ok() && (start == *MAGIC || (start == [0; 8] && zeros(file)))
 }
 
-/// Nothing but zeros left: a backup whose destruction was interrupted.
+/// Nothing but zeros from here on.
 fn zeros(mut file: File) -> bool {
     let mut part = [0; 64 * 1024];
     loop {
@@ -246,61 +311,87 @@ fn inspect(path: &Path) -> Result<Option<Metadata>, Why> {
     Ok(Some(meta))
 }
 
-/// Zeros over the whole file, on the disk.
-fn overwrite(path: &Path, seen: &Metadata) -> io::Result<()> {
+/// Zeros over the whole file, on the disk. The first `keep` bytes go last, so
+/// that a file whose overwriting was interrupted is still recognised.
+fn overwrite(path: &Path, seen: &Metadata, keep: usize) -> Result<(), Why> {
+    let failed = |error: io::Error| Why::Overwrite(error.kind());
     let mut options = OpenOptions::new();
     options.write(true);
     // FILE_FLAG_OPEN_REPARSE_POINT: a link put there meanwhile is not followed.
     #[cfg(windows)]
     std::os::windows::fs::OpenOptionsExt::custom_flags(&mut options, 0x0020_0000);
-    let mut file = options.open(path)?;
-    let now = file.metadata()?;
+    let mut file = options.open(path).map_err(failed)?;
+    let now = file.metadata().map_err(failed)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
         // Swapped for a link or another file since it was looked at.
         if (now.dev(), now.ino()) != (seen.dev(), seen.ino()) {
-            return Err(io::ErrorKind::InvalidInput.into());
+            return Err(Why::Swapped);
+        }
+        // Given a second name since then.
+        if now.nlink() > 1 {
+            return Err(Why::Shared);
         }
     }
     #[cfg(not(unix))]
     let _ = seen;
     if !now.is_file() {
-        return Err(io::ErrorKind::InvalidInput.into());
+        return Err(Why::Swapped);
     }
+    let length = now.len();
+    let keep = length.min(keep as u64);
     let zeros = [0; 64 * 1024];
-    let mut left = now.len();
-    while left > 0 {
-        let part = usize::try_from(left).map_or(zeros.len(), |left| left.min(zeros.len()));
-        file.write_all(&zeros[..part])?;
-        left -= part as u64;
+    for (from, to) in [(keep, length), (0, keep)] {
+        file.seek(SeekFrom::Start(from)).map_err(failed)?;
+        let mut left = to - from;
+        while left > 0 {
+            let part = usize::try_from(left).map_or(zeros.len(), |left| left.min(zeros.len()));
+            file.write_all(&zeros[..part]).map_err(failed)?;
+            left -= part as u64;
+        }
+        file.sync_all().map_err(failed)?;
     }
-    file.sync_all()
+    Ok(())
 }
 
 /// Overwrite and remove one of our files; true when there was one.
-fn destroy_file(path: &Path) -> Result<bool, Why> {
+fn destroy_file(path: &Path, keep: usize) -> Result<bool, Why> {
     let Some(meta) = inspect(path)? else {
         return Ok(false);
     };
-    let written = overwrite(path, &meta);
+    let written = overwrite(path, &meta, keep);
+    // What is there now is not what was looked at: leave it.
+    if let Err(why @ (Why::Swapped | Why::Shared)) = written {
+        return Err(why);
+    }
     match fs::remove_file(path) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => {
             return Err(Why::Remove(error.kind()));
         }
         _ => {}
     }
-    written
-        .map(|()| true)
-        .map_err(|error| Why::Overwrite(error.kind()))
+    written.map(|()| true)
+}
+
+/// The start of a file by which it is recognised.
+fn mark(path: &Path, kind: Kind) -> usize {
+    match kind {
+        Kind::Vault => MAGIC.len(),
+        Kind::SessionLog if name_of(path).ends_with(".smlog") => LOG_MAGIC.len(),
+        Kind::AuditExport | Kind::LogExport => EXPORT_HEADER.len(),
+        _ => 0,
+    }
 }
 
 /// What to destroy.
 #[derive(Clone, Debug, Default)]
 pub struct Request {
     pub places: Places,
-    /// Backups and key files the user asked to destroy too.
+    /// The backups and key files the vault knows of.
     pub outside: Vec<Outside>,
+    /// The user asked to destroy those too.
+    pub outside_too: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -320,6 +411,10 @@ pub struct Report {
     pub failed: Vec<(PathBuf, Why)>,
     /// In the data directory but not ours.
     pub left: Vec<PathBuf>,
+    /// Backups and key files that were not asked to be destroyed.
+    pub kept: Vec<PathBuf>,
+    /// Libraries beside the program, which are never removed.
+    pub libraries: Vec<PathBuf>,
     pub program: Program,
 }
 
@@ -342,6 +437,16 @@ impl Report {
             self.left
                 .iter()
                 .map(|path| fill(texts.wipe_left, &[&shown(path)])),
+        );
+        lines.extend(
+            self.kept
+                .iter()
+                .map(|path| fill(texts.wipe_kept, &[&shown(path)])),
+        );
+        lines.extend(
+            self.libraries
+                .iter()
+                .map(|path| fill(texts.wipe_library, &[&shown(path)])),
         );
         let program = match self.program {
             Program::NotAsked => None,
@@ -373,54 +478,75 @@ pub fn destroy(request: &Request) -> Result<Report, InUse> {
 pub fn destroy_while(request: &Request, go_on: &mut dyn FnMut() -> bool) -> Result<Report, InUse> {
     let data = &request.places.data;
     let found = listing(data);
-    let lock = hold(&found)?;
+    let lock = if found.blocked.iter().any(|(path, _)| path == data) {
+        None
+    } else {
+        hold(&data.join(LOCK))?
+    };
+    // A recorded file is named once, as what happens to it.
+    let recorded = |path: &Path| {
+        let real = fs::canonicalize(path).ok();
+        real.is_some_and(|real| request.outside.iter().any(|o| o.path == real))
+    };
     let mut report = Report {
         failed: found.blocked.clone(),
         left: found.unknown.clone(),
+        libraries: request
+            .places
+            .program
+            .as_deref()
+            .map(libraries)
+            .unwrap_or_default(),
         ..Report::default()
     };
-    // Checked before the first write: afterwards a backup is only zeros.
-    let mut targets = Vec::new();
-    for outside in &request.outside {
-        if still_ours(&outside.path, outside.key_file) {
-            targets.push(outside.path.clone());
-        } else if fs::symlink_metadata(&outside.path).is_ok() {
-            // Something else is there now; it is not ours to destroy.
-            report.left.push(outside.path.clone());
+    report.left.retain(|path| !recorded(path));
+    report
+        .failed
+        .extend(found.damaged.iter().filter(|(p, _)| !recorded(p)).cloned());
+    // The keys of the vault go first.
+    for (path, kind) in &found.own {
+        if *kind != Kind::Vault {
+            continue;
         }
-    }
-    // Backups first: while the vault is whole, an interrupted run still knows
-    // where they are.
-    let vaults = found.own.iter().filter(|(_, kind)| *kind == Kind::Vault);
-    for path in targets.iter().chain(vaults.map(|(path, _)| path)) {
         if !go_on() {
             return Ok(report);
         }
         // A failure shows again below, where it is reported.
         if let Ok(Some(meta)) = inspect(path) {
-            let _ = overwrite(path, &meta);
+            let _ = overwrite(path, &meta, MAGIC.len());
         }
     }
-    let others = found
-        .own
-        .iter()
-        .filter(|(_, kind)| *kind != Kind::Lock)
-        .map(|(path, _)| path);
-    let locks = found.own.iter().filter(|(_, kind)| *kind == Kind::Lock);
-    let mut lock = Some(lock);
-    for path in targets
-        .iter()
-        .chain(others)
-        .chain(locks.map(|(path, _)| path))
-    {
+    // Then what was made elsewhere; the paths came from the vault already.
+    for outside in &request.outside {
+        if !request.outside_too {
+            report.kept.push(outside.path.clone());
+            continue;
+        }
         if !go_on() {
             return Ok(report);
         }
-        if name_of(path) == LOCK {
+        let keep = if outside.key_file { 0 } else { MAGIC.len() };
+        let done = still_ours(&outside.path, &outside.sha256)
+            .and_then(|()| destroy_file(&outside.path, keep));
+        match done {
+            Ok(true) => report.removed.push(outside.path.clone()),
+            Ok(false) => report.failed.push((outside.path.clone(), Why::Missing)),
+            Err(why) => report.failed.push((outside.path.clone(), why)),
+        }
+    }
+    // The lock file last.
+    let mut own: Vec<&(PathBuf, Kind)> = found.own.iter().collect();
+    own.sort_by_key(|(_, kind)| *kind == Kind::Lock);
+    let mut lock = Some(lock);
+    for (path, kind) in own {
+        if !go_on() {
+            return Ok(report);
+        }
+        if *kind == Kind::Lock {
             // Windows keeps a locked file from being written.
             drop(lock.take());
         }
-        match destroy_file(path) {
+        match destroy_file(path, mark(path, *kind)) {
             Ok(true) => report.removed.push(path.clone()),
             Ok(false) => {}
             Err(why) => report.failed.push((path.clone(), why)),
@@ -448,10 +574,7 @@ pub fn destroy_while(request: &Request, go_on: &mut dyn FnMut() -> bool) -> Resu
 
 /// Take the lock of the vault, if there is one, so that no other window can be
 /// using it.
-fn hold(found: &Listing) -> Result<Option<File>, InUse> {
-    let Some((path, _)) = found.own.iter().find(|(_, kind)| *kind == Kind::Lock) else {
-        return Ok(None);
-    };
+fn hold(path: &Path) -> Result<Option<File>, InUse> {
     if !matches!(inspect(path), Ok(Some(_))) {
         return Ok(None);
     }
@@ -467,26 +590,70 @@ fn hold(found: &Listing) -> Result<Option<File>, InUse> {
 
 /// The program and what an update leaves beside it.
 fn program_files(program: &Path) -> Vec<PathBuf> {
-    let mut files: Vec<PathBuf> = ["", ".old", ".new"]
+    ["", ".old", ".new"]
         .iter()
         .map(|suffix| {
             let mut name = program.as_os_str().to_owned();
             name.push(suffix);
             PathBuf::from(name)
         })
+        .collect()
+}
+
+/// The libraries of the Windows package beside the program. Which of them are
+/// this program's cannot be told for certain, so they are named, not removed.
+fn libraries(program: &Path) -> Vec<PathBuf> {
+    let Some(Ok(beside)) = program.parent().map(fs::read_dir) else {
+        return Vec::new();
+    };
+    let mut found: Vec<PathBuf> = beside
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| {
+            let name = name_of(path).to_ascii_lowercase();
+            name.starts_with("aws_lc_fips_")
+                && [".dll", ".dll.old", ".dll.new"]
+                    .iter()
+                    .any(|end| name.ends_with(end))
+        })
         .collect();
-    // The libraries of the Windows package, loaded while the program runs.
-    if cfg!(windows)
-        && let Some(Ok(beside)) = program.parent().map(fs::read_dir)
-    {
-        files.extend(
-            beside
-                .filter_map(Result::ok)
-                .map(|e| e.path())
-                .filter(|p| name_of(p).starts_with("aws_lc_fips_") && name_of(p).ends_with(".dll")),
+    found.sort();
+    found
+}
+
+/// What is there now and what will happen to it, for the screen and the
+/// terminal alike.
+pub fn survey(places: &Places, texts: &Texts) -> Vec<String> {
+    let shown = |path: &Path| path.display().to_string();
+    let found = listing(&places.data);
+    let mut lines: Vec<String> = found.own.iter().map(|(path, _)| shown(path)).collect();
+    if let Some(program) = &places.program {
+        let there = program_files(program).into_iter();
+        lines.extend(
+            there
+                .filter(|p| fs::symlink_metadata(p).is_ok())
+                .map(|p| shown(&p)),
+        );
+        lines.extend(
+            libraries(program)
+                .iter()
+                .map(|p| fill(texts.wipe_library, &[&shown(p)])),
         );
     }
-    files
+    lines.extend(
+        found
+            .unknown
+            .iter()
+            .map(|p| fill(texts.wipe_left, &[&shown(p)])),
+    );
+    lines.extend(
+        found
+            .blocked
+            .iter()
+            .chain(&found.damaged)
+            .map(|(p, why)| fill(texts.wipe_failed, &[&shown(p), &why.describe(texts)])),
+    );
+    lines
 }
 
 /// The program holds no secrets, so it is removed, not overwritten: a running
@@ -533,8 +700,9 @@ fn remove_program(program: &Path, report: &mut Report) -> Program {
     }
 }
 
-/// Try for about an hour to delete the files. The paths go in the environment,
-/// so that nothing in them is read as a command.
+/// Try for about an hour to delete the files; one that is gone is not looked
+/// at again. The paths go in the environment and are filled in only when the
+/// command runs (`!name!`), so that nothing in them is read as a command.
 #[cfg(windows)]
 pub fn delete_later(files: &[PathBuf]) -> io::Result<std::process::Child> {
     use std::os::windows::process::CommandExt;
@@ -546,15 +714,22 @@ pub fn delete_later(files: &[PathBuf]) -> io::Result<std::process::Child> {
         .map(PathBuf::from)
         .ok_or(io::ErrorKind::NotFound)?
         .join("System32");
-    let names: Vec<String> = (0..files.len())
-        .map(|n| format!("\"%SSHM_WIPE_{n}%\""))
+    let each: String = (0..files.len())
+        .map(|n| {
+            let (name, value) = (format!("SSHM_WIPE_{n}"), format!("\"!SSHM_WIPE_{n}!\""));
+            format!(
+                "(if defined {name} (del /f /q {value} >nul 2>nul & \
+                 if not exist {value} set \"{name}=\")) & "
+            )
+        })
         .collect();
-    let gone: String = names.iter().map(|n| format!("if not exist {n} ")).collect();
+    let gone: String = (0..files.len())
+        .map(|n| format!("if not defined SSHM_WIPE_{n} "))
+        .collect();
     let script = format!(
-        "/d /v:off /c \"for /l %i in (1,1,3600) do @(\"{}\" -n 2 127.0.0.1 >nul & \
-         del /f /q {} >nul 2>nul & {gone}exit 0)\"",
+        "/d /v:on /c \"for /l %i in (1,1,3600) do @(\"{}\" -n 2 127.0.0.1 >nul & \
+         {each}{gone}exit 0)\"",
         system.join("ping.exe").display(),
-        names.join(" "),
     );
     let mut command = Command::new(system.join("cmd.exe"));
     command
@@ -636,7 +811,7 @@ pub fn key_overview(data: &Data) -> Vec<KeyUse> {
 }
 
 /// `--destroy`: the same overview and confirmation in a terminal. The caller
-/// makes sure that `input` is a person at a terminal. True when all is gone.
+/// makes sure that `input` is a terminal. True when all is gone.
 pub fn command_line(
     places: &Places,
     input: &mut dyn BufRead,
@@ -644,19 +819,8 @@ pub fn command_line(
     texts: &Texts,
 ) -> io::Result<bool> {
     writeln!(out, "{}", texts.wipe_explain)?;
-    let found = listing(&places.data);
-    for (path, _) in &found.own {
-        writeln!(out, "  {}", path.display())?;
-    }
-    if let Some(program) = &places.program {
-        writeln!(out, "  {}", program.display())?;
-    }
-    for path in &found.unknown {
-        writeln!(
-            out,
-            "{}",
-            fill(texts.wipe_left, &[&path.display().to_string()])
-        )?;
+    for line in survey(places, texts) {
+        writeln!(out, "  {line}")?;
     }
     writeln!(out, "{}", texts.wipe_terminal)?;
     writeln!(out, "{}", texts.wipe_limits)?;
@@ -670,7 +834,7 @@ pub fn command_line(
     }
     let request = Request {
         places: places.clone(),
-        outside: Vec::new(),
+        ..Request::default()
     };
     let Ok(report) = destroy(&request) else {
         writeln!(out, "{}", texts.vault_in_use)?;
@@ -682,6 +846,32 @@ pub fn command_line(
     Ok(report.failed.is_empty())
 }
 
+#[cfg(all(test, unix))]
+mod checks {
+    use super::*;
+
+    /// Between looking and writing the file became another, or got a second
+    /// name: nothing is written.
+    #[test]
+    fn a_swapped_or_linked_file_is_not_written() {
+        let dir = std::env::temp_dir().join(format!("wipe-swap-{}", std::process::id()));
+        fs::create_dir_all(&dir).expect("dir");
+        let (ours, theirs, second) = (dir.join("ours"), dir.join("theirs"), dir.join("second"));
+        fs::write(&ours, "ours").expect("write");
+        fs::write(&theirs, "theirs").expect("write");
+        let seen = fs::symlink_metadata(&ours).expect("seen");
+        assert_eq!(overwrite(&theirs, &seen, 0), Err(Why::Swapped));
+        fs::hard_link(&ours, &second).expect("link");
+        assert_eq!(overwrite(&ours, &seen, 0), Err(Why::Shared));
+        assert_eq!(fs::read(&theirs).expect("read"), b"theirs");
+        assert_eq!(fs::read(&second).expect("read"), b"ours");
+        for file in [ours, theirs, second] {
+            fs::remove_file(file).expect("clean");
+        }
+        fs::remove_dir(dir).expect("clean");
+    }
+}
+
 /// The Windows helper, tried on a stand-in; the tests elsewhere cannot run it.
 #[cfg(all(test, windows))]
 mod tests {
@@ -689,7 +879,8 @@ mod tests {
     fn the_helper_deletes_once_the_file_is_free() {
         use std::os::windows::fs::OpenOptionsExt;
 
-        let dir = std::env::temp_dir().join(format!("wipe helper & %x% {}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("wipe helper & %x% %i !y! ^ {}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("dir");
         let file = dir.join("stand in.exe");
         std::fs::write(&file, "x").expect("write");

@@ -29,7 +29,7 @@ fn copy_and_log_stay_uncoloured() {
     export(&path, &key, &text).expect("export");
     assert_eq!(
         std::fs::read_to_string(&text).expect("text"),
-        format!("{plain}\n")
+        format!("{}{plain}\n", sessionlog::EXPORT_HEADER)
     );
     let _ = std::fs::remove_dir_all(&dir);
 }

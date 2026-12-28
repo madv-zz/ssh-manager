@@ -19,25 +19,30 @@ A small SSH session manager for Linux and Windows. Working name.
 ## Wipe all
 
 "Wipe all" (in the settings and on the unlock screen) and `ssh-manager
---destroy` (only when typed at a terminal) destroy what the program owns, after
-you type a phrase. No password is needed, and nothing ever starts it by itself:
-not wrong passwords and not anything from the network. It overwrites the vault
-first, then overwrites and removes the other files in the `data` directory, and
-removes the program last (on Windows just after you close it). With the
-password, the screen first shows the hosts the keys are known to be used on,
-and the backups and key files the program made, which are only destroyed if you
-tick that.
+--destroy` (refused when the input is not a terminal) destroy what the program
+owns, after you type a phrase. No password is needed, and nothing in the
+program starts it by itself: not wrong passwords and not anything from the
+network. It overwrites the vault first, then overwrites and removes the other
+files the program wrote, and removes the program last. On Windows that last
+step is attempted after you close it: keep the drive in and check.
 
-Left alone: `~/.ssh`, shared lists, downloaded files, unknown files in the
-`data` directory (which then stays), links and whatever they point to, and the
-licence files beside the program.
+The screen and the terminal list the files beforehand. With the password, the
+screen also shows the hosts the keys are known to be used on, and the backups
+and key files the program made. Those are only destroyed if you tick that, and
+only while they still hold what the program made; a destroyed key file also
+locks any other vault that uses it. That list can be incomplete.
 
-Limits: overwriting is not guaranteed on SSD and USB flash memory. Destroying
-the key in the vault file does not help against a copy that holds an old vault
-file (a backup, snapshot, synchronised folder or old flash blocks): that still
-opens with the password of that time. Not wiped either: swap and hibernation
-files, traces the operating system keeps, copies on network drives or in git,
-and public keys on your devices.
+Left alone: `~/.ssh`, shared lists, downloaded files, files in the `data`
+directory that are not recognised by name and content (the directory then
+stays), links and whatever they point to, and the licence and library files
+beside the program.
+
+Limits: earlier versions of the vault can remain in free space on any disk
+(also a hard disk, and certainly with Btrfs, ZFS or snapshots), and on SSD and
+USB flash memory overwriting is not guaranteed. Such a version, like a backup or
+synchronised folder, still opens with the password of that time. Not wiped
+either: swap and hibernation files, traces the operating system keeps, copies
+on network drives or in git, and public keys on your devices.
 
 ## Building
 

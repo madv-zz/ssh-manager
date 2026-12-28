@@ -135,6 +135,16 @@ const MAX_RECENT: usize = 8;
 const MIN_KEY_FILE: u64 = 32;
 const MAX_KEY_FILE: u64 = 1024 * 1024;
 
+/// A file the program made outside the data directory.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Made {
+    /// Without links.
+    pub path: String,
+    /// Of the content as it was made: only that content is ever destroyed.
+    pub sha256: String,
+}
+
 /// The content of the vault.
 #[derive(Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -168,8 +178,8 @@ pub struct Data {
     pub layout: SavedLayout,
     /// Backups and key files the program made, so that "Wipe all" can name
     /// them.
-    pub backups: Vec<String>,
-    pub key_files: Vec<String>,
+    pub backups: Vec<Made>,
+    pub key_files: Vec<Made>,
 }
 
 /// One shared list: where it is and what the user decided about it.
@@ -271,15 +281,17 @@ fn read_key_file(path: &Path, vault_directory: &Path) -> Result<Zeroizing<Vec<u8
     Ok(content)
 }
 
-/// Remember where a file was made, without links in the path.
-fn made(list: &mut Vec<String>, path: &Path) {
+/// Remember a file that was just made.
+fn made(list: &mut Vec<Made>, path: &Path, content: &[u8]) {
     let Ok(path) = fs::canonicalize(path) else {
         return;
     };
-    if let Some(path) = path.to_str()
-        && !list.iter().any(|known| known == path)
-    {
-        list.push(path.to_owned());
+    if let Some(path) = path.to_str() {
+        list.retain(|known| known.path != path);
+        list.push(Made {
+            path: path.to_owned(),
+            sha256: vault::sha256_hex(content),
+        });
     }
 }
 
@@ -396,14 +408,16 @@ impl Storage {
         let mut file = options.open(path)?;
         file.write_all(content.as_ref())?;
         file.sync_all()?;
-        made(&mut self.data.key_files, path);
+        made(&mut self.data.key_files, path, content.as_ref());
         Ok(())
     }
 
     /// Copy the vault, which is encrypted as it is. Nothing is overwritten.
     pub fn backup(&mut self, to: &Path) -> Result<(), Error> {
         self.vault.backup(to)?;
-        made(&mut self.data.backups, to);
+        if let Ok(content) = fs::read(to) {
+            made(&mut self.data.backups, to, &content);
+        }
         Ok(())
     }
 
@@ -430,12 +444,10 @@ impl Storage {
     /// Write the audit log as text into the data directory, readable.
     pub fn export_log(&self) -> Result<PathBuf, Error> {
         let path = self.directory.join("audit-log.txt");
-        let text: String = self
-            .data
-            .log
-            .iter()
-            .map(|entry| format!("{}\t{}\n", date::time(entry.at), entry.what))
-            .collect();
+        let mut text = sessionlog::EXPORT_HEADER.to_owned();
+        for entry in &self.data.log {
+            text.push_str(&format!("{}\t{}\n", date::time(entry.at), entry.what));
+        }
         fs::write(&path, text)?;
         Ok(path)
     }

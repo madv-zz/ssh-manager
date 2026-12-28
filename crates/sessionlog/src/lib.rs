@@ -26,7 +26,7 @@
 mod export;
 mod retention;
 
-pub use export::export;
+pub use export::{EXPORT_HEADER, export};
 pub use retention::{DEFAULT_DAYS, Pruned, prune};
 
 use std::fmt;

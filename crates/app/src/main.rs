@@ -28,7 +28,8 @@ enum Start {
     Connect(cli::Target),
 }
 
-/// `--destroy`: only for a person at a terminal, never from a script or pipe.
+/// `--destroy`: refused when the input is not a terminal, so that a pipe or an
+/// ordinary script cannot confirm it.
 fn destroy() -> ExitCode {
     let input = std::io::stdin();
     let Some(data) = storage::data_directory() else {

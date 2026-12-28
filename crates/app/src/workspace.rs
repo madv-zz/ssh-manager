@@ -313,13 +313,18 @@ impl Workspace {
         let idle = steady.elapsed();
         let by_wall = wall.elapsed().unwrap_or_default();
         let slept = by_wall.saturating_sub(idle) > SLEPT;
-        if self.storage.is_some() && (idle >= self.lock_after || slept) {
+        let away = idle >= self.lock_after || slept;
+        // Also on the lock screen, where the overview can be asked for.
+        if away && self.wipe.holds_secrets() {
+            self.wipe.forget();
+        }
+        if away && self.storage.is_some() {
             self.lock();
         }
         if ui.input(|i| !i.events.is_empty()) {
             self.active_at = (Instant::now(), SystemTime::now());
         }
-        if self.storage.is_some() {
+        if self.storage.is_some() || self.wipe.holds_secrets() {
             let left = self.lock_after.saturating_sub(self.active_at.0.elapsed());
             ui.ctx().request_repaint_after(left);
         }

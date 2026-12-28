@@ -39,8 +39,11 @@ pub struct WipeWindow {
     pub typed: String,
     /// Destroy the backups and key files too.
     pub outside_too: bool,
-    password: String,
+    /// For the overview.
+    pub password: String,
     key_file: String,
+    /// What is there now, read when the window opens.
+    files: Option<Vec<String>>,
     known: Option<Known>,
     problem: Option<String>,
     /// Set once it is done; nothing else is shown after that.
@@ -52,8 +55,16 @@ impl WipeWindow {
     pub fn forget(&mut self) {
         self.open = false;
         self.known = None;
+        self.files = None;
         self.typed.clear();
+        self.outside_too = false;
+        self.key_file.clear();
         self.password.zeroize();
+    }
+
+    /// Something from the vault, or for it, is in memory here.
+    pub fn holds_secrets(&self) -> bool {
+        self.known.is_some() || !self.password.is_empty()
     }
 
     /// Returns true when the user typed the phrase and clicked the button.
@@ -66,6 +77,13 @@ impl WipeWindow {
         {
             self.known = Some(Known::of(&storage.data));
         }
+        if self.files.is_none() {
+            let places = Places {
+                data: directory.clone(),
+                program: self.program.clone(),
+            };
+            self.files = Some(wipe::survey(&places, texts));
+        }
         let mut open = self.open;
         let mut go = false;
         Window::new(texts.wipe_all)
@@ -75,6 +93,9 @@ impl WipeWindow {
                 ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
                     ui.label(texts.wipe_explain);
                     ui.monospace(directory.display().to_string());
+                    for line in self.files.iter().flatten() {
+                        ui.monospace(line);
+                    }
                     ui.separator();
                     self.vault(ui, &directory, texts);
                     ui.separator();
@@ -148,11 +169,12 @@ impl WipeWindow {
         if !known.passwords.is_empty() {
             ui.label(fill(texts.wipe_passwords, &[&known.passwords.join("; ")]));
         }
+        ui.separator();
+        ui.strong(texts.wipe_outside);
+        ui.label(texts.wipe_list_incomplete);
         if known.outside.is_empty() {
             return;
         }
-        ui.separator();
-        ui.strong(texts.wipe_outside);
         for outside in &known.outside {
             let kind = if outside.key_file {
                 texts.wipe_key_file
@@ -162,7 +184,12 @@ impl WipeWindow {
             let missing = if outside.ours { "" } else { texts.wipe_gone };
             ui.label(format!("{kind}: {} {missing}", outside.path.display()));
         }
-        ui.checkbox(&mut self.outside_too, texts.wipe_outside_too);
+        ui.horizontal_wrapped(|ui| {
+            ui.checkbox(&mut self.outside_too, texts.wipe_outside_too);
+            if known.outside.iter().any(|o| o.key_file) {
+                ui.colored_label(ui.visuals().warn_fg_color, texts.wipe_key_warning);
+            }
+        });
     }
 
     /// Destroy. The vault and all sessions of this window must be closed.
@@ -170,16 +197,18 @@ impl WipeWindow {
         let Some(directory) = self.directory.clone() else {
             return;
         };
-        let outside = match &self.known {
-            Some(known) if self.outside_too => known.outside.clone(),
-            _ => Vec::new(),
-        };
+        let outside = self
+            .known
+            .as_ref()
+            .map(|known| known.outside.clone())
+            .unwrap_or_default();
         let request = Request {
             places: Places {
                 data: directory,
                 program: self.program.clone(),
             },
             outside,
+            outside_too: self.outside_too,
         };
         match wipe::destroy(&request) {
             Ok(report) => {
