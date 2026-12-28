@@ -43,6 +43,7 @@ pub mod snippets;
 pub mod storage;
 pub mod tunnel_window;
 pub mod tunnels;
+pub mod updates;
 mod view;
 pub mod vnc_address;
 #[cfg(feature = "vnc")]

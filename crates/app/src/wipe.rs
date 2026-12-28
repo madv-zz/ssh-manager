@@ -24,6 +24,7 @@ use zeroize::Zeroizing;
 use crate::lang::{Texts, fill};
 use crate::resolve::names;
 use crate::storage::Data;
+use crate::updates::{SEEN, SEEN_KEY, SEEN_NEW};
 
 const LOGS: &str = "logs";
 const LOCK: &str = "vault.lock";
@@ -44,6 +45,7 @@ pub enum Kind {
     Vault,
     Lock,
     Appearance,
+    UpdateSeen,
     AuditExport,
     LogExport,
     SessionLog,
@@ -117,6 +119,7 @@ fn kind_of(name: &str) -> Option<Kind> {
         _ if replaced => Kind::Vault,
         LOCK => Kind::Lock,
         "appearance.toml" => Kind::Appearance,
+        SEEN | SEEN_NEW => Kind::UpdateSeen,
         "audit-log.txt" => Kind::AuditExport,
         _ if name.strip_suffix(".txt").is_some_and(hexadecimal) => Kind::LogExport,
         _ => return None,
@@ -181,6 +184,8 @@ fn content(path: &Path, kind: Kind) -> Result<(), Why> {
         // Lock files are never written to.
         Kind::SessionLog | Kind::Lock => start.is_empty(),
         Kind::AuditExport | Kind::LogExport => start.starts_with(EXPORT_HEADER.as_bytes()),
+        Kind::UpdateSeen => std::str::from_utf8(&start)
+            .is_ok_and(|text| text.is_empty() || text.starts_with(SEEN_KEY)),
         Kind::Appearance => std::str::from_utf8(&start).is_ok_and(|text| {
             text.lines()
                 .all(|line| line.starts_with("language = ") || line.starts_with("theme = "))

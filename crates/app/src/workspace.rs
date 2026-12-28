@@ -25,6 +25,7 @@ use crate::shared_window::SharedWindow;
 use crate::sidebar::{self, Sidebar};
 use crate::snippets::SnippetsWindow;
 use crate::storage::{Appearance, Exception, Storage, StoredKey, StoredPassword, used};
+use crate::updates::Updates;
 use crate::window::{View, dialog};
 use crate::wipe_window::WipeWindow;
 
@@ -80,6 +81,7 @@ pub struct Workspace {
     /// The layout of the last time is back, or there was none.
     restored: bool,
     pub wipe: WipeWindow,
+    pub updates: Updates,
     /// The vault content changed and has to be written.
     pub(crate) dirty: bool,
     /// Lock after this long without keys or mouse.
@@ -111,6 +113,7 @@ impl Workspace {
             multi: Multi::default(),
             restored: false,
             wipe: WipeWindow::default(),
+            updates: Updates::default(),
             dirty: false,
             lock_after: LOCK_AFTER,
             active_at: (Instant::now(), SystemTime::now()),
@@ -241,6 +244,7 @@ impl Workspace {
                 tab.view.release_screen();
             }
             self.unlock(ui);
+            self.updates.show(ui, self.prefs.texts());
             self.show_wipe(ui);
             return;
         }
@@ -251,6 +255,7 @@ impl Workspace {
             || self.import.open
             || self.shared.open
             || self.netbox.open
+            || self.updates.open
             || self.wipe.open;
         for tab in &mut self.tabs {
             tab.view.prefs = self.prefs;
@@ -354,6 +359,7 @@ impl Workspace {
             self.dirty = true;
         }
         self.show_netbox(ui);
+        self.updates.show(ui, self.prefs.texts());
         self.show_wipe(ui);
         if std::mem::take(&mut self.keys.lock) {
             self.lock();
@@ -528,6 +534,7 @@ impl Workspace {
     pub fn use_data(&mut self, directory: std::path::PathBuf) {
         Appearance::read(&directory).apply(&mut self.prefs);
         self.wipe.directory = Some(directory.clone());
+        self.updates.data = Some(directory.clone());
         self.gate = Some(Gate::new(directory));
     }
 
@@ -542,6 +549,8 @@ impl Workspace {
         self.tabs.clear();
         self.active = 0;
         let open = self.storage.take().is_some();
+        // An update must not write after this.
+        self.updates.stop();
         self.wipe.destroy(texts);
         if self.wipe.report.is_none()
             && open
@@ -558,7 +567,8 @@ impl Workspace {
             .show_inside(ui, |ui| {
                 let choice = self.gate.as_mut().and_then(|gate| gate.ui(ui, texts));
                 ui.separator();
-                // Works without the password.
+                // These work without the password.
+                self.updates.open |= ui.button(texts.updates).clicked();
                 self.wipe.open |= ui.button(texts.wipe_all).clicked();
                 choice
             })
@@ -692,6 +702,9 @@ impl Workspace {
             }
             if self.storage.is_some() && ui.button("NetBox").clicked() {
                 self.netbox.open = true;
+            }
+            if ui.button(texts.updates).clicked() {
+                self.updates.open = true;
             }
             if self.wipe.directory.is_some() && ui.button(texts.wipe_all).clicked() {
                 self.wipe.open = true;

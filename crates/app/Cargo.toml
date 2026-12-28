@@ -33,6 +33,8 @@ transfer = { path = "../transfer" }
 netbox = { path = "../netbox" }
 # Shared host lists and the changes in them.
 sync = { path = "../sync" }
+# Signed updates.
+update = { path = "../update" }
 # Remote Desktop, left out unless asked for: `--features rdp`.
 rdp = { path = "../rdp", optional = true }
 sys-locale = "0.3"

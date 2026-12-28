@@ -121,6 +121,10 @@ fn run(start: Start) -> ExitCode {
         if let Some(directory) = storage::data_directory() {
             workspace.use_data(directory);
             workspace.wipe.program = std::env::current_exe().ok();
+            workspace
+                .updates
+                .program
+                .clone_from(&workspace.wipe.program);
         }
         workspace.sidebar.hosts = sidebar::from_ssh_config(&environment);
         match start.clone() {
