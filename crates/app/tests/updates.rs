@@ -1,4 +1,4 @@
-//! The update button. The keys
+//! The update button, updating from a folder. The keys
 //! are made while testing: none is in the repository.
 
 use std::path::PathBuf;
@@ -164,6 +164,12 @@ fn check(harness: &mut Harness<'_, Workspace>) {
     settle(harness);
 }
 
+fn read_folder(harness: &mut Harness<'_, Workspace>, path: PathBuf) {
+    harness.state_mut().updates.folder = path.display().to_string();
+    click(harness, ENGLISH.update_read);
+    settle(harness);
+}
+
 fn install_button(version: &str) -> String {
     fill(ENGLISH.update_install, &[version])
 }
@@ -197,6 +203,41 @@ fn installed_only_after_the_version_is_confirmed() {
     assert_eq!(site.installed().as_bytes(), NEW);
 }
 
+/// 2G.2
+#[test]
+fn an_older_release_from_a_folder_is_refused() {
+    let site = Site::new("older");
+    let (mut harness, asked) = site.window();
+    // Offered, not installed.
+    read_folder(&mut harness, site.release());
+    harness.get_by_label_contains("Version 99.0.0 is available");
+    drop(harness);
+
+    // After a restart: newer than the running one, older than that offer.
+    site.publish(Version(98, 0, 0));
+    let (mut harness, _) = site.window();
+    read_folder(&mut harness, site.release().join(MANIFEST));
+    harness.get_by_label(&fill(ENGLISH.update_err_rollback, &["98.0.0"]));
+    assert!(harness.query_by_label(&install_button("98.0.0")).is_none());
+
+    site.publish(Version(0, 0, 0));
+    read_folder(&mut harness, site.release());
+    harness.get_by_label(&fill(ENGLISH.update_err_older, &["0.0.0"]));
+    assert_eq!(site.installed(), OLD);
+    // A folder is not the download site.
+    assert_eq!(asked.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn a_file_of_a_release_stands_for_its_folder() {
+    let site = Site::new("file");
+    let (mut harness, _) = site.window();
+    read_folder(&mut harness, site.release().join(MANIFEST));
+    click(&mut harness, &install_button("99.0.0"));
+    settle(&mut harness);
+    assert_eq!(site.installed().as_bytes(), NEW);
+}
+
 #[test]
 fn another_signature_is_refused() {
     let site = Site::new("signature");
@@ -224,9 +265,13 @@ fn without_a_release_key_it_says_so_and_does_nothing() {
     let site = Site::new("nokey");
     let (mut harness, asked) = site.window();
     harness.state_mut().updates.key = None;
+    harness.state_mut().updates.folder = site.release().display().to_string();
     harness.run_steps(3);
     harness.get_by_label(ENGLISH.update_no_key);
-    check(&mut harness);
+    for button in [ENGLISH.update_check, ENGLISH.update_read] {
+        click(&mut harness, button);
+        settle(&mut harness);
+    }
     assert_eq!(asked.load(Ordering::SeqCst), 0);
     assert!(!site.data().exists());
 }

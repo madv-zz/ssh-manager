@@ -503,6 +503,8 @@ texts! {
     update_running_from: "This is version {}, released {}.", "Dit is versie {}, uitgebracht op {}.";
     update_no_key: "This build has no release key: it cannot check or install any update. Get new versions from the releases page of the project.", "Deze uitvoering heeft geen releasesleutel: hij kan geen update controleren of installeren. Haal nieuwe versies van de releasepagina van het project.";
     update_check: "Check for updates", "Controleer op updates";
+    update_folder: "Folder or file with a downloaded release", "Map of bestand met een gedownloade release";
+    update_read: "Update from this folder", "Bijwerken uit deze map";
     update_checking: "Checking...", "Controleren...";
     update_found: "Version {} is available, released {}.", "Versie {} is beschikbaar, uitgebracht op {}.";
     update_replaces: "Installing replaces the program in {}. The old files stay beside it, ending in .old. The new version runs from the next start.", "Installeren vervangt het programma in {}. De oude bestanden blijven ernaast staan, eindigend op .old. De nieuwe versie draait vanaf de volgende start.";

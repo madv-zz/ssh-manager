@@ -1,5 +1,5 @@
-//! "Updates": look for a newer release. The rules are in
-//! `crates/update`.
+//! "Updates": look for a newer release, and read one from a folder. The rules
+//! are in `crates/update`.
 //!
 //! Nothing goes over the network before a click, and nothing is installed
 //! before a second one that names the version. Reading, downloading and
@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use egui::{Context, Ui, Window};
-use update::{Error, Https, Offer, Platform, PublicKey, Running, Source, Version};
+use egui::{Context, TextEdit, Ui, Window};
+use update::{Error, Folder, Https, Offer, Platform, PublicKey, Running, Source, Version};
 
 use crate::date;
 use crate::lang::{Texts, fill};
@@ -69,6 +69,8 @@ pub struct Updates {
     pub data: Option<PathBuf>,
     /// The program file that runs.
     pub program: Option<PathBuf>,
+    /// The folder or file as typed.
+    pub folder: String,
     step: Step,
     /// Set by [`Updates::stop`]; held while a thread writes.
     stopped: Arc<Mutex<bool>>,
@@ -87,6 +89,7 @@ impl Default for Updates {
             online: Arc::new(|| Ok(Box::new(Https::official()?))),
             data: None,
             program: None,
+            folder: String::new(),
             step: Step::Idle,
             stopped: Arc::default(),
         }
@@ -273,6 +276,27 @@ impl Updates {
             .clicked()
         {
             self.check(ui.ctx().clone(), self.online.clone());
+        }
+        ui.horizontal(|ui| {
+            let label = ui.label(texts.update_folder);
+            ui.add(TextEdit::singleline(&mut self.folder))
+                .labelled_by(label.id);
+        });
+        let given = ready && !self.folder.trim().is_empty();
+        if ui
+            .add_enabled(given, egui::Button::new(texts.update_read))
+            .clicked()
+        {
+            let path = PathBuf::from(self.folder.trim());
+            let make: Online = Arc::new(move || {
+                // Any file of the release stands for its folder.
+                let folder = match path.parent() {
+                    Some(parent) if path.is_file() => parent,
+                    _ => &path,
+                };
+                Ok(Box::new(Folder(folder.to_owned())))
+            });
+            self.check(ui.ctx().clone(), make);
         }
         ui.separator();
         let mut install = false;
