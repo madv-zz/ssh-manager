@@ -265,7 +265,9 @@ impl View {
     }
 
     pub fn ui(&mut self, ui: &mut Ui) {
-        self.receive(ui);
+        if !self.typing.holds_output() {
+            self.receive(ui);
+        }
         let texts = self.prefs.texts();
         if self.saved.dormant {
             CentralPanel::default().show_inside(ui, |ui| {

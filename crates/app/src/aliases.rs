@@ -235,6 +235,13 @@ impl Typing {
         self.enter = None;
     }
 
+    /// Enter is decided for a whole group, so what arrives now waits for the
+    /// next frame. Otherwise it could cancel the replacement for one receiver
+    /// after another already got it.
+    pub(crate) fn holds_output(&self) -> bool {
+        self.grouped && self.enter.is_some()
+    }
+
     /// A new connection, or none.
     pub(crate) fn reset(&mut self) {
         self.typed = Some(String::new());
@@ -333,6 +340,11 @@ pub(crate) fn prepare(data: Option<&Data>, tabs: &mut [crate::workspace::Tab], a
     let mut replaced = Vec::new();
     for index in which {
         let view = &tabs[index].view;
+        // Output still on its way could not be held against one receiver alone.
+        let unread = view.session.as_ref().is_some_and(|s| !s.events.is_empty());
+        if unread && view.typing.grouped {
+            return;
+        }
         match view
             .typing
             .verdict(&view.terminal, view.lines.vendor, &name)
@@ -344,5 +356,41 @@ pub(crate) fn prepare(data: Option<&Data>, tabs: &mut [crate::workspace::Tab], a
     }
     for (index, bytes) in replaced {
         tabs[index].view.typing.enter = Some((name.clone(), bytes));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use egui_kittest::Harness;
+    use tokio::sync::{mpsc, watch};
+
+    use crate::session::{Event as FromSession, Session};
+    use crate::window::View;
+
+    #[test]
+    fn output_waits_while_enter_is_decided_for_a_group() {
+        let (events_in, events) = mpsc::channel(8);
+        let (input, _typed) = mpsc::unbounded_channel();
+        let (size, _) = watch::channel((80, 24));
+        let mut view = View {
+            session: Some(Session {
+                events,
+                input,
+                size,
+                breaks: None,
+                files: None,
+            }),
+            ..View::default()
+        };
+        view.typing.grouped = true;
+        view.typing.enter = Some(("sh ver".to_owned(), Vec::new()));
+        let output = FromSession::Output(b"Password: ".to_vec());
+        events_in.try_send(output).expect("room");
+        let unread = |view: &View| !view.session.as_ref().expect("live").events.is_empty();
+        let mut harness = Harness::new_ui_state(|ui, view: &mut View| view.ui(ui), view);
+        assert!(unread(harness.state()), "held");
+        harness.state_mut().typing.enter = None;
+        harness.step();
+        assert!(!unread(harness.state()), "read once nothing is decided");
     }
 }

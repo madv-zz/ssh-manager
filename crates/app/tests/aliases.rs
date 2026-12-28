@@ -397,3 +397,43 @@ fn output_after_the_decision_leaves_enter_as_typed() {
         assert_eq!(typed(&remotes, 0), "\r", "{question}");
     }
 }
+
+/// New output of another receiver in the frame of the Enter cancels the
+/// replacement for all of them, not for that one alone. Also when it is shown
+/// in a pane that is drawn after the one typed in.
+#[test]
+fn output_for_another_receiver_leaves_enter_as_typed_for_all() {
+    for split in [false, true] {
+        let hosts = [("edge", "junos"), ("core", "vrp")];
+        let (mut harness, remotes, _dir) = workspace("other", true, &hosts);
+        if split {
+            harness.get_by_label("Split right").click();
+            harness.run();
+            harness.get_by_label("core").click();
+            harness.run();
+            assert_eq!(harness.state().panes.shown(), [Some(1), Some(0)]);
+        }
+        assert_eq!(harness.state().active, 1);
+        for (host, _) in hosts {
+            harness.get_by_label(&format!("Send to {host} too")).click();
+            harness.run();
+        }
+        for (index, prompt) in ["admin@edge> ", "<core>"].into_iter().enumerate() {
+            says(&mut harness, &remotes, index, &format!("\r\n{prompt}"));
+        }
+        type_text(&mut harness, "sh ver");
+        for index in 0..2 {
+            says(&mut harness, &remotes, index, "sh ver");
+            assert_eq!(typed(&remotes, index), "sh ver");
+        }
+        let filler = "\x1b[0m".repeat(70_000);
+        for text in [filler.as_str(), "\r\nPassword: "] {
+            let output = FromSession::Output(text.as_bytes().to_vec());
+            remotes.borrow()[0].events.try_send(output).expect("room");
+        }
+        harness.key_press(Key::Enter);
+        harness.step();
+        assert_eq!(typed(&remotes, 0), "\r", "the other, split: {split}");
+        assert_eq!(typed(&remotes, 1), "\r", "typed in, split: {split}");
+    }
+}
