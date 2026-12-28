@@ -23,7 +23,8 @@ A small SSH session manager for Linux and Windows. Working name.
 owns, after you type a phrase. No password is needed, and nothing in the
 program starts it by itself: not wrong passwords and not anything from the
 network. It overwrites the vault first, then overwrites and removes the other
-files the program wrote, and removes the program last. On Windows that last
+files the program wrote, including a temporary git repository that a stopped
+fetch left behind, and removes the program last. On Windows that last
 step is attempted after you close it: keep the drive in and check.
 
 The screen and the terminal list the files beforehand. With the password, the

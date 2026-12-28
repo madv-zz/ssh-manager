@@ -399,6 +399,70 @@ fn unknown_files_stay_and_keep_their_directory() {
     }
 }
 
+/// What git leaves when the program is stopped in the middle of a fetch.
+#[cfg(feature = "git")]
+#[test]
+fn a_temporary_repository_of_git_that_was_left_behind_goes_too() {
+    use std::process::{Command, Stdio};
+    let installed = installed("git-left");
+    let scratch = installed.data.join("git-123-0-456");
+    fs::create_dir(&scratch).expect("dir");
+    let git = |arguments: &[&str]| {
+        let status = Command::new("git")
+            .args(arguments)
+            .current_dir(&scratch)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .status()
+            .expect("git");
+        assert!(status.success());
+    };
+    git(&["init", "--quiet", "--bare", "--template=", "repository"]);
+    fs::write(scratch.join("repository").join("list"), "a list").expect("write");
+    // An object file, which git makes read-only.
+    git(&[
+        "--git-dir=repository",
+        "hash-object",
+        "-w",
+        "repository/list",
+    ]);
+    let found = wipe::listing(&installed.data);
+    assert_eq!(found.damaged, []);
+    assert_eq!(found.unknown, Vec::<PathBuf>::new());
+    let report = wipe::destroy(&installed.request(true)).expect("destroy");
+    assert_eq!(report.failed, []);
+    assert!(!installed.data.exists(), "{:?}", all(&installed.data));
+}
+
+/// Only with the name and the content of such a directory.
+#[test]
+fn another_directory_with_that_name_stays() {
+    let root = Dir::new("git-foreign");
+    let data = root.0.join("data");
+    let theirs = [
+        data.join("git-1-2-3").join("notes"),
+        data.join("git-4-5-6").join("repository").join("notes"),
+        data.join("git-7-8-9").join("repository").join("HEAD"),
+        data.join("git-notes").join("notes"),
+    ];
+    for path in &theirs {
+        fs::create_dir_all(path.parent().expect("parent")).expect("dir");
+        fs::write(path, "theirs").expect("write");
+    }
+    let report = wipe::destroy(&Request {
+        places: Places {
+            data: data.clone(),
+            program: None,
+        },
+        ..Request::default()
+    })
+    .expect("destroy");
+    assert_eq!(report.removed, Vec::<PathBuf>::new());
+    for path in &theirs {
+        assert_eq!(fs::read(path).expect("there"), b"theirs");
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn links_are_never_followed() {

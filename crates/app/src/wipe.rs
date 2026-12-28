@@ -50,6 +50,8 @@ pub enum Kind {
     AuditExport,
     LogExport,
     SessionLog,
+    /// In a temporary directory of git that was left behind.
+    GitScratch,
 }
 
 /// What is in the data directory.
@@ -64,6 +66,8 @@ pub struct Listing {
     /// The data or log directory is a link or cannot be read: nothing in it is
     /// touched.
     pub blocked: Vec<(PathBuf, Why)>,
+    /// Temporary directories of git, the deepest first; removed once empty.
+    pub directories: Vec<PathBuf>,
 }
 
 /// Why something was not destroyed.
@@ -135,6 +139,84 @@ fn log_of(name: &str) -> Option<Kind> {
     hexadecimal(stem).then_some(Kind::SessionLog)
 }
 
+/// The name `sync` gives the temporary directory of one git operation:
+/// `git-PROCESS-COUNT-TIME`.
+fn scratch_name(name: &str) -> bool {
+    name.strip_prefix("git-").is_some_and(|rest| {
+        let digits = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+        rest.split('-').count() == 3 && rest.split('-').all(digits)
+    })
+}
+
+/// Files and directories.
+type Tree = (Vec<PathBuf>, Vec<PathBuf>);
+
+/// Everything below `directory`, when it holds ordinary files and directories
+/// only.
+fn walk(directory: &Path, depth: u8, found: &mut Tree) -> Result<(), Why> {
+    let read = |error: io::Error| Why::Read(error.kind());
+    // git goes a few levels down only.
+    let depth = depth.checked_sub(1).ok_or(Why::Unrecognised)?;
+    for entry in fs::read_dir(directory).map_err(read)? {
+        let path = entry.map_err(read)?.path();
+        if fs::symlink_metadata(&path).map_err(read)?.is_dir() {
+            walk(&path, depth, found)?;
+            found.1.push(path);
+        } else if inspect(&path)?.is_some() {
+            found.0.push(path);
+        }
+    }
+    Ok(())
+}
+
+/// What a git operation that was cut off leaves: a directory with at most the
+/// bare repository in it, which its `HEAD` shows. The `HEAD` is destroyed
+/// last, so that an interrupted run is recognised again.
+fn scratch(directory: &Path) -> Result<Tree, Why> {
+    let read = |error: io::Error| Why::Read(error.kind());
+    let meta = fs::symlink_metadata(directory).map_err(read)?;
+    if meta.file_type().is_symlink() {
+        return Err(Why::Link);
+    }
+    for entry in fs::read_dir(directory).map_err(read)? {
+        let entry = entry.map_err(read)?;
+        if entry.file_name() != "repository" || !entry.file_type().map_err(read)?.is_dir() {
+            return Err(Why::Unrecognised);
+        }
+    }
+    let mut found = Tree::default();
+    walk(directory, 16, &mut found)?;
+    let (files, directories) = &mut found;
+    files.sort();
+    if !files.is_empty() {
+        let head = directory.join("repository").join("HEAD");
+        let at = files.iter().position(|file| *file == head);
+        let head = files.remove(at.ok_or(Why::Unrecognised)?);
+        let mut start = Vec::new();
+        File::open(&head)
+            .and_then(|file| file.take(4096).read_to_end(&mut start))
+            .map_err(read)?;
+        if !start.starts_with(b"ref: refs/") && start.iter().any(|&b| b != 0) {
+            return Err(Why::Unrecognised);
+        }
+        files.push(head);
+    }
+    directories.push(directory.to_owned());
+    Ok(found)
+}
+
+/// git makes its object files read-only.
+fn make_writable(path: &Path) {
+    if let Ok(Some(meta)) = inspect(path) {
+        let mut permissions = meta.permissions();
+        #[cfg(unix)]
+        std::os::unix::fs::PermissionsExt::set_mode(&mut permissions, 0o600);
+        #[cfg(not(unix))]
+        permissions.set_readonly(false);
+        let _ = fs::set_permissions(path, permissions);
+    }
+}
+
 /// The names in a directory that is really one; `None` when there is nothing.
 fn entries(directory: &Path, blocked: &mut Vec<(PathBuf, Why)>) -> Option<Vec<PathBuf>> {
     let why = match fs::symlink_metadata(directory) {
@@ -188,6 +270,8 @@ fn content(path: &Path, kind: Kind) -> Result<(), Why> {
         Kind::AuditExport | Kind::LogExport => start.starts_with(EXPORT_HEADER.as_bytes()),
         Kind::UpdateSeen => std::str::from_utf8(&start)
             .is_ok_and(|text| text.is_empty() || text.starts_with(SEEN_KEY)),
+        // Recognised by its directory, see `scratch`.
+        Kind::GitScratch => true,
         Kind::Appearance => std::str::from_utf8(&start).is_ok_and(|text| {
             text.lines()
                 .all(|line| line.starts_with("language = ") || line.starts_with("theme = "))
@@ -213,6 +297,17 @@ pub fn listing(data: &Path) -> Listing {
             for log in entries(&path, &mut found.blocked).unwrap_or_default() {
                 let kind = log_of(name_of(&log));
                 candidates.push((log, kind));
+            }
+        } else if scratch_name(name_of(&path))
+            && fs::symlink_metadata(&path).is_ok_and(|m| !m.is_file())
+        {
+            match scratch(&path) {
+                Ok((files, directories)) => {
+                    let files = files.into_iter().map(|file| (file, Kind::GitScratch));
+                    found.own.extend(files);
+                    found.directories.extend(directories);
+                }
+                Err(why) => found.damaged.push((path, why)),
             }
         } else {
             let kind = kind_of(name_of(&path));
@@ -560,10 +655,25 @@ pub fn destroy_while(request: &Request, go_on: &mut dyn FnMut() -> bool) -> Resu
             // Windows keeps a locked file from being written.
             drop(lock.take());
         }
+        if *kind == Kind::GitScratch {
+            make_writable(path);
+        }
         match destroy_file(path, mark(path, *kind)) {
             Ok(true) => report.removed.push(path.clone()),
             Ok(false) => {}
             Err(why) => report.failed.push((path.clone(), why)),
+        }
+    }
+    for directory in &found.directories {
+        if !go_on() {
+            return Ok(report);
+        }
+        match fs::remove_dir(directory) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                let why = Why::Remove(error.kind());
+                report.failed.push((directory.clone(), why));
+            }
+            _ => {}
         }
     }
     // Only when empty; what is unknown keeps its directory. Not when something
