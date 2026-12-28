@@ -9,6 +9,11 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# A git repository as a source of hosts. Uses the git installed on the
+# computer, so it adds no dependency; left out unless asked for.
+git = []
+
 [dependencies]
 serde = { version = "1", default-features = false, features = ["derive", "std"] }
 toml = { version = "1", default-features = false, features = ["std", "serde", "parse", "display"] }

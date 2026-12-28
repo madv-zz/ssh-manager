@@ -6,14 +6,19 @@
 
 mod file;
 mod format;
+#[cfg(feature = "git")]
+mod git;
 mod state;
 
 pub use file::{Conflict, Edit, FileSource, LIST_NAME};
 pub use format::{Access, Host, List, MAX_BYTES, MAX_HOSTS, is_label};
+#[cfg(feature = "git")]
+pub use git::{GitSource, Remote, Ssh};
 pub use state::{Change, Kind, State, Warning};
 
-/// Anything a list can be fetched from. A file now; NetBox (the `netbox`
-/// crate) and git later feed the same [`State::review`]. Publishing is not part of this: not every source
+/// Anything a list can be fetched from. A file, or with the
+/// feature `git` a repository; NetBox (the `netbox` crate) feeds the same
+/// [`State::review`]. Publishing is not part of this: not every source
 /// can be written.
 pub trait Source {
     fn fetch(&self) -> Result<List, Error>;
@@ -45,6 +50,10 @@ pub enum Error {
     Stale,
     /// There is already a list here.
     Exists,
+    /// git is not installed.
+    NoGit,
+    /// git failed. What it said, without control characters.
+    Git(String),
 }
 
 impl std::fmt::Display for Error {
@@ -68,6 +77,8 @@ impl std::fmt::Display for Error {
             }
             Error::Stale => f.write_str("the change is out of date"),
             Error::Exists => f.write_str("there is already a list here"),
+            Error::NoGit => f.write_str("git is not installed"),
+            Error::Git(said) => write!(f, "git: {said}"),
         }
     }
 }

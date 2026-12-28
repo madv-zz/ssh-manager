@@ -1,0 +1,227 @@
+//! Lists in a git repository: local repositories reached through a stand-in
+//! for ssh.
+#![cfg(all(unix, feature = "git"))]
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use sync::{Error, GitSource, Remote, Source, Ssh, State};
+
+const LIST: &str = r#"version = 1
+publish = "administrators"
+administrators = ["alice"]
+
+[[host]]
+id = "r1"
+name = "core"
+address = "r1.example.com"
+"#;
+
+struct Repo {
+    dir: PathBuf,
+}
+
+impl Drop for Repo {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn git(directory: &Path, arguments: &[&str]) -> String {
+    let done = Command::new("git")
+        .current_dir(directory)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_AUTHOR_NAME", "test")
+        .env("GIT_AUTHOR_EMAIL", "test@example.com")
+        .env("GIT_COMMITTER_NAME", "test")
+        .env("GIT_COMMITTER_EMAIL", "test@example.com")
+        .args(arguments)
+        .output()
+        .expect("git");
+    assert!(
+        done.status.success(),
+        "{arguments:?}: {}",
+        String::from_utf8_lossy(&done.stderr)
+    );
+    String::from_utf8_lossy(&done.stdout).trim().to_owned()
+}
+
+impl Repo {
+    /// A bare repository `server` made from a working copy `copy`, which
+    /// `fill` prepares.
+    fn with(fill: impl FnOnce(&Path)) -> Self {
+        static COUNT: AtomicU32 = AtomicU32::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "sync-git-{}-{}",
+            std::process::id(),
+            COUNT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        let copy = dir.join("copy");
+        fs::create_dir_all(&copy).expect("dir");
+        fs::create_dir_all(dir.join("scratch")).expect("dir");
+        git(&copy, &["init", "--quiet", "--initial-branch=main"]);
+        fill(&copy);
+        git(&copy, &["add", "-A"]);
+        git(&copy, &["commit", "--quiet", "-m", "start"]);
+        git(&dir, &["clone", "--quiet", "--bare", "copy", "server"]);
+        Self { dir }
+    }
+
+    fn new() -> Self {
+        Self::with(|copy| {
+            fs::write(copy.join("hosts.toml"), LIST).expect("write");
+            fs::write(copy.join("README"), "kept").expect("write");
+        })
+    }
+
+    fn server(&self) -> PathBuf {
+        self.dir.join("server")
+    }
+
+    fn address(&self) -> String {
+        format!("ssh://git@example.com{}", self.server().display())
+    }
+
+    fn source(&self, extra: &[(&str, &Path)]) -> GitSource {
+        let mut environment = vec![("FAKE_LOG".into(), self.dir.join("log").into())];
+        environment.extend(
+            extra
+                .iter()
+                .map(|(name, value)| ((*name).into(), value.as_os_str().to_owned())),
+        );
+        let ssh = Ssh {
+            program: Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fake-ssh.sh"),
+            environment,
+        };
+        let remote = Remote::parse(&self.address()).expect("address");
+        GitSource::new(remote, ssh, &self.dir.join("scratch"))
+    }
+
+    fn nothing_left(&self) -> bool {
+        fs::read_dir(self.dir.join("scratch"))
+            .expect("scratch")
+            .count()
+            == 0
+    }
+}
+
+#[test]
+fn the_list_is_fetched_and_reviewed_like_any_other() {
+    let repo = Repo::new();
+    let list = repo.source(&[]).fetch().expect("fetch");
+    let changes = State::default().review(&list);
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0].id(), "r1");
+    assert!(repo.nothing_left(), "the temporary repository stays");
+}
+
+#[test]
+fn git_gets_none_of_the_settings_of_the_user_and_speaks_only_ssh() {
+    let repo = Repo::new();
+    repo.source(&[]).fetch().expect("fetch");
+    let seen = fs::read_to_string(repo.dir.join("log.env")).expect("env");
+    for line in [
+        "GIT_CONFIG_NOSYSTEM=1",
+        "GIT_CONFIG_GLOBAL=/dev/null",
+        "GIT_ALLOW_PROTOCOL=ssh",
+        "GIT_TERMINAL_PROMPT=0",
+    ] {
+        assert!(seen.lines().any(|l| l == line), "{line} is missing");
+    }
+    // HOME is the temporary directory, not the one of the user.
+    let home = std::env::var("HOME").expect("home");
+    assert!(!seen.lines().any(|l| l == format!("HOME={home}")));
+}
+
+#[test]
+fn other_addresses_are_refused() {
+    for address in [
+        "ext::sh -c touch% /tmp/x",
+        "ext::x@host:path",
+        "file:///srv/repo",
+        "/srv/repo",
+        "https://example.com/repo",
+        "git://example.com/repo",
+        "-oProxyCommand=id",
+        "ssh://-oProxyCommand=id/repo",
+        "ssh://-l@host/repo",
+        "git@-host:repo",
+        "-u@host:repo",
+        "git@host:-repo",
+        "git:secret@host:repo",
+        "ssh://git:secret@host/repo",
+        "ssh://git@host/re%70o",
+        "ssh://git@host/a b",
+        "ssh://git@host/a'b",
+        "ssh://git@host:0/repo",
+        "ssh://git@host",
+        "git@host:repo#--upload-pack=id",
+        "git@host:repo#a..b",
+        "git@host:repo#a:b",
+        "git@host:repo\n",
+    ] {
+        assert!(Remote::parse(address).is_err(), "{address:?} was taken");
+    }
+    for address in [
+        "git@example.com:team/lists.git",
+        "ssh://git@example.com:2222/srv/lists.git#release/1",
+        "ssh://[2001:db8::1]/lists",
+    ] {
+        Remote::parse(address).expect(address);
+    }
+}
+
+#[test]
+fn a_link_is_not_followed() {
+    let repo = Repo::with(|copy| {
+        std::os::unix::fs::symlink("/etc/hostname", copy.join("hosts.toml")).expect("link");
+    });
+    let error = repo.source(&[]).fetch().expect_err("a link");
+    assert!(matches!(error, Error::Invalid { .. }), "{error:?}");
+}
+
+#[test]
+fn a_directory_or_too_much_is_not_a_list() {
+    let directory = Repo::with(|copy| {
+        fs::create_dir(copy.join("hosts.toml")).expect("dir");
+        fs::write(copy.join("hosts.toml/x"), "x").expect("write");
+    });
+    assert!(matches!(
+        directory.source(&[]).fetch(),
+        Err(Error::Invalid { .. })
+    ));
+    let large = Repo::with(|copy| {
+        fs::write(copy.join("hosts.toml"), vec![b'#'; sync::MAX_BYTES + 1]).expect("write");
+    });
+    assert!(matches!(large.source(&[]).fetch(), Err(Error::TooLarge)));
+}
+
+#[test]
+fn submodules_and_attributes_in_the_repository_have_no_effect() {
+    let repo = Repo::with(|copy| {
+        fs::write(copy.join("hosts.toml"), LIST).expect("write");
+        fs::write(copy.join(".gitattributes"), "* filter=x text eol=crlf\n").expect("write");
+        fs::write(
+            copy.join(".gitmodules"),
+            "[submodule \"x\"]\n\tpath = x\n\turl = ext::sh -c id\n",
+        )
+        .expect("write");
+    });
+    let list = repo.source(&[]).fetch().expect("fetch");
+    assert!(list.get("r1").is_some());
+}
+
+#[test]
+fn the_server_gets_one_quoted_command() {
+    let repo = Repo::new();
+    repo.source(&[]).fetch().expect("fetch");
+    let called = fs::read_to_string(repo.dir.join("log")).expect("log");
+    let wanted = format!(
+        "git@example.com git-upload-pack '{}'",
+        repo.server().display()
+    );
+    assert!(called.lines().all(|line| line == wanted), "{called}");
+}
