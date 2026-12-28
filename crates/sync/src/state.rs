@@ -10,6 +10,8 @@ use crate::{Edit, Error};
 /// Accepted hosts can outnumber a source when removals were rejected.
 const MAX_KEPT: usize = 2 * MAX_HOSTS;
 const MAX_STATE_BYTES: usize = 4 * MAX_BYTES;
+/// Remembered per warned host: enough to warn again, however many share a name.
+const MAX_COMPARED: usize = 4;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Kind {
@@ -61,6 +63,9 @@ pub struct State {
     accepted: BTreeMap<String, Host>,
     /// Per id the value of the source that was refused; `None`: its removal.
     rejected: BTreeMap<String, Option<Host>>,
+    /// Per id of a warned host that was not accepted: the other hosts it was
+    /// compared with, as last accepted. Outlives their removal.
+    compared: BTreeMap<String, Vec<Host>>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -70,6 +75,15 @@ struct Stored {
     accepted: Vec<Host>,
     #[serde(default)]
     rejected: Vec<Rejected>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    compared: Vec<Compared>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Compared {
+    id: String,
+    hosts: Vec<Host>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -89,17 +103,12 @@ impl State {
     }
 
     /// The changes to decide on, in the order of the ids. Forgets rejections
-    /// of values the source no longer has, so save the state afterwards.
+    /// of values the source no longer has and remembers what warned hosts were
+    /// compared with, so save the state afterwards.
+    ///
+    /// Removing or renaming a host that a warned one is compared with carries
+    /// those warnings too, whether that one is still open or was rejected.
     pub fn review(&mut self, source: &List) -> Vec<Change> {
-        let accepted = &self.accepted;
-        self.rejected.retain(|id, value| {
-            source.get(id) == value.as_ref() && accepted.get(id) != value.as_ref()
-        });
-        let ids: BTreeSet<&str> = source
-            .hosts()
-            .map(|host| host.id.as_str())
-            .chain(self.accepted.keys().map(String::as_str))
-            .collect();
         let mut names: BTreeMap<String, Vec<&Host>> = BTreeMap::new();
         for host in self.accepted.values() {
             names
@@ -107,15 +116,77 @@ impl State {
                 .or_default()
                 .push(host);
         }
+        // A state from before this was remembered has only the rejected value,
+        // which the source may no longer have.
+        for (id, value) in &self.rejected {
+            if let Some(value) = value
+                && !self.compared.contains_key(id)
+            {
+                let old = self.accepted.get(id);
+                let found = compare(old, value, &names, Vec::new());
+                if !found.warnings.is_empty() {
+                    let hosts = kept(&found.others);
+                    remember(&mut self.compared, id, hosts);
+                }
+            }
+        }
+        let accepted = &self.accepted;
+        self.rejected.retain(|id, value| {
+            source.get(id) == value.as_ref() && accepted.get(id) != value.as_ref()
+        });
+
+        let mut warned: BTreeMap<&str, Vec<Warning>> = BTreeMap::new();
+        let mut held: BTreeMap<String, Vec<Warning>> = BTreeMap::new();
+        for new in source.hosts() {
+            let id = new.id.as_str();
+            let old = accepted.get(id);
+            if old == Some(new) {
+                continue;
+            }
+            // A remembered host that is still accepted counts as it is now.
+            let before = self
+                .compared
+                .get(id)
+                .into_iter()
+                .flatten()
+                .map(|host| accepted.get(&host.id).unwrap_or(host))
+                .collect();
+            let found = compare(old, new, &names, before);
+            if found.warnings.is_empty() {
+                continue;
+            }
+            for other in &found.others {
+                add(held.entry(other.id.clone()).or_default(), &found.warnings);
+            }
+            let hosts = kept(&found.others);
+            warned.insert(id, found.warnings);
+            remember(&mut self.compared, id, hosts);
+        }
+
+        let ids: BTreeSet<&str> = source
+            .hosts()
+            .map(|host| host.id.as_str())
+            .chain(accepted.keys().map(String::as_str))
+            .collect();
         ids.into_iter()
             .filter(|id| !self.rejected.contains_key(*id))
             .filter_map(|id| {
-                let old = self.accepted.get(id);
+                let old = accepted.get(id);
                 let new = source.get(id);
-                (old != new).then(|| Change {
+                if old == new {
+                    return None;
+                }
+                let mut warnings = warned.remove(id).unwrap_or_default();
+                let takes_name = old.is_some_and(|old| {
+                    new.is_none_or(|new| new.name.to_lowercase() != old.name.to_lowercase())
+                });
+                if takes_name && let Some(held) = held.get(id) {
+                    add(&mut warnings, held);
+                }
+                Some(Change {
                     old: old.cloned(),
                     new: new.cloned(),
-                    warnings: new.map_or_else(Vec::new, |new| warnings(old, new, &names)),
+                    warnings,
                 })
             })
             .collect()
@@ -134,6 +205,7 @@ impl State {
             }
         }
         self.rejected.remove(change.id());
+        self.compared.remove(change.id());
         Ok(())
     }
 
@@ -148,23 +220,13 @@ impl State {
         Ok(())
     }
 
-    /// Accept everything without a warning and return the rest. A removal or
-    /// rename that would take away what a warning compares against also stays,
-    /// or a second "accept all" would let the warned host through.
+    /// Accept everything without a warning and return the rest. That includes
+    /// removals and renames that would take away what a warning compares
+    /// against, see [`State::review`].
     pub fn accept_all(&mut self, changes: Vec<Change>) -> Result<Vec<Change>, Error> {
-        let warned: BTreeSet<String> = changes
-            .iter()
-            .filter(|change| !change.warnings.is_empty())
-            .filter_map(|change| change.new.as_ref())
-            .map(|host| host.name.to_lowercase())
-            .collect();
         let mut left = Vec::new();
         for change in changes {
-            let holds_name = change
-                .old
-                .as_ref()
-                .is_some_and(|old| warned.contains(&old.name.to_lowercase()));
-            if change.warnings.is_empty() && !holds_name {
+            if change.warnings.is_empty() {
                 self.accept(&change)?;
             } else {
                 left.push(change);
@@ -178,6 +240,7 @@ impl State {
         for edit in edits {
             let id = edit.id().to_owned();
             self.rejected.remove(&id);
+            self.compared.remove(&id);
             match &edit.after {
                 Some(host) => self.accepted.insert(id, host.clone()),
                 None => self.accepted.remove(&id),
@@ -204,6 +267,14 @@ impl State {
                     host: host.clone(),
                 })
                 .collect(),
+            compared: self
+                .compared
+                .iter()
+                .map(|(id, hosts)| Compared {
+                    id: id.clone(),
+                    hosts: hosts.clone(),
+                })
+                .collect(),
         })
         .map_err(|_| Error::Syntax(None))?;
         if text.len() > MAX_STATE_BYTES {
@@ -217,7 +288,7 @@ impl State {
             return Err(Error::TooLarge);
         }
         let stored: Stored = format::parse(text)?;
-        if stored.rejected.len() > MAX_KEPT {
+        if stored.rejected.len() > MAX_KEPT || stored.compared.len() > MAX_KEPT {
             return Err(Error::TooLarge);
         }
         let mut rejected = BTreeMap::new();
@@ -233,28 +304,57 @@ impl State {
             }
             rejected.insert(entry.id, entry.host);
         }
+        let mut compared = BTreeMap::new();
+        for entry in stored.compared {
+            for host in &entry.hosts {
+                format::check(host)?;
+            }
+            if !format::id(&entry.id) || entry.hosts.len() > MAX_COMPARED {
+                return Err(Error::Invalid {
+                    host: None,
+                    field: "compared",
+                });
+            }
+            compared.insert(entry.id, entry.hosts);
+        }
         Ok(Self {
             accepted: format::by_id(stored.accepted, MAX_KEPT)?,
             rejected,
+            compared,
         })
     }
 }
 
-/// Compare with the accepted host of the same id and, for a new or renamed
-/// host, with those of the same name: a replacement under a new id must not
-/// pass as something new.
-fn warnings(old: Option<&Host>, new: &Host, names: &BTreeMap<String, Vec<&Host>>) -> Vec<Warning> {
+struct Found<'a> {
+    warnings: Vec<Warning>,
+    /// The hosts with another id that `new` was compared with.
+    others: Vec<&'a Host>,
+}
+
+/// Compare with the accepted host of the same id, for a new or renamed host
+/// with those of the same name, and with what was compared before: a
+/// replacement under a new id must not pass as something new.
+fn compare<'a>(
+    old: Option<&'a Host>,
+    new: &Host,
+    names: &BTreeMap<String, Vec<&'a Host>>,
+    remembered: Vec<&'a Host>,
+) -> Found<'a> {
     let name = new.name.to_lowercase();
-    let mut before: Vec<&Host> = old.into_iter().collect();
+    // The remembered ones first: they must not be crowded out.
+    let mut others = remembered;
     if old.is_none_or(|old| old.name.to_lowercase() != name) {
-        before.extend(names.get(&name).into_iter().flatten().copied());
+        others.extend(names.get(&name).into_iter().flatten().copied());
     }
-    let mut found = Vec::new();
+    let mut seen = BTreeSet::from([new.id.as_str()]);
+    others.retain(|other| seen.insert(&other.id));
+    let before: Vec<&Host> = old.into_iter().chain(others.iter().copied()).collect();
+    let mut warnings = Vec::new();
     if before
         .iter()
         .any(|b| !b.address.eq_ignore_ascii_case(&new.address) || b.port != new.port)
     {
-        found.push(Warning::Address);
+        warnings.push(Warning::Address);
     }
     let jump = if before.is_empty() {
         new.jump.is_some()
@@ -262,7 +362,7 @@ fn warnings(old: Option<&Host>, new: &Host, names: &BTreeMap<String, Vec<&Host>>
         before.iter().any(|b| b.jump != new.jump)
     };
     if jump {
-        found.push(Warning::Jump);
+        warnings.push(Warning::Jump);
     }
     let weaker: Vec<String> = new
         .allow_old
@@ -271,7 +371,30 @@ fn warnings(old: Option<&Host>, new: &Host, names: &BTreeMap<String, Vec<&Host>>
         .cloned()
         .collect();
     if !weaker.is_empty() {
-        found.push(Warning::Weaker(weaker));
+        warnings.push(Warning::Weaker(weaker));
     }
-    found
+    Found { warnings, others }
+}
+
+/// The hosts to remember out of those compared with.
+fn kept(others: &[&Host]) -> Vec<Host> {
+    others
+        .iter()
+        .take(MAX_COMPARED)
+        .map(|&h| h.clone())
+        .collect()
+}
+
+fn remember(compared: &mut BTreeMap<String, Vec<Host>>, id: &str, hosts: Vec<Host>) {
+    if !hosts.is_empty() && (compared.len() < MAX_KEPT || compared.contains_key(id)) {
+        compared.insert(id.to_owned(), hosts);
+    }
+}
+
+fn add(to: &mut Vec<Warning>, warnings: &[Warning]) {
+    for warning in warnings {
+        if !to.contains(warning) {
+            to.push(warning.clone());
+        }
+    }
 }

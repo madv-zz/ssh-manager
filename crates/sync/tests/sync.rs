@@ -445,3 +445,139 @@ fn hostile_input_is_refused() {
     assert!(State::from_toml("accepted = 1").is_err());
     assert!(State::from_toml("[[rejected]]\nid = 'a b'").is_err());
 }
+
+/// "a" accepted, and a list in which "z" takes its name at another address.
+fn replaced() -> (State, Host) {
+    let mut state = State::default();
+    let changes = state.review(&list(vec![host("a")]));
+    state.accept_all(changes).expect("all");
+    let mut fake = host("z");
+    fake.name = "ROUTER-A".into();
+    fake.address = "192.0.2.66".into();
+    (state, fake)
+}
+
+fn of<'a>(changes: &'a [Change], id: &str) -> &'a Change {
+    changes.iter().find(|c| c.id() == id).expect("change")
+}
+
+fn restart(state: &State) -> State {
+    State::from_toml(&state.to_toml().expect("write")).expect("read")
+}
+
+/// Accept all, twice and over a restart, and see that "a" stays.
+fn assert_held(state: &mut State, next: &List) {
+    for _ in 0..2 {
+        let changes = state.review(next);
+        assert_eq!(of(&changes, "a").warnings, [Warning::Address]);
+        state.accept_all(changes).expect("all");
+        assert_eq!(state.get("a"), Some(&host("a")));
+        assert!(state.get("z").is_none());
+        *state = restart(state);
+    }
+}
+
+#[test]
+fn rejecting_a_warned_new_host_holds_the_removal_of_the_old_one() {
+    let (mut state, fake) = replaced();
+    let next = list(vec![fake]);
+    let changes = state.review(&next);
+    // The removal is warned from the start: the screen keeps the changes it
+    // has after a decision, and must not take the removal in bulk then.
+    assert_eq!(of(&changes, "a").warnings, [Warning::Address]);
+    state.reject(of(&changes, "z")).expect("reject");
+    let left = state.accept_all(changes[..1].to_vec()).expect("all");
+    assert_eq!(left.len(), 1);
+    assert_held(&mut state, &next);
+}
+
+#[test]
+fn a_host_rejected_earlier_holds_a_later_removal() {
+    let (mut state, fake) = replaced();
+    let both = list(vec![host("a"), fake.clone()]);
+    let changes = state.review(&both);
+    state.reject(of(&changes, "z")).expect("reject");
+    let mut state = restart(&state);
+    assert!(state.review(&both).is_empty());
+    assert_held(&mut state, &list(vec![fake.clone()]));
+
+    // A rename takes the name away just the same.
+    let mut spare = host("a");
+    spare.name = "spare".into();
+    assert_held(&mut state, &list(vec![spare, fake]));
+
+    // Without the replacement it is an ordinary removal.
+    let changes = state.review(&list(vec![]));
+    assert!(state.accept_all(changes).expect("all").is_empty());
+}
+
+#[test]
+fn a_rejected_host_stays_warned_about_when_it_changes() {
+    for rename in [false, true] {
+        // The removal is accepted by hand: together with the rejection, before
+        // or after it, or while the replacement is left for later.
+        for order in 0..3 {
+            let (mut state, mut fake) = replaced();
+            let next = list(vec![fake.clone()]);
+            let changes = state.review(&next);
+            if order == 1 {
+                state.reject(of(&changes, "z")).expect("reject");
+            }
+            state.accept(of(&changes, "a")).expect("accept");
+            if order == 0 {
+                state.reject(of(&changes, "z")).expect("reject");
+            }
+            assert!(state.get("a").is_none());
+            let mut state = restart(&state);
+
+            // Gone for a while, then back with something else changed.
+            assert!(state.review(&list(vec![])).is_empty());
+            fake.user = Some("admin".into());
+            if rename {
+                fake.name = "desk".into();
+            }
+            for _ in 0..3 {
+                let changes = state.review(&list(vec![fake.clone()]));
+                assert_eq!(of(&changes, "z").warnings, [Warning::Address]);
+                state.accept_all(changes).expect("all");
+                assert!(state.get("z").is_none());
+                state = restart(&state);
+            }
+
+            // Accepted by hand, it is compared with itself from then on.
+            let changes = state.review(&list(vec![fake.clone()]));
+            state.accept(of(&changes, "z")).expect("accept");
+            fake.user = None;
+            let changes = state.review(&list(vec![fake]));
+            assert!(of(&changes, "z").warnings.is_empty());
+        }
+    }
+}
+
+/// What was stored before the comparison was remembered.
+#[test]
+fn a_rejection_stored_earlier_is_held_and_warned_about_too() {
+    let (_, fake) = replaced();
+    let text = |hosts: Vec<Host>| {
+        let mut state = State::default();
+        for host in hosts {
+            state.published(&[add(host)]);
+        }
+        state.to_toml().expect("write")
+    };
+    let rejected = format!(
+        "{}\n[[rejected]]\nid = 'z'\n[rejected.host]\nid = 'z'\nname = 'ROUTER-A'\naddress = '192.0.2.66'\n",
+        text(vec![host("a")]).replace("rejected = []\n", "")
+    );
+
+    let mut state = State::from_toml(&rejected).expect("read");
+    assert_held(&mut state, &list(vec![fake.clone()]));
+
+    // The first fetch after the update already has another value.
+    let mut state = State::from_toml(&rejected).expect("read");
+    let mut desk = fake;
+    desk.name = "desk".into();
+    let changes = state.review(&list(vec![desk]));
+    assert_eq!(of(&changes, "z").warnings, [Warning::Address]);
+    assert_eq!(of(&changes, "a").warnings, [Warning::Address]);
+}
