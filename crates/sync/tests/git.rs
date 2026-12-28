@@ -3,11 +3,12 @@
 #![cfg(all(unix, feature = "git"))]
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use sync::{Error, GitSource, Remote, Source, Ssh, State};
+use sync::{Edit, Error, GitSource, Host, Remote, Source, Ssh, State};
 
 const LIST: &str = r#"version = 1
 publish = "administrators"
@@ -100,11 +101,30 @@ impl Repo {
         GitSource::new(remote, ssh, &self.dir.join("scratch"))
     }
 
+    fn head(&self) -> String {
+        git(&self.server(), &["rev-parse", "main"])
+    }
+
     fn nothing_left(&self) -> bool {
         fs::read_dir(self.dir.join("scratch"))
             .expect("scratch")
             .count()
             == 0
+    }
+}
+
+fn host(id: &str, address: &str) -> Host {
+    let text = format!(
+        "version = 1\npublish = \"everyone\"\n[[host]]\nid = \"{id}\"\nname = \"{id}\"\naddress = \"{address}\"\n"
+    );
+    let list = sync::List::from_toml(text.as_bytes()).expect("list");
+    list.get(id).expect("host").clone()
+}
+
+fn add(id: &str) -> Edit {
+    Edit {
+        before: None,
+        after: Some(host(id, "new.example.com")),
     }
 }
 
@@ -224,4 +244,71 @@ fn the_server_gets_one_quoted_command() {
         repo.server().display()
     );
     assert!(called.lines().all(|line| line == wanted), "{called}");
+}
+
+#[test]
+fn publishing_adds_one_commit_and_leaves_the_rest() {
+    let repo = Repo::new();
+    let before = repo.head();
+    let list = repo
+        .source(&[])
+        .publish("alice", &[add("r2")])
+        .expect("publish");
+    assert!(list.get("r2").is_some());
+    let server = repo.server();
+    assert_eq!(git(&server, &["rev-parse", "main~1"]), before);
+    assert_eq!(git(&server, &["show", "main:README"]), "kept");
+    assert_eq!(git(&server, &["log", "-1", "--format=%an"]), "alice");
+    assert_eq!(repo.source(&[]).fetch().expect("fetch"), list);
+
+    // The same edit again changes nothing and adds no commit.
+    let after = repo.head();
+    repo.source(&[])
+        .publish("alice", &[add("r2")])
+        .expect("nothing to do");
+    assert_eq!(repo.head(), after);
+    assert!(repo.nothing_left());
+}
+
+#[test]
+fn only_administrators_and_no_conflicts() {
+    let repo = Repo::new();
+    let before = repo.head();
+    assert!(matches!(
+        repo.source(&[]).publish("bob", &[add("r2")]),
+        Err(Error::NotAllowed)
+    ));
+    // Made while seeing another address than the repository has now.
+    let edit = Edit {
+        before: Some(host("r1", "old.example.com")),
+        after: Some(host("r1", "new.example.com")),
+    };
+    assert!(matches!(
+        repo.source(&[]).publish("alice", &[edit]),
+        Err(Error::Conflicts(_))
+    ));
+    assert_eq!(repo.head(), before);
+}
+
+#[test]
+fn someone_who_pushed_meanwhile_is_not_overwritten() {
+    let repo = Repo::new();
+    let script = repo.dir.join("other.sh");
+    fs::write(
+        &script,
+        format!(
+            "cd '{}' && echo theirs >README && \
+             GIT_CONFIG_GLOBAL=/dev/null git -c user.name=o -c user.email=o@example.com \
+             commit -qam theirs && git push -q ../server main\n",
+            repo.dir.join("copy").display()
+        ),
+    )
+    .expect("script");
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).expect("mode");
+    let error = repo
+        .source(&[("FAKE_BEFORE_PUSH", &script)])
+        .publish("alice", &[add("r2")])
+        .expect_err("moved on");
+    assert!(matches!(error, Error::Changed), "{error:?}");
+    assert_eq!(git(&repo.server(), &["show", "main:README"]), "theirs");
 }

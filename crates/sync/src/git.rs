@@ -17,9 +17,9 @@ use std::sync::mpsc::{Receiver, channel};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use crate::file::LIST_NAME;
+use crate::file::{LIST_NAME, apply};
 use crate::format::{List, MAX_BYTES};
-use crate::{Error, Source};
+use crate::{Edit, Error, Source};
 
 /// For one git command.
 const TIMEOUT: Duration = Duration::from_secs(120);
@@ -160,8 +160,17 @@ pub struct GitSource {
 
 impl Source for GitSource {
     fn fetch(&self) -> Result<List, Error> {
-        self.open()
+        Ok(self.open()?.list)
     }
+}
+
+/// A repository holding the newest commit of the branch.
+struct Fetched {
+    work: Work,
+    branch: String,
+    commit: String,
+    mode: String,
+    list: List,
 }
 
 impl GitSource {
@@ -174,7 +183,60 @@ impl GitSource {
         }
     }
 
-    fn open(&self) -> Result<List, Error> {
+    /// Add one commit with the edits, all or none, and push it. Nothing is
+    /// forced: a server that has moved on refuses it. `user` is the author and
+    /// is only checked by this program, see [`crate::Access`].
+    pub fn publish(&self, user: &str, edits: &[Edit]) -> Result<List, Error> {
+        let Fetched {
+            work,
+            branch,
+            commit,
+            mode,
+            list,
+        } = self.open()?;
+        let new = apply(&list, user, edits)?;
+        if new == list {
+            return Ok(new);
+        }
+        let blob = work.line(
+            &["hash-object", "-w", "--stdin"],
+            Some(new.to_toml()?.into_bytes()),
+        )?;
+        work.line(&["read-tree", &commit], None)?;
+        let entry = format!("{mode},{blob},{LIST_NAME}");
+        work.line(&["update-index", "--add", "--cacheinfo", &entry], None)?;
+        let tree = work.line(&["write-tree"], None)?;
+        let message = format!("Update {LIST_NAME}");
+        let mut author: String = user
+            .chars()
+            .filter(|c| !c.is_control() && !"<>".contains(*c))
+            .collect();
+        if author.trim().is_empty() {
+            author = "unknown".to_owned();
+        }
+        let next = work.commit(
+            &["commit-tree", &tree, "-p", &commit, "-m", &message],
+            &author,
+        )?;
+        let to = format!("{next}:refs/heads/{branch}");
+        let url = self.remote.url();
+        let done = work.run(
+            work.git(&["push", "--porcelain", "--no-verify", "--", &url, &to]),
+            None,
+        )?;
+        if done.success {
+            return Ok(new);
+        }
+        let report = String::from_utf8_lossy(&done.output);
+        if report.contains("(fetch first)") || report.contains("(non-fast-forward)") {
+            return Err(Error::Changed);
+        }
+        Err(Error::Git(shown(
+            &[&done.output[..], &done.said[..]].concat(),
+        )))
+    }
+
+    fn open(&self) -> Result<Fetched, Error> {
         let work = Work::new(&self.scratch, &self.ssh)?;
         work.line(&["init", "--quiet", "--bare", "--template="], None)?;
         let url = self.remote.url();
@@ -227,7 +289,15 @@ impl GitSource {
         if size > MAX_BYTES as u64 {
             return Err(Error::TooLarge);
         }
-        List::from_toml(&work.output(&["cat-file", "blob", blob], None)?)
+        let list = List::from_toml(&work.output(&["cat-file", "blob", blob], None)?)?;
+        let mode = mode.to_owned();
+        Ok(Fetched {
+            work,
+            branch,
+            commit,
+            mode,
+            list,
+        })
     }
 }
 
@@ -331,6 +401,17 @@ impl Work {
         #[cfg(windows)]
         std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
         command
+    }
+
+    fn commit(&self, arguments: &[&str], author: &str) -> Result<String, Error> {
+        let mut command = self.git(arguments);
+        let email = "noreply@example.com";
+        command
+            .env("GIT_AUTHOR_NAME", author)
+            .env("GIT_AUTHOR_EMAIL", email)
+            .env("GIT_COMMITTER_NAME", author)
+            .env("GIT_COMMITTER_EMAIL", email);
+        first_line(&succeeded(self.run(command, None)?)?)
     }
 
     fn output(&self, arguments: &[&str], input: Option<Vec<u8>>) -> Result<Vec<u8>, Error> {

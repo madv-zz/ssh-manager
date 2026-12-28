@@ -80,43 +80,7 @@ impl FileSource {
     /// Apply the edits to the list as it is now, all or none, and return the
     /// result. `user` is only checked by this program, see [`Access`].
     pub fn publish(&self, user: &str, edits: &[Edit]) -> Result<List, Error> {
-        self.rewrite(user, |list| {
-            let mut hosts: Vec<Host> = list.hosts().cloned().collect();
-            let mut conflicts = Vec::new();
-            for edit in edits {
-                let id = edit.id();
-                if edit.before.as_ref().is_some_and(|before| before.id != id) {
-                    return Err(Error::Invalid {
-                        host: None,
-                        field: "edit",
-                    });
-                }
-                let at = hosts.iter().position(|host| host.id == id);
-                let theirs = at.map(|at| &hosts[at]);
-                if theirs == edit.after.as_ref() {
-                    continue;
-                }
-                if theirs != edit.before.as_ref() {
-                    conflicts.push(Conflict {
-                        edit: edit.clone(),
-                        theirs: theirs.cloned(),
-                    });
-                    continue;
-                }
-                match (at, &edit.after) {
-                    (Some(at), Some(host)) => hosts[at] = host.clone(),
-                    (Some(at), None) => {
-                        hosts.remove(at);
-                    }
-                    (None, Some(host)) => hosts.push(host.clone()),
-                    (None, None) => {}
-                }
-            }
-            if !conflicts.is_empty() {
-                return Err(Error::Conflicts(conflicts));
-            }
-            List::new(list.access().clone(), hosts)
-        })
+        self.rewrite(user, |list| apply(list, user, edits))
     }
 
     /// Change who may publish; only those who may now can do this.
@@ -153,6 +117,48 @@ impl FileSource {
         }
         Ok(new)
     }
+}
+
+/// The list with the edits applied, all or none.
+pub(crate) fn apply(list: &List, user: &str, edits: &[Edit]) -> Result<List, Error> {
+    if !list.access().allows(user) {
+        return Err(Error::NotAllowed);
+    }
+    let mut hosts: Vec<Host> = list.hosts().cloned().collect();
+    let mut conflicts = Vec::new();
+    for edit in edits {
+        let id = edit.id();
+        if edit.before.as_ref().is_some_and(|before| before.id != id) {
+            return Err(Error::Invalid {
+                host: None,
+                field: "edit",
+            });
+        }
+        let at = hosts.iter().position(|host| host.id == id);
+        let theirs = at.map(|at| &hosts[at]);
+        if theirs == edit.after.as_ref() {
+            continue;
+        }
+        if theirs != edit.before.as_ref() {
+            conflicts.push(Conflict {
+                edit: edit.clone(),
+                theirs: theirs.cloned(),
+            });
+            continue;
+        }
+        match (at, &edit.after) {
+            (Some(at), Some(host)) => hosts[at] = host.clone(),
+            (Some(at), None) => {
+                hosts.remove(at);
+            }
+            (None, Some(host)) => hosts.push(host.clone()),
+            (None, None) => {}
+        }
+    }
+    if !conflicts.is_empty() {
+        return Err(Error::Conflicts(conflicts));
+    }
+    List::new(list.access().clone(), hosts)
 }
 
 /// Replace `path`, which must still hold `old`, and keep that as `.previous`.
