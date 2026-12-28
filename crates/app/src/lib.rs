@@ -39,6 +39,7 @@ pub mod putty_local;
 pub mod remote;
 pub mod resolve;
 pub mod review;
+pub mod screen_lock;
 pub mod session;
 pub mod shared_commands;
 pub mod shared_window;

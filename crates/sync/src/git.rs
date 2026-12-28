@@ -451,6 +451,7 @@ impl Work {
             std::process::id(),
             COUNT.fetch_add(1, Ordering::Relaxed)
         ));
+        #[cfg_attr(not(unix), expect(unused_mut, reason = "only Unix sets a mode"))]
         let mut builder = fs::DirBuilder::new();
         #[cfg(unix)]
         std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);

@@ -5,6 +5,7 @@ use egui_software_backend::{SoftwareBackend, SoftwareBackendAppConfiguration};
 use ssh_manager::cli::{self, Command};
 use ssh_manager::prefs::Prefs;
 use ssh_manager::resolve::Environment;
+use ssh_manager::screen_lock;
 use ssh_manager::session::Session;
 use ssh_manager::sidebar;
 use ssh_manager::storage::{self, Appearance};
@@ -120,6 +121,8 @@ fn run(start: Start) -> ExitCode {
             })
         }));
         workspace.prefs.language = environment.language;
+        let wake = context.clone();
+        workspace.screen_lock = screen_lock::system(move || wake.request_repaint());
         // Until the choice can be stored it is asked at every start.
         workspace.ask_profile = true;
         // Without a data directory nothing is kept.

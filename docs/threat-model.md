@@ -66,8 +66,11 @@ Version for the basics phase. It is updated at the end of every block.
 
 ## Locking, second factor, recovery
 
-- The vault locks after 15 minutes without input and when the computer slept. A
-  locked screen alone is not noticed yet. Running sessions continue.
+- The vault locks after 15 minutes without input, when the computer slept and,
+  on Linux, when the screen is locked. Running sessions continue.
+- The screen lock is the `LockedHint` of logind, asked every 5 seconds while the
+  vault is open. A screen locker that does not set it is not noticed, nor on
+  Windows. A window that is not drawn may only lock when it is shown again.
 - A key file is refused on the same file system (drive letter on Windows) as
   the vault. Two partitions of one stick count as different and are not noticed.
 - The recovery code (160 bits) opens without password and key file: whoever

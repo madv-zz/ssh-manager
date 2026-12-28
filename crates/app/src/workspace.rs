@@ -20,6 +20,7 @@ use crate::panes::Panes;
 use crate::prefs::{Language, Prefs, Profile};
 use crate::remote;
 use crate::resolve::Environment;
+use crate::screen_lock::ScreenLock;
 use crate::session::Session;
 use crate::shared_window::SharedWindow;
 use crate::sidebar::{self, Sidebar};
@@ -86,6 +87,8 @@ pub struct Workspace {
     pub(crate) dirty: bool,
     /// Lock after this long without keys or mouse.
     pub lock_after: Duration,
+    /// Locks when the screen of the computer does.
+    pub screen_lock: Option<ScreenLock>,
     /// When the user last did something, on both clocks.
     active_at: (Instant, SystemTime),
     saved_appearance: Option<Appearance>,
@@ -116,6 +119,7 @@ impl Workspace {
             updates: Updates::default(),
             dirty: false,
             lock_after: LOCK_AFTER,
+            screen_lock: None,
             active_at: (Instant::now(), SystemTime::now()),
             saved_appearance: None,
             connect,
@@ -383,13 +387,15 @@ impl Workspace {
         }
     }
 
-    /// Lock after a time without input, or after the computer slept.
+    /// Lock after a time without input, after the computer slept, or when its
+    /// screen was locked.
     fn watch_idle(&mut self, ui: &Ui) {
         let (steady, wall) = self.active_at;
         let idle = steady.elapsed();
         let by_wall = wall.elapsed().unwrap_or_default();
         let slept = by_wall.saturating_sub(idle) > SLEPT;
-        let away = idle >= self.lock_after || slept;
+        let screen = self.screen_lock.as_ref().is_some_and(ScreenLock::take);
+        let away = idle >= self.lock_after || slept || screen;
         // Also on the lock screen, where the overview can be asked for.
         if away && self.wipe.holds_secrets() {
             self.wipe.forget();
@@ -400,7 +406,11 @@ impl Workspace {
         if ui.input(|i| !i.events.is_empty()) {
             self.active_at = (Instant::now(), SystemTime::now());
         }
-        if self.storage.is_some() || self.wipe.holds_secrets() {
+        let holds = self.storage.is_some() || self.wipe.holds_secrets();
+        if let Some(screen_lock) = &self.screen_lock {
+            screen_lock.arm(holds);
+        }
+        if holds {
             let left = self.lock_after.saturating_sub(self.active_at.0.elapsed());
             ui.ctx().request_repaint_after(left);
         }

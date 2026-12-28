@@ -2,13 +2,16 @@
 
 use std::fs;
 use std::path::PathBuf;
-use std::sync::LazyLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock};
+use std::time::{Duration, Instant};
 
 use egui::{Key, ThemePreference};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use ssh_manager::cli::Target;
 use ssh_manager::prefs::{Language, Prefs, Profile};
+use ssh_manager::screen_lock::ScreenLock;
 use ssh_manager::session::Session;
 use ssh_manager::storage::{Appearance, Certificate, Exception, Storage};
 use ssh_manager::workspace::Workspace;
@@ -256,6 +259,41 @@ fn the_vault_locks_when_idle() {
     harness.key_press(Key::Enter);
     harness.run();
     assert!(harness.state().storage.is_some());
+}
+
+/// 1I.2: locking the screen locks the vault, also with time to spare.
+#[test]
+fn the_vault_locks_with_the_screen() {
+    let dir = Dir::new("screen");
+    let mut harness = workspace(&dir);
+    let locked = Arc::new(AtomicBool::new(false));
+    let state = locked.clone();
+    harness.state_mut().screen_lock = Some(ScreenLock::new(
+        move || Some(state.load(Ordering::SeqCst)),
+        Duration::from_millis(5),
+        || {},
+    ));
+    harness.run();
+    type_into(&mut harness, &PASSWORD);
+    harness.key_press(Key::Tab);
+    harness.run();
+    type_into(&mut harness, &PASSWORD);
+    harness.get_by_label("Create").click();
+    harness.run();
+    std::thread::sleep(Duration::from_millis(50));
+    harness.run_steps(2);
+    assert!(
+        harness.state().storage.is_some(),
+        "the screen is not locked"
+    );
+    locked.store(true, Ordering::SeqCst);
+    let end = Instant::now() + Duration::from_secs(10);
+    while harness.state().storage.is_some() {
+        assert!(Instant::now() < end, "not locked");
+        std::thread::sleep(Duration::from_millis(5));
+        harness.step();
+    }
+    assert!(harness.state().gate.is_some());
 }
 
 /// 1I.3: not on the same drive.
