@@ -252,7 +252,7 @@ fn shown(environment: &Environment, depth: usize) -> Option<&Shown> {
 }
 
 /// `[user@]host[:port]`, with brackets around an IPv6 address with a port.
-fn jump_target(text: &str) -> Option<Target> {
+pub(crate) fn jump_target(text: &str) -> Option<Target> {
     let text = text.trim().trim_start_matches("ssh://");
     let mut target = destination_of(text)?;
     let host = target.host.clone();

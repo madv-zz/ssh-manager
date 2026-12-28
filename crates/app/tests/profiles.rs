@@ -15,8 +15,10 @@ use egui_kittest::kittest::Queryable;
 use linesender::Vendor;
 use ssh_manager::cli::{Listed, Target};
 use ssh_manager::imported::SavedHost;
+use ssh_manager::prefs::Language;
 use ssh_manager::profiles::{HostProfile, Shown};
 use ssh_manager::resolve::{Environment, Plan, plan};
+use ssh_manager::review::{host_items, warn_profiles};
 use ssh_manager::session::{Event, Session};
 use ssh_manager::sidebar::from_ssh_config;
 use ssh_manager::storage::{Storage, StoredKey, StoredPassword};
@@ -424,4 +426,40 @@ fn a_shared_list_says_which_profile_it_picks_and_does_not_outdo_its_device() {
         let state = harness.state();
         assert_eq!(state.tabs[state.active].view.lines.vendor, vendor, "{name}");
     }
+}
+
+/// A jump host named by a shared list is matched by its address, so the review
+/// says which profile it would get and "accept all" leaves the change.
+#[test]
+fn a_shared_list_says_which_profile_its_jump_hosts_get() {
+    let profiles = [profile("switches", "sw-*", "alice", "lab", "")];
+    let host = |jump: &str| sync::Host {
+        id: "1".to_owned(),
+        name: "router".to_owned(),
+        address: "router.example.com".to_owned(),
+        port: 22,
+        jump: Some(jump.to_owned()),
+        ..sync::Host::default()
+    };
+    let texts = Language::English.texts();
+    let warned = |jump: &str| {
+        let changes = [sync::Change {
+            old: None,
+            new: Some(host(jump)),
+            warnings: Vec::new(),
+        }];
+        let mut items = host_items(&changes, texts);
+        warn_profiles(&mut items, &changes, &profiles, texts);
+        items.pop().expect("item").warnings
+    };
+    assert_eq!(
+        warned("sw-1.example.com"),
+        ["profile switches for jump host sw-1.example.com: user alice, key lab"]
+    );
+    // The user the list names goes first; the key is still the profile's.
+    assert_eq!(
+        warned("gate.example.com,bob@sw-2.example.com:2200"),
+        ["profile switches for jump host sw-2.example.com: key lab"]
+    );
+    assert!(warned("gate.example.com").is_empty());
 }

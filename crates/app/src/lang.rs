@@ -632,4 +632,5 @@ texts! {
     review_profile_user: "user {}", "gebruiker {}";
     review_profile_key: "key {}", "sleutel {}";
     encryption: "Encryption: {} (key exchange {})", "Versleuteling: {} (sleuteluitwisseling {})";
+    review_profile_jump: "profile {} for jump host {}: {}", "profiel {} voor jump host {}: {}";
 }

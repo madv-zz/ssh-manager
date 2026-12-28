@@ -18,6 +18,7 @@ use sync::{Change, Host, Warning};
 use crate::lang::{Texts, fill};
 use crate::netbox_source;
 use crate::profiles::{self, HostProfile};
+use crate::resolve;
 
 /// Characters on one line; longer values go on below.
 const LINE: usize = 72;
@@ -329,9 +330,10 @@ pub fn host_items(changes: &[Change], texts: &Texts) -> Vec<Item> {
 }
 
 /// Say of every new or changed host of a shared list which user and key a
-/// profile of the user would give it. The list chooses the names and tags that
-/// profiles go by, so such a change is never accepted in bulk. `items` are those
-/// of [`host_items`] for the same changes.
+/// profile of the user would give it, and give each of its jump hosts. The list
+/// chooses the names, addresses and tags that profiles go by, so such a change is
+/// never accepted in bulk. `items` are those of [`host_items`] for the same
+/// changes.
 pub fn warn_profiles(
     items: &mut [Item],
     changes: &[Change],
@@ -347,19 +349,36 @@ pub fn warn_profiles(
         for (name, user, key) in profiles::choosing(profiles, &known, &entry.tag) {
             // The user the list names goes before that of a profile.
             let user = user.filter(|_| host.user.is_none());
-            let given: Vec<String> = [
-                user.map(|user| fill(texts.review_profile_user, &[user])),
-                key.map(|key| fill(texts.review_profile_key, &[key])),
-            ]
-            .into_iter()
-            .flatten()
-            .collect();
-            if !given.is_empty() {
-                let text = fill(texts.review_profile, &[name, &given.join(", ")]);
+            if let Some(given) = given(user, key, texts) {
+                let text = fill(texts.review_profile, &[name, &given]);
                 item.warnings.push(text);
             }
         }
+        // A jump host has only its address: no name or tag of the list.
+        let jumps = host.jump.iter().flat_map(|jumps| jumps.split(','));
+        for jump in jumps.filter_map(resolve::jump_target) {
+            for (name, user, key) in profiles::choosing(profiles, &[&jump.host], "") {
+                let user = user.filter(|_| jump.user.is_none());
+                if let Some(given) = given(user, key, texts) {
+                    let values = [name, &jump.host, &given];
+                    let text = fill(texts.review_profile_jump, &values);
+                    item.warnings.push(text);
+                }
+            }
+        }
     }
+}
+
+/// What a profile gives, as text; `None` when it gives nothing.
+fn given(user: Option<&str>, key: Option<&str>, texts: &Texts) -> Option<String> {
+    let given: Vec<String> = [
+        user.map(|user| fill(texts.review_profile_user, &[user])),
+        key.map(|key| fill(texts.review_profile_key, &[key])),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    (!given.is_empty()).then(|| given.join(", "))
 }
 
 /// The warned changes that are compared with what this change takes away, by
