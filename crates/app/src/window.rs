@@ -16,6 +16,7 @@ use crate::multi::{Member, Sent};
 use crate::prefs::Prefs;
 use crate::session::{Event, Session};
 use crate::storage::{Data, StoredPassword};
+use crate::tunnel_window::Tunnels;
 use crate::{input, mouse, view};
 
 pub const SCROLLBACK: usize = 10_000;
@@ -71,6 +72,7 @@ pub struct View {
     pub lines: LinePanel,
     /// The file window of this session, when open.
     pub files: Option<Box<FilesWindow>>,
+    pub tunnels: Tunnels,
     /// The destination is a VNC or Remote Desktop screen: nothing typed for
     /// terminals goes there.
     pub screen: bool,
@@ -134,6 +136,7 @@ impl Default for View {
             ended: false,
             lines: LinePanel::default(),
             files: None,
+            tunnels: Tunnels::default(),
             screen: false,
             #[cfg(feature = "rdp")]
             desktop: None,
@@ -326,7 +329,10 @@ impl View {
             self.ask(ui);
         } else if self.to_paste.is_some() {
             self.confirm_paste(ui);
-        } else if self.screen_asking() || self.files.as_ref().is_some_and(|files| files.asking()) {
+        } else if self.screen_asking()
+            || self.tunnels.asking()
+            || self.files.as_ref().is_some_and(|files| files.asking())
+        {
         } else if self.pointer.has_keys || self.search.is_some() {
             self.keyboard(ui);
         }
@@ -570,7 +576,9 @@ impl View {
                         answer,
                     });
                 }
+                Event::Tunnels(link) => self.tunnels.connected(link),
                 Event::Closed(reason) => {
+                    self.tunnels.ended();
                     self.status = fill(self.prefs.texts().press_enter, &[&reason]);
                     self.question = None;
                     self.ended = true;

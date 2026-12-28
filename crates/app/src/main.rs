@@ -8,6 +8,7 @@ use ssh_manager::resolve::Environment;
 use ssh_manager::session::Session;
 use ssh_manager::sidebar;
 use ssh_manager::storage::{self, Appearance};
+use ssh_manager::tunnels::X11;
 use ssh_manager::window::View;
 use ssh_manager::wipe::{self, Places};
 use ssh_manager::workspace::{Tab, Workspace, tag_of};
@@ -108,7 +109,8 @@ fn run(start: Start) -> ExitCode {
                 vnc_exceptions: extras.vnc_exceptions,
                 ..surroundings.clone()
             };
-            Session::start(target.clone(), surroundings, (80, 24), move || {
+            let x11 = X11::asked(extras.x11);
+            Session::start_with_x11(target.clone(), surroundings, (80, 24), x11, move || {
                 wake.request_repaint();
             })
         }));

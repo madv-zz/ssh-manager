@@ -50,6 +50,8 @@ pub struct Extras {
     pub passwords: Vec<StoredPassword>,
     pub exceptions: Vec<Exception>,
     pub vnc_exceptions: Vec<Exception>,
+    /// Only for a tab the user connected again with X11 forwarding.
+    pub x11: bool,
 }
 
 /// Starts a session for a target; tests use one that only records.
@@ -176,6 +178,10 @@ impl Workspace {
 
     /// Start the session of an ended tab again. Nothing typed is repeated.
     fn reconnect(&mut self, index: usize) {
+        self.reconnect_with(index, false);
+    }
+
+    fn reconnect_with(&mut self, index: usize, x11: bool) {
         #[cfg(feature = "rdp")]
         if let Some(view) = self.tabs.get_mut(index).map(|tab| &mut tab.view)
             && let Some(desktop) = &mut view.desktop
@@ -184,7 +190,10 @@ impl Workspace {
             view.ended = false;
             return;
         }
-        let extras = self.extras();
+        let extras = Extras {
+            x11,
+            ..self.extras()
+        };
         let Some(tab) = self.tabs.get_mut(index) else {
             return;
         };
@@ -192,6 +201,11 @@ impl Workspace {
         tab.view.session = Some((self.connect)(target, extras));
         tab.view.ended = false;
         tab.view.multi.off();
+        // Nothing meant for the old session goes to the new one.
+        tab.view.tunnels.ended();
+        tab.view.lines.disconnected();
+        tab.view.question = None;
+        tab.view.to_paste = None;
         // A new session gets a log of its own.
         tab.view.log = None;
         if let Some(storage) = &mut self.storage {
@@ -328,6 +342,7 @@ impl Workspace {
             let texts = self.prefs.texts();
             self.dirty |= self.keys.show(ui, storage, texts);
         }
+        self.show_tunnels(ui);
         self.show_commands(ui);
         self.show_logs(ui);
         self.show_import(ui);
@@ -344,6 +359,17 @@ impl Workspace {
             self.lock();
         }
         self.store();
+    }
+
+    fn show_tunnels(&mut self, ui: &Ui) {
+        let texts = self.prefs.texts();
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        tab.view.tunnels.show(ui, &tab.title, texts);
+        if std::mem::take(&mut tab.view.tunnels.x11_wanted) {
+            self.reconnect_with(self.active, true);
+        }
     }
 
     /// Lock after a time without input, or after the computer slept.
@@ -380,6 +406,7 @@ impl Workspace {
         for tab in &mut self.tabs {
             tab.view.multi.off();
             tab.view.release_screen();
+            tab.view.tunnels.lock();
             #[cfg(feature = "rdp")]
             if let Some(desktop) = &mut tab.view.desktop {
                 desktop.forget();
@@ -467,6 +494,7 @@ impl Workspace {
 
     pub(crate) fn extras(&self) -> Extras {
         Extras {
+            x11: false,
             language: self.prefs.language,
             keys: self
                 .storage
@@ -757,7 +785,8 @@ impl Workspace {
                     let files = tab.view.files.as_ref().is_some_and(|f| f.asking());
                     let asking = tab.view.question.is_some() || tab.view.screen_asking();
                     let mark = if asking || files { "? " } else { "" };
-                    let mut title = RichText::new(format!("{mark}{}", tab.title));
+                    let tunnels = tab.view.tunnels.mark(texts);
+                    let mut title = RichText::new(format!("{mark}{}{tunnels}", tab.title));
                     if tab.production {
                         title = title.color(Color32::WHITE).background_color(PRODUCTION);
                     }
@@ -794,6 +823,16 @@ impl Workspace {
                         Some(_) => None,
                         None => Some(Box::new(FilesWindow::open(opener))),
                     };
+                }
+                // Only SSH has files, and only SSH has tunnels.
+                if let Some(tab) = self.tabs.get_mut(self.active)
+                    && tab.view.session.as_ref().is_some_and(|s| s.files.is_some())
+                    && !tab.view.ended
+                    && ui
+                        .selectable_label(tab.view.tunnels.open, texts.tunnels)
+                        .clicked()
+                {
+                    tab.view.tunnels.open = !tab.view.tunnels.open;
                 }
                 self.pane_buttons(ui);
             });

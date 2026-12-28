@@ -41,6 +41,8 @@ pub mod shared_window;
 pub mod sidebar;
 pub mod snippets;
 pub mod storage;
+pub mod tunnel_window;
+pub mod tunnels;
 mod view;
 pub mod vnc_address;
 #[cfg(feature = "vnc")]

@@ -13,6 +13,7 @@ use crate::date;
 use crate::lang::fill;
 use crate::prefs::Language;
 use crate::storage::{Exception, StoredKey, StoredPassword};
+use crate::tunnels::{self, Configured};
 
 const MAX_JUMPS: usize = 8;
 
@@ -90,6 +91,8 @@ pub struct Plan {
     pub proxy_command: Option<String>,
     /// Options in the configuration that this program does not apply.
     pub unused: Vec<String>,
+    /// The forwards of the destination; none is started by itself.
+    pub forwards: Vec<Configured>,
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -137,9 +140,9 @@ pub fn plan(
         .map(|command| command_line(&command, &hops[0], environment.language))
         .transpose()?;
 
-    let notes = config
-        .lookup(&target.host, target.user.as_deref(), target.port)
-        .notes;
+    let settings = config.lookup(&target.host, target.user.as_deref(), target.port);
+    let forwards = tunnels::configured(&settings);
+    let notes = settings.notes;
     let mut pending = pending.into_inner();
     if let Some(command) = &proxy
         && !approved.contains(command)
@@ -157,6 +160,7 @@ pub fn plan(
         }
     }
     Ok(Plan {
+        forwards,
         unused,
         hops,
         proxy_command: proxy,

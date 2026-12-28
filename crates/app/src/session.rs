@@ -21,6 +21,7 @@ use crate::lang::{Texts, fill};
 use crate::remote;
 use crate::resolve::{self, Environment, Hop, Plan, Problem};
 use crate::storage::StoredPassword;
+use crate::tunnels::{self, Configured, X11, X11State};
 use crate::vnc_address;
 use ssh::keygen;
 
@@ -53,6 +54,8 @@ pub enum Event {
     /// A typed password that worked and was asked to be remembered.
     Remember(StoredPassword),
     Output(Vec<u8>),
+    /// The forwards of the configuration and the state of X11.
+    Tunnels(Box<tunnels::Link>),
     /// From a VNC session, for its pane.
     #[cfg(feature = "vnc")]
     Vnc(crate::vnc_session::Message),
@@ -78,6 +81,17 @@ impl Session {
         target: Target,
         environment: Environment,
         size: (u32, u32),
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> Self {
+        Self::start_with_x11(target, environment, size, X11::Off, wake)
+    }
+
+    /// Like [`Session::start`]; an SSH shell then forwards X11 as `x11` says.
+    pub fn start_with_x11(
+        target: Target,
+        environment: Environment,
+        size: (u32, u32),
+        x11: X11,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> Self {
         // Bounded: a flood of output waits for the window instead of piling up.
@@ -127,7 +141,9 @@ impl Session {
                             )
                             .await
                         }
-                        None => run(target, &environment, size, input, files_out, report).await,
+                        None => {
+                            run(target, &environment, size, input, files_out, x11, report).await
+                        }
                     }
                 }),
                 Err(error) => Err(error.to_string()),
@@ -189,18 +205,34 @@ async fn run(
     mut size: watch::Receiver<(u32, u32)>,
     mut input: mpsc::UnboundedReceiver<Vec<u8>>,
     files: mpsc::UnboundedReceiver<files::Link>,
+    x11: X11,
     report: Report,
 ) -> Result<(), String> {
     let texts = environment.language.texts();
-    let mut chain = connect_chain(&target, environment, &report).await?;
-    let Some(connection) = chain.last() else {
+    let (mut chain, forwards) = connect_with_forwards(&target, environment, &report).await?;
+    let Some(connection) = chain.pop() else {
         return Err(texts.nothing_to_connect.to_owned());
     };
+    // Shared with the tunnels while they run.
+    let connection = Arc::new(connection);
     let (columns, rows) = *size.borrow_and_update();
-    let (mut reader, writer) = connection
-        .shell(columns, rows)
+    let (mut reader, writer, forwarding, x11) = tunnels::shell(&connection, columns, rows, x11)
         .await
         .map_err(|error| explain(&target.host, error, &Refusal::default(), texts))?;
+    let said = match x11 {
+        X11State::Off => None,
+        X11State::On => Some(texts.x11_on),
+        X11State::Refused => Some(texts.x11_refused),
+        X11State::NoServer => Some(texts.x11_no_server),
+    };
+    if let Some(said) = said {
+        let text = format!("\x1b[33m{said}\x1b[0m\r\n");
+        report.send(Event::Output(text.into_bytes())).await;
+    }
+    let (mut tunnels, link) = tunnels::Service::new(forwards, x11);
+    if let Some(link) = link {
+        report.send(Event::Tunnels(Box::new(link))).await;
+    }
 
     // Sending runs beside receiving, so that a busy screen does not hold back
     // a key press such as Ctrl+C.
@@ -240,12 +272,18 @@ async fn run(
     let mut files = files::Service::new(files);
     tokio::select! {
         () = showing => {}
-        () = files.serve(connection, &report.wake) => {}
+        () = files.serve(&connection, &report.wake) => {}
+        () = tunnels.serve(&connection, &*report.wake) => {}
     }
     sending.abort();
     // Running transfers are cancelled while the connection still stands.
     files.finish().await;
+    tunnels.finish().await;
+    drop(forwarding);
     // Tell each server, the destination first.
+    if let Some(connection) = Arc::into_inner(connection) {
+        let _ = connection.close().await;
+    }
     while let Some(connection) = chain.pop() {
         let _ = connection.close().await;
     }
@@ -259,6 +297,17 @@ pub(crate) async fn connect_chain(
     environment: &Environment,
     report: &Report,
 ) -> Result<Vec<Connection>, String> {
+    let (chain, _) = connect_with_forwards(target, environment, report).await?;
+    Ok(chain)
+}
+
+/// As [`connect_chain`], with the forwards the configuration has for the
+/// destination.
+async fn connect_with_forwards(
+    target: &Target,
+    environment: &Environment,
+    report: &Report,
+) -> Result<(Vec<Connection>, Vec<Configured>), String> {
     let texts = environment.language.texts();
     let plan = approved_plan(target, environment, report).await?;
     if !plan.unused.is_empty() {
@@ -294,7 +343,7 @@ pub(crate) async fn connect_chain(
         login(&mut connection, hop, report, texts).await?;
         chain.push(connection);
     }
-    Ok(chain)
+    Ok((chain, plan.forwards))
 }
 
 /// Ask about every command the configuration wants to run, one by one.
