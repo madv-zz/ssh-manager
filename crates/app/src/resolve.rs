@@ -247,14 +247,7 @@ fn hop(environment: &Environment, target: &Target, settings: &Settings) -> Hop {
         .clone()
         .unwrap_or_else(|| environment.local_user.clone());
     let home = &environment.home;
-    let path = |text: &str| {
-        let text = text
-            .replace("%d", &home.to_string_lossy())
-            .replace("%h", &host)
-            .replace("%r", &user)
-            .replace("%u", &environment.local_user);
-        PathBuf::from(expand_home(&text, home))
-    };
+    let path = |text: &str| expand(text, environment, &host, &user);
 
     let identity_files: Vec<PathBuf> = if let Some(key) = &target.key {
         vec![key.clone()]
@@ -267,20 +260,18 @@ fn hop(environment: &Environment, target: &Target, settings: &Settings) -> Hop {
     } else {
         settings.identity_files.iter().map(|f| path(f)).collect()
     };
-    let agent = match settings.identity_agent.as_deref() {
-        Some("none") => None,
-        Some("SSH_AUTH_SOCK") | None => environment.agent.clone(),
-        Some(socket) => Some(path(socket).to_string_lossy().into_owned()),
-    };
+    let agent = agent_address(
+        settings.identity_agent.as_deref(),
+        environment.agent.as_deref(),
+        cfg!(windows),
+    )
+    .map(|socket| match settings.identity_agent.as_deref() {
+        // Only a path written in the configuration has `%` fields and `~`.
+        None | Some("SSH_AUTH_SOCK") => socket,
+        Some(_) => path(&socket).to_string_lossy().into_owned(),
+    });
 
-    let files: Vec<PathBuf> = if settings.known_hosts_files.is_empty() {
-        ["known_hosts", "known_hosts2"]
-            .iter()
-            .map(|name| home.join(".ssh").join(name))
-            .collect()
-    } else {
-        settings.known_hosts_files.iter().map(|f| path(f)).collect()
-    };
+    let files = known_hosts_files(environment, &host, &user, settings);
     let known_as = match &settings.host_key_alias {
         // An alias is looked up as written, whatever the port.
         Some(alias) => (alias.clone(), 22),
@@ -322,6 +313,88 @@ fn hop(environment: &Environment, target: &Target, settings: &Settings) -> Hop {
             .cloned()
             .collect(),
     }
+}
+
+/// Stands for `PuTTY`'s agent, which has no socket to name.
+pub const PAGEANT: &str = "pageant";
+
+/// The agent to use. On Windows, where `SSH_AUTH_SOCK` is usually not set,
+/// Pageant is asked when nothing else is named.
+pub fn agent_address(
+    configured: Option<&str>,
+    environment: Option<&str>,
+    windows: bool,
+) -> Option<String> {
+    match configured {
+        Some("none") => None,
+        Some("SSH_AUTH_SOCK") | None => environment
+            .map(str::to_owned)
+            .or_else(|| windows.then(|| PAGEANT.to_owned())),
+        Some(socket) => Some(socket.to_owned()),
+    }
+}
+
+/// A file name from the configuration with its `%` fields filled in.
+fn expand(text: &str, environment: &Environment, host: &str, user: &str) -> PathBuf {
+    let home = &environment.home;
+    let text = text
+        .replace("%d", &home.to_string_lossy())
+        .replace("%h", host)
+        .replace("%r", user)
+        .replace("%u", &environment.local_user);
+    PathBuf::from(expand_home(&text, home))
+}
+
+fn known_hosts_files(
+    environment: &Environment,
+    host: &str,
+    user: &str,
+    settings: &Settings,
+) -> Vec<PathBuf> {
+    if settings.known_hosts_files.is_empty() {
+        ["known_hosts", "known_hosts2"]
+            .iter()
+            .map(|name| environment.home.join(".ssh").join(name))
+            .collect()
+    } else {
+        settings
+            .known_hosts_files
+            .iter()
+            .map(|file| expand(file, environment, host, user))
+            .collect()
+    }
+}
+
+/// Every `known_hosts` file that a connection to one of `hosts` could read:
+/// those of each host here, and of each host the SSH configuration names, as
+/// an alias may lead to the same machine. No command is run for this.
+pub fn every_known_hosts_file(environment: &Environment, hosts: &[&str]) -> Vec<PathBuf> {
+    let exec = |_: &str| None;
+    let config = Config {
+        file: environment.home.join(".ssh").join("config"),
+        context: Context {
+            home: environment.home.clone(),
+            local_user: environment.local_user.clone(),
+        },
+        exec: &exec,
+    };
+    let mut files = known_hosts_files(environment, "", "", &Settings::default());
+    let mut add = |name: &str, settings: &Settings| {
+        let host = settings.host_name.as_deref().unwrap_or(name);
+        let user = settings.user.as_deref().unwrap_or(&environment.local_user);
+        for file in known_hosts_files(environment, host, user, settings) {
+            if !files.contains(&file) {
+                files.push(file);
+            }
+        }
+    };
+    for (name, _, settings) in config.hosts() {
+        add(&name, &settings);
+    }
+    for host in hosts {
+        add(host, &config.lookup(host, None, None));
+    }
+    files
 }
 
 /// Old algorithms the user's own configuration names for this host.

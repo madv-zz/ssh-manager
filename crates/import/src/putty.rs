@@ -87,7 +87,7 @@ fn section(key: &str) -> Option<String> {
 }
 
 /// `PuTTY` writes awkward bytes in session names as `%XX`.
-fn unescape_name(name: &str) -> String {
+pub(crate) fn unescape_name(name: &str) -> String {
     let mut bytes = Vec::with_capacity(name.len());
     let mut rest = name.as_bytes();
     while let Some((&first, tail)) = rest.split_first() {
@@ -110,7 +110,7 @@ fn unescape_name(name: &str) -> String {
 }
 
 /// `"name"="text"` or `"name"=dword:0000001f`. Other value types are not used.
-fn assignment(line: &str) -> Option<(String, String)> {
+pub(crate) fn assignment(line: &str) -> Option<(String, String)> {
     let (name, rest) = quoted(line)?;
     let rest = rest.strip_prefix('=')?;
     if let Some(hex) = rest.strip_prefix("dword:") {

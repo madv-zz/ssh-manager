@@ -19,6 +19,7 @@ mod desktop_link;
 pub mod files;
 pub mod files_window;
 pub mod gate;
+pub mod host_keys;
 pub mod import_window;
 pub mod imported;
 pub mod input;

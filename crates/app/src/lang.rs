@@ -195,7 +195,7 @@ texts! {
     unsafe_name: "The host or user name has characters that are not safe in a command.", "De host- of gebruikersnaam bevat tekens die niet veilig zijn in een commando.";
     import_hosts: "Import hosts", "Hosts importeren";
     import_title: "Import from another program", "Uit een ander programma importeren";
-    import_explain: "PuTTY (.reg file, or the sessions folder), MobaXterm (.mxtsessions or .ini), Xshell (.xsh file, or a folder of them). Passwords are not taken over and no key file is opened. You see the result before anything is stored.", "PuTTY (.reg-bestand of de sessiemap), MobaXterm (.mxtsessions of .ini), Xshell (.xsh-bestand of een map daarvan). Wachtwoorden worden niet overgenomen en er wordt geen sleutelbestand geopend. Je ziet het resultaat voordat er iets wordt opgeslagen.";
+    import_explain: "PuTTY (.reg file, the sessions folder or sshhostkeys), MobaXterm (.mxtsessions or .ini), Xshell (.xsh file, or a folder of them). Passwords are not taken over and no key file is opened. You see the result before anything is stored.", "PuTTY (.reg-bestand, de sessiemap of sshhostkeys), MobaXterm (.mxtsessions of .ini), Xshell (.xsh-bestand of een map daarvan). Wachtwoorden worden niet overgenomen en er wordt geen sleutelbestand geopend. Je ziet het resultaat voordat er iets wordt opgeslagen.";
     import_path: "path of the file or folder", "pad van het bestand of de map";
     import_read: "Show what is in it", "Laat zien wat erin zit";
     import_reading: "Reading…", "Bezig met lezen…";
@@ -222,6 +222,14 @@ texts! {
     import_store: "Import {} hosts", "{} hosts importeren";
     import_local: "Read PuTTY on this computer", "PuTTY op deze computer lezen";
     import_no_putty: "No PuTTY data found on this computer.", "Geen PuTTY-gegevens gevonden op deze computer.";
+    import_keys: "Host keys PuTTY had accepted: {}. New: {}.", "Hostsleutels die PuTTY had geaccepteerd: {}. Nieuw: {}.";
+    import_keys_warning: "A trusted key means this program connects to that host without asking. Only trust them if you trust where they come from.", "Bij een vertrouwde sleutel verbindt dit programma met die host zonder te vragen. Vertrouw ze alleen als je de herkomst vertrouwt.";
+    import_key_new: "new", "nieuw";
+    import_key_known: "already trusted", "al vertrouwd";
+    import_key_conflict: "DIFFERS from another key for this host; not taken over", "WIJKT AF van een andere sleutel voor deze host; niet overgenomen";
+    import_key_revoked: "REVOKED; not taken over", "INGETROKKEN; niet overgenomen";
+    import_trust: "Trust {} host keys", "{} hostsleutels vertrouwen";
+    import_trusted: "Host keys trusted: {}.", "Hostsleutels vertrouwd: {}.";
     import_stored: "Imported: {}.", "Geïmporteerd: {}.";
     files: "Files", "Bestanden";
     files_title: "Files on {}", "Bestanden op {}";

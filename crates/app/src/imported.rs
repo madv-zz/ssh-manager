@@ -10,7 +10,10 @@ use std::fs;
 use std::io::Read;
 use std::path::Path;
 
-use import::{Dropped, Import, MAX_FILE, MAX_SESSIONS, Session, Target, mobaxterm, putty, xshell};
+use import::hostkeys::{self, HostKey, HostKeys};
+use import::{
+    Dropped, Import, MAX_FILE, MAX_SESSIONS, Session, Skipped, Target, mobaxterm, putty, xshell,
+};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
@@ -55,7 +58,7 @@ pub enum Failure {
     UnknownFormat,
     /// An `.xts` file is a zip, which is not unpacked here.
     Zipped,
-    /// No `PuTTY` data on this computer.
+    /// No sessions or host keys of `PuTTY` on this computer.
     NoPutty,
 }
 
@@ -78,12 +81,23 @@ pub enum Why {
 pub struct Found {
     pub sessions: Vec<Session>,
     pub skipped: Vec<(String, Why)>,
+    /// Keys `PuTTY` had accepted; nothing is trusted by finding them.
+    pub host_keys: Vec<HostKey>,
 }
 
 impl Found {
     pub(crate) fn take(&mut self, import: Import) -> Result<(), Failure> {
         self.sessions.extend(import.sessions);
-        for skipped in import.skipped {
+        self.take_skipped(import.skipped)
+    }
+
+    pub(crate) fn take_keys(&mut self, found: HostKeys) -> Result<(), Failure> {
+        self.host_keys.extend(found.keys);
+        self.take_skipped(found.skipped)
+    }
+
+    fn take_skipped(&mut self, entries: Vec<Skipped>) -> Result<(), Failure> {
+        for skipped in entries {
             let why = match skipped.reason {
                 import::Reason::Unsupported => Why::Unsupported,
                 import::Reason::Invalid => Why::Invalid,
@@ -99,7 +113,9 @@ impl Found {
     }
 
     fn check(&self) -> Result<(), Failure> {
-        if self.sessions.len() + self.skipped.len() > MAX_SESSIONS {
+        if self.sessions.len() + self.skipped.len() > MAX_SESSIONS
+            || self.host_keys.len() > MAX_SESSIONS
+        {
             return Err(Failure::TooMany);
         }
         Ok(())
@@ -124,7 +140,7 @@ pub fn read(path: &Path) -> Result<Found, Failure> {
     } else {
         let bytes = contents(path)?;
         let name = path.file_name().unwrap_or_default().to_string_lossy();
-        found.take(parse(&name, &name, &bytes)?)?;
+        parse(&name, &name, &bytes)?.add_to(&mut found)?;
     }
     Ok(found)
 }
@@ -155,22 +171,52 @@ fn contents(path: &Path) -> Result<Zeroizing<Vec<u8>>, Failure> {
 
 /// The kind of file follows from its name. `below` is the path below the chosen
 /// folder, which gives an Xshell session its folder.
-fn parse(name: &str, below: &str, bytes: &[u8]) -> Result<Import, Failure> {
+fn parse(name: &str, below: &str, bytes: &[u8]) -> Result<Parsed, Failure> {
     let extension = name
         .rsplit_once('.')
         .map(|(_, extension)| extension.to_ascii_lowercase());
+    if name == "sshhostkeys" {
+        return Ok(Parsed {
+            sessions: Import::default(),
+            keys: hostkeys::file(bytes).map_err(failure)?,
+        });
+    }
+    let mut keys = HostKeys::default();
     let parsed = match extension.as_deref() {
-        Some("reg") => putty::reg(bytes),
+        Some("reg") => {
+            keys = hostkeys::reg(bytes).map_err(failure)?;
+            putty::reg(bytes)
+        }
         Some("mxtsessions" | "ini") => mobaxterm::mxtsessions(bytes),
         Some("xsh") => xshell::xsh(below, bytes),
         Some("xts") => return Err(Failure::Zipped),
         _ => putty::session_file(name, bytes),
     };
-    parsed.map_err(|error| match error {
+    Ok(Parsed {
+        sessions: parsed.map_err(failure)?,
+        keys,
+    })
+}
+
+/// What one file holds.
+struct Parsed {
+    sessions: Import,
+    keys: HostKeys,
+}
+
+impl Parsed {
+    fn add_to(self, found: &mut Found) -> Result<(), Failure> {
+        found.take(self.sessions)?;
+        found.take_keys(self.keys)
+    }
+}
+
+fn failure(error: import::Error) -> Failure {
+    match error {
         import::Error::TooLarge => Failure::TooLarge,
         import::Error::TooManySessions => Failure::TooMany,
         import::Error::NotThisFormat => Failure::UnknownFormat,
-    })
+    }
 }
 
 fn folder(root: &Path, found: &mut Found) -> Result<(), Failure> {
@@ -220,7 +266,7 @@ fn folder(root: &Path, found: &mut Found) -> Result<(), Failure> {
                     parse(&name, &below, &bytes)
                 });
                 match parsed {
-                    Ok(import) => found.take(import)?,
+                    Ok(parsed) => parsed.add_to(found)?,
                     Err(Failure::TooMany) => return Err(Failure::TooMany),
                     Err(Failure::TooLarge) => found.skip(&below, Why::TooLarge)?,
                     Err(Failure::Unreadable) => found.skip(&below, Why::Unreadable)?,

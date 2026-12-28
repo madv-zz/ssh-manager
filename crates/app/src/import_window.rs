@@ -8,7 +8,8 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use egui::{Label, RichText, ScrollArea, TextEdit, Ui, Window};
 use import::Dropped;
 
-use crate::imported::{self, Failure, Found, Preview, SavedHost, Why};
+use crate::host_keys::{self, Offered, Standing};
+use crate::imported::{self, Failure, Preview, SavedHost, Why};
 use crate::lang::{Texts, fill};
 use crate::putty_local;
 use crate::resolve::Environment;
@@ -19,10 +20,35 @@ use crate::storage::Data;
 enum State {
     #[default]
     Choosing,
-    Reading(Receiver<Result<Found, Failure>>),
-    Looking(Preview, Vec<Row>),
+    Reading(Receiver<Result<Read, Failure>>),
+    Looking(Box<Looking>),
     Failed(Failure),
-    Stored(usize),
+    /// What was done, when nothing is left to decide.
+    Stored(Vec<String>),
+}
+
+/// What the reading thread brings back.
+struct Read {
+    found: imported::Found,
+    keys: Vec<Offered>,
+}
+
+#[derive(Default)]
+struct Looking {
+    preview: Preview,
+    rows: Vec<Row>,
+    keys: Vec<Offered>,
+    /// What was stored so far; hosts and host keys are decided apart.
+    done: Vec<String>,
+}
+
+impl Looking {
+    fn new_keys(&self) -> usize {
+        self.keys
+            .iter()
+            .filter(|k| k.standing == Standing::New)
+            .count()
+    }
 }
 
 /// One line of the preview; an index into its hosts or skipped entries.
@@ -60,7 +86,7 @@ impl ImportWindow {
     }
 
     /// `known` are the hosts that do not come from an import. Returns true when
-    /// hosts were added.
+    /// hosts or host keys were added.
     pub fn show(&mut self, ui: &Ui, data: &mut Data, known: &[HostEntry], texts: &Texts) -> bool {
         self.receive(data, known);
         let mut open = self.open;
@@ -86,31 +112,44 @@ impl ImportWindow {
             // The thread ended without an answer.
             Err(TryRecvError::Disconnected) => State::Failed(Failure::Unreadable),
             Ok(Err(failure)) => State::Failed(failure),
-            Ok(Ok(found)) => {
+            Ok(Ok(Read { found, keys })) => {
                 let names = known.iter().map(|h| h.name.as_str());
                 let preview = imported::preview(found, names, &data.imported);
                 let rows = rows(&preview);
-                State::Looking(preview, rows)
+                State::Looking(Box::new(Looking {
+                    preview,
+                    rows,
+                    keys,
+                    done: Vec::new(),
+                }))
             }
         };
     }
 
     /// Read `path`, or what `PuTTY` has on this computer when there is none.
-    fn read(&mut self, ui: &Ui, path: Option<PathBuf>) {
-        let environment = self
+    fn read(&mut self, ui: &Ui, data: &Data, path: Option<PathBuf>) {
+        let mut environment = self
             .environment
             .clone()
             .unwrap_or_else(Environment::of_this_user);
+        environment.known_hosts.clone_from(&data.known_hosts);
         let (answer, result) = channel();
         let context = ui.ctx().clone();
         let started = std::thread::Builder::new()
             .name("import".to_owned())
             .spawn(move || {
-                // Nobody listens any more when the window was closed.
                 let read = match path {
                     Some(path) => imported::read(&path),
                     None => putty_local::read(&environment),
                 };
+                let read = read.map(|mut found| {
+                    let keys = std::mem::take(&mut found.host_keys);
+                    let (keys, unreadable) = host_keys::judge(&keys, &environment);
+                    let unreadable = unreadable.into_iter().map(|name| (name, Why::Invalid));
+                    found.skipped.extend(unreadable);
+                    Read { found, keys }
+                });
+                // Nobody listens any more when the window was closed.
                 let _ = answer.send(read);
                 context.request_repaint();
             });
@@ -141,10 +180,9 @@ impl ImportWindow {
             wanted = Some(None);
         }
         if let Some(path) = wanted {
-            self.read(ui, path);
+            self.read(ui, data, path);
         }
-        let mut store = false;
-        let mut cancel = false;
+        let (mut store, mut trust, mut cancel) = (false, false, false);
         match &self.state {
             State::Choosing => {}
             State::Reading(_) => {
@@ -153,17 +191,32 @@ impl ImportWindow {
             State::Failed(failure) => {
                 ui.colored_label(ui.visuals().error_fg_color, failed(*failure, texts));
             }
-            State::Stored(count) => {
-                ui.label(fill(texts.import_stored, &[&count.to_string()]));
+            State::Stored(done) => {
+                for line in done {
+                    ui.label(line);
+                }
             }
-            State::Looking(preview, rows) => {
-                show_preview(ui, preview, rows, texts);
+            State::Looking(looking) => {
+                for line in &looking.done {
+                    ui.label(line);
+                }
+                show_preview(ui, &looking.preview, &looking.rows, texts);
+                if !looking.keys.is_empty() {
+                    show_keys(ui, looking, texts);
+                }
                 ui.horizontal(|ui| {
-                    let count = preview.hosts.len();
+                    let count = looking.preview.hosts.len();
                     let label = fill(texts.import_store, &[&count.to_string()]);
                     store = ui
                         .add_enabled(count > 0, egui::Button::new(label))
                         .clicked();
+                    if !looking.keys.is_empty() {
+                        let count = looking.new_keys();
+                        let label = fill(texts.import_trust, &[&count.to_string()]);
+                        trust = ui
+                            .add_enabled(count > 0, egui::Button::new(label))
+                            .clicked();
+                    }
                     cancel = ui.button(texts.cancel).clicked();
                 });
             }
@@ -171,19 +224,102 @@ impl ImportWindow {
         if cancel {
             self.state = State::Choosing;
         }
-        if !store {
+        if !(store || trust) {
             return false;
         }
-        let State::Looking(preview, _) = std::mem::take(&mut self.state) else {
+        let State::Looking(mut looking) = std::mem::take(&mut self.state) else {
             return false;
         };
-        let count = preview.hosts.len();
-        let hosts = preview.hosts.into_iter().map(|p| p.host);
-        data.imported.extend(hosts.collect::<Vec<SavedHost>>());
-        data.note(format!("hosts imported: {count}"));
-        self.state = State::Stored(count);
+        if store {
+            let hosts = std::mem::take(&mut looking.preview.hosts);
+            let count = hosts.len();
+            let hosts = hosts.into_iter().map(|p| p.host);
+            data.imported.extend(hosts.collect::<Vec<SavedHost>>());
+            data.note(format!("hosts imported: {count}"));
+            looking.rows = rows(&looking.preview);
+            let done = fill(texts.import_stored, &[&count.to_string()]);
+            looking.done.push(done);
+        } else {
+            let count = trust_keys(data, &looking.keys);
+            looking.keys.clear();
+            let done = fill(texts.import_trusted, &[&count.to_string()]);
+            looking.done.push(done);
+        }
+        self.state = if looking.preview.hosts.is_empty() && looking.new_keys() == 0 {
+            State::Stored(looking.done)
+        } else {
+            State::Looking(looking)
+        };
         true
     }
+}
+
+/// Remember the new keys, and only those.
+fn trust_keys(data: &mut Data, keys: &[Offered]) -> usize {
+    // Against what was there before: two kinds of key of one host both count.
+    let before = data.known_hosts.clone();
+    let mut count = 0;
+    for key in keys.iter().filter(|k| k.still_new(&before)) {
+        if !data.known_hosts.is_empty() && !data.known_hosts.ends_with('\n') {
+            data.known_hosts.push('\n');
+        }
+        data.known_hosts.push_str(&key.line);
+        data.note(format!(
+            "host key imported: {} {}",
+            key.listed, key.fingerprint
+        ));
+        count += 1;
+    }
+    count
+}
+
+fn show_keys(ui: &mut Ui, looking: &Looking, texts: &Texts) {
+    ui.separator();
+    ui.strong(fill(
+        texts.import_keys,
+        &[
+            &looking.keys.len().to_string(),
+            &looking.new_keys().to_string(),
+        ],
+    ));
+    ui.colored_label(ui.visuals().warn_fg_color, texts.import_keys_warning);
+    // What differs from a record is seen first.
+    let mut order: Vec<&Offered> = looking.keys.iter().collect();
+    order.sort_by_key(|key| match key.standing {
+        Standing::Conflict | Standing::Revoked => 0,
+        Standing::New => 1,
+        Standing::Known => 2,
+    });
+    let height = ui.text_style_height(&egui::TextStyle::Body);
+    ScrollArea::vertical()
+        .id_salt("host keys")
+        .max_height(160.0)
+        .auto_shrink([false, true])
+        .show_rows(ui, height, order.len() * 2, |ui, visible| {
+            for row in visible {
+                let key = order[row / 2];
+                let text = if row % 2 == 0 {
+                    let standing = match key.standing {
+                        Standing::New => texts.import_key_new,
+                        Standing::Known => texts.import_key_known,
+                        Standing::Conflict => texts.import_key_conflict,
+                        Standing::Revoked => texts.import_key_revoked,
+                    };
+                    let text =
+                        RichText::new(format!("{}  {}  —  {standing}", key.listed, key.algorithm));
+                    match key.standing {
+                        Standing::Conflict | Standing::Revoked => {
+                            text.color(ui.visuals().error_fg_color)
+                        }
+                        Standing::New | Standing::Known => text,
+                    }
+                } else {
+                    RichText::new(format!("    {}", key.fingerprint)).monospace()
+                };
+                let full = text.text().to_owned();
+                ui.add(Label::new(text).truncate()).on_hover_text(full);
+            }
+        });
 }
 
 fn rows(preview: &Preview) -> Vec<Row> {
@@ -221,7 +357,7 @@ fn show_preview(ui: &mut Ui, preview: &Preview, rows: &[Row], texts: &Texts) {
     let height = ui.text_style_height(&egui::TextStyle::Body);
     // Only the visible lines are built, so a large file costs little.
     ScrollArea::vertical()
-        .max_height(300.0)
+        .max_height(200.0)
         .auto_shrink([false, true])
         .show_rows(ui, height, rows.len(), |ui, visible| {
             for row in &rows[visible] {

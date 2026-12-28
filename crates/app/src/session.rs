@@ -4,9 +4,10 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use ssh::keys::agent::AgentIdentity;
-use ssh::keys::agent::client::AgentClient;
+use ssh::keys::agent::client::{AgentClient, AgentStream};
 use ssh::keys::{self, PrivateKey, PublicKey};
 use ssh::known_hosts::{Recorded, Verdict};
 use ssh::{Connection, HostCheck};
@@ -385,6 +386,11 @@ async fn approved_plan(
     }
 }
 
+/// Long enough for an agent that asks its user first.
+const AGENT_TIMEOUT: Duration = Duration::from_secs(60);
+/// Far more than a person has; an agent is not trusted to stop by itself.
+const MAX_AGENT_KEYS: usize = 256;
+
 type Refusal = Arc<Mutex<Option<&'static str>>>;
 
 fn host_check(hop: &Hop, report: &Report, texts: &'static Texts) -> (HostCheck, Refusal) {
@@ -476,16 +482,45 @@ fn proxy(
     }
 }
 
+type Agent = AgentClient<Box<dyn AgentStream + Send + Unpin>>;
+
 #[cfg(unix)]
-async fn agent(socket: &str) -> Option<AgentClient<tokio::net::UnixStream>> {
-    AgentClient::connect_uds(socket).await.ok()
+async fn agent(address: &str) -> Option<Agent> {
+    let client = AgentClient::connect_uds(address).await.ok()?;
+    Some(client.dynamic())
 }
 
 #[cfg(windows)]
-async fn agent(
-    socket: &str,
-) -> Option<AgentClient<tokio::net::windows::named_pipe::NamedPipeClient>> {
-    AgentClient::connect_named_pipe(socket).await.ok()
+async fn agent(address: &str) -> Option<Agent> {
+    if address == resolve::PAGEANT {
+        // None when Pageant is not running.
+        let client = AgentClient::connect_pageant().await.ok()?;
+        return Some(client.dynamic());
+    }
+    let client = AgentClient::connect_named_pipe(address).await.ok()?;
+    Some(client.dynamic())
+}
+
+/// The keys an agent holds. An agent that does not answer is left alone, as
+/// the rest of the login does not need it.
+async fn identities(agent: &mut Option<Agent>) -> Vec<PublicKey> {
+    let Some(client) = agent else {
+        return Vec::new();
+    };
+    let Ok(answer) = tokio::time::timeout(AGENT_TIMEOUT, client.request_identities()).await else {
+        // Half an answer may be left in the stream.
+        *agent = None;
+        return Vec::new();
+    };
+    answer
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|identity| match identity {
+            AgentIdentity::PublicKey { key, .. } => Some(key),
+            AgentIdentity::Certificate { .. } => None,
+        })
+        .take(MAX_AGENT_KEYS)
+        .collect()
 }
 
 /// The public half of a key file, if it can be had without a passphrase.
@@ -509,14 +544,7 @@ async fn login(
         Some(socket) => agent(socket).await,
         None => None,
     };
-    let mut held: Vec<PublicKey> = Vec::new();
-    if let Some(agent) = &mut agent {
-        for identity in agent.request_identities().await.unwrap_or_default() {
-            if let AgentIdentity::PublicKey { key, .. } = identity {
-                held.push(key);
-            }
-        }
-    }
+    let held = identities(&mut agent).await;
 
     let mut last = None;
     let mut tried = Vec::new();

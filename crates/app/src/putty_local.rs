@@ -9,7 +9,7 @@ use std::path::Path;
 use crate::imported::{Failure, Found};
 use crate::resolve::Environment;
 
-/// The stored sessions.
+/// Sessions and accepted host keys.
 #[cfg(not(windows))]
 pub fn read(environment: &Environment) -> Result<Found, Failure> {
     let directory = |name: &str| environment.home.join(name);
@@ -23,11 +23,18 @@ pub fn read(environment: &Environment) -> Result<Found, Failure> {
 #[cfg(not(windows))]
 fn read_directory(root: &Path) -> Result<Found, Failure> {
     let sessions = root.join("sessions");
-    if sessions.is_dir() {
-        crate::imported::read(&sessions)
+    let keys = root.join("sshhostkeys");
+    let mut found = if sessions.is_dir() {
+        crate::imported::read(&sessions)?
     } else {
-        Ok(Found::default())
+        Found::default()
+    };
+    if keys.exists() {
+        let more = crate::imported::read(&keys)?;
+        found.host_keys = more.host_keys;
+        found.skipped.extend(more.skipped);
     }
+    Ok(found)
 }
 
 #[cfg(windows)]
@@ -36,33 +43,49 @@ pub use registry::read;
 /// `windows-registry` wraps the Windows calls; no `unsafe` of our own.
 #[cfg(windows)]
 mod registry {
+    use import::hostkeys::HostKeys;
     use import::{MAX_SESSIONS, putty};
     use windows_registry::{CURRENT_USER, Key, Type, Value};
 
     use super::{Environment, Failure, Found};
 
     const SESSIONS: &str = r"Software\SimonTatham\PuTTY\Sessions";
-    /// Values of one registry key: `PuTTY` writes some two hundred.
+    const HOST_KEYS: &str = r"Software\SimonTatham\PuTTY\SshHostKeys";
+    /// Values of one registry key: `PuTTY` writes some two hundred per
+    /// session, and one per accepted host key.
     const MAX_VALUES: usize = MAX_SESSIONS;
-    /// Bytes of one value.
+    /// Bytes of one value; a key of 16384 bits takes some 8 KiB.
     const MAX_VALUE: usize = 32 * 1024;
     const MAX_TOTAL: usize = 32 * 1024 * 1024;
 
     pub fn read(_: &Environment) -> Result<Found, Failure> {
-        let sessions = CURRENT_USER.open(SESSIONS).map_err(|_| Failure::NoPutty)?;
-        let mut total = 0;
-        let mut stored = Vec::new();
-        for name in sessions.keys().map_err(|_| Failure::Unreadable)? {
-            if stored.len() > MAX_SESSIONS {
-                return Err(Failure::TooMany);
-            }
-            let Ok(key) = sessions.open(&name) else {
-                continue;
-            };
-            stored.push((name, values(&key, &mut total)?));
+        let sessions = CURRENT_USER.open(SESSIONS).ok();
+        let keys = CURRENT_USER.open(HOST_KEYS).ok();
+        if sessions.is_none() && keys.is_none() {
+            return Err(Failure::NoPutty);
         }
+        let mut total = 0;
         let mut found = Found::default();
-        found.take(putty::stored(stored).map_err(|_| Failure::TooMany)?)?;
+        if let Some(sessions) = sessions {
+            let mut stored = Vec::new();
+            for name in sessions.keys().map_err(|_| Failure::Unreadable)? {
+                if stored.len() > MAX_SESSIONS {
+                    return Err(Failure::TooMany);
+                }
+                let Ok(key) = sessions.open(&name) else {
+                    continue;
+                };
+                stored.push((name, values(&key, &mut total)?));
+            }
+            found.take(putty::stored(stored).map_err(|_| Failure::TooMany)?)?;
+        }
+        if let Some(keys) = keys {
+            let mut host_keys = HostKeys::default();
+            for (name, value) in values(&keys, &mut total)? {
+                host_keys.add(&name, &value).map_err(|_| Failure::TooMany)?;
+            }
+            found.take_keys(host_keys)?;
+        }
         Ok(found)
     }
 

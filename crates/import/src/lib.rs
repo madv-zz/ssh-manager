@@ -4,6 +4,7 @@
 //! Every input may be hostile. Sizes are limited, unreadable entries are
 //! skipped and reported, and nothing from a file is ever run.
 
+pub mod hostkeys;
 pub mod mobaxterm;
 pub mod ppk;
 pub mod putty;
