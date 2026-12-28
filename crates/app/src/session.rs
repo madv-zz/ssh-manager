@@ -334,9 +334,12 @@ async fn connect_with_forwards(
     // The earlier connections carry the later ones and have to stay.
     let mut chain: Vec<Connection> = Vec::new();
     for (index, hop) in plan.hops.iter().enumerate() {
-        if hop.needs_exception {
+        if !hop.needs_exception.is_empty() {
             let name: String = hop.name.chars().filter(|c| !c.is_control()).collect();
-            let text = fill(texts.needs_exception, &[&name]);
+            let text = fill(
+                texts.needs_exception,
+                &[&name, &hop.needs_exception.join(", ")],
+            );
             let text = format!("\x1b[33m{text}\x1b[0m\r\n");
             report.send(Event::Output(text.into_bytes())).await;
         }
@@ -461,6 +464,7 @@ fn explain(host: &str, error: ssh::Error, refusal: &Refusal, texts: &Texts) -> S
             .and_then(|why| *why)
             .unwrap_or(texts.key_refused)
             .to_owned(),
+        ssh::Error::ShortHostKey(bits) => fill(texts.short_host_key, &[&bits.to_string()]),
         ssh::Error::AuthRefused => texts.auth_refused.to_owned(),
         ssh::Error::WeakKey => texts.weak_key.to_owned(),
         ssh::Error::Timeout => texts.timeout.to_owned(),

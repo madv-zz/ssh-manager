@@ -92,8 +92,8 @@ pub struct Hop {
     pub keys_after: Vec<StoredKey>,
     /// The stored password for this host and user.
     pub password: Option<StoredPassword>,
-    /// The configuration asks for old algorithms without a valid exception.
-    pub needs_exception: bool,
+    /// Old algorithms that are asked for without a valid exception.
+    pub needs_exception: Vec<String>,
     /// Where the SSH agent listens, if it may be used.
     pub agent: Option<String>,
     pub security: Security,
@@ -501,12 +501,19 @@ fn current(exceptions: &[Exception], host: &str, tag: &str) -> bool {
 
 /// Old algorithms only with an exception. With one and nothing named in the
 /// configuration, all old ones are offered.
-fn allowed(configured: Security, excepted: bool) -> (Security, bool) {
-    let asks = configured.allow_old.iter().any(|name| ssh::is_old(name));
-    match (excepted, asks) {
-        (true, true) => (configured, false),
-        (true, false) => (Policy::Legacy.into(), false),
-        (false, asks) => (Policy::Strict.into(), asks),
+fn allowed(configured: Security, excepted: bool) -> (Security, Vec<String>) {
+    let mut asked: Vec<String> = configured
+        .allow_old
+        .iter()
+        .filter(|name| ssh::is_old(name))
+        .cloned()
+        .collect();
+    asked.sort();
+    asked.dedup();
+    match (excepted, asked.is_empty()) {
+        (true, false) => (configured, Vec::new()),
+        (true, true) => (Policy::Legacy.into(), Vec::new()),
+        (false, _) => (Policy::Strict.into(), asked),
     }
 }
 

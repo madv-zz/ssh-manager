@@ -386,10 +386,30 @@ fn old_algorithms_need_a_valid_exception() {
     ] {
         environment.exceptions = refused;
         let mut session = start("box", &environment);
-        read_until(&mut session, "only used with an exception");
+        read_until(&mut session, "hmac-sha1 not used.");
         assert!(closing_reason(&mut session).contains("Connection failed"));
     }
     environment.exceptions = vec![exception("tag:vrp", "2999-01-01")];
+    let mut session = start("box", &environment);
+    send(&session, "exit");
+    assert_eq!(closing_reason(&mut session), "Session ended.");
+}
+
+/// A short RSA host key is named as the reason, with its length.
+#[test]
+fn a_short_host_key_says_why() {
+    let server = Server::start("", ("rsa", 2048));
+    let config = block("box", &server);
+    let mut environment = home(&server, &config);
+    known(&environment, &[&server]);
+    let mut session = start("box", &environment);
+    assert!(closing_reason(&mut session).contains("RSA host key has 2048 bits"));
+
+    environment.exceptions = vec![Exception {
+        hosts: "box".to_owned(),
+        reason: "old switch".to_owned(),
+        until: "2999-01-01".to_owned(),
+    }];
     let mut session = start("box", &environment);
     send(&session, "exit");
     assert_eq!(closing_reason(&mut session), "Session ended.");

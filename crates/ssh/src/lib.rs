@@ -12,7 +12,7 @@ pub mod x11;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use russh::client::KeyboardInteractiveAuthResponse;
@@ -38,6 +38,8 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 pub enum Error {
     /// The server's host key was not accepted.
     HostKeyRefused,
+    /// The server's RSA host key has only this many bits.
+    ShortHostKey(usize),
     /// The server did not accept the user's key or password.
     AuthRefused,
     /// The key is too weak for the strict policy.
@@ -95,6 +97,8 @@ impl HostCheck {
 
 pub struct Verifier {
     weak_rsa: bool,
+    /// Length of a host key that was refused as too short, otherwise 0.
+    short: Arc<AtomicUsize>,
     check: HostCheck,
     /// Set while waiting for the decision.
     deciding: Arc<AtomicBool>,
@@ -115,6 +119,7 @@ impl client::Handler for Verifier {
             return Ok(false);
         };
         if !(self.weak_rsa || strong_enough(key)) {
+            self.short.store(rsa_bits(key), Ordering::Release);
             return Ok(false);
         }
         self.deciding.store(true, Ordering::Release);
@@ -161,6 +166,13 @@ fn strong_enough(key: &PublicKey) -> bool {
     key.key_data()
         .rsa()
         .is_none_or(|rsa| bits(rsa.n().as_bytes()) >= MIN_RSA_BITS)
+}
+
+/// The length of an RSA key, for saying why it is refused.
+fn rsa_bits(key: &PublicKey) -> usize {
+    key.key_data()
+        .rsa()
+        .map_or(0, |rsa| bits(rsa.n().as_bytes()))
 }
 
 /// Whether two names stand for the same kind of key. RSA keys are one kind,
@@ -260,8 +272,10 @@ impl Connection {
         let deciding = Arc::new(AtomicBool::new(false));
         let remotes = forward::Remotes::default();
         let x11 = x11::Forwards::default();
+        let short = Arc::new(AtomicUsize::new(0));
         let verifier = Verifier {
             weak_rsa: security.allows_weak_rsa(),
+            short: short.clone(),
             check,
             deciding: deciding.clone(),
             remotes: remotes.clone(),
@@ -271,7 +285,12 @@ impl Connection {
         tokio::pin!(handshake);
         let handle = loop {
             tokio::select! {
-                handle = &mut handshake => break handle?,
+                handle = &mut handshake => break handle.map_err(|error| {
+                    match short.load(Ordering::Acquire) {
+                        0 => Error::from(error),
+                        bits => Error::ShortHostKey(bits),
+                    }
+                })?,
                 () = tokio::time::sleep(CONNECT_TIMEOUT) => {
                     if !deciding.load(Ordering::Acquire) {
                         return Err(Error::Timeout);

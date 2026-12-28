@@ -80,7 +80,7 @@ async fn a_short_rsa_key_is_refused_by_the_strict_policy() {
 async fn a_short_rsa_host_key_is_refused_by_the_strict_policy() {
     let server = Server::start("", ("rsa", 2048));
     let out = login(&server, "ed25519", 0).await;
-    assert!(matches!(out, Err(Error::HostKeyRefused)), "{out:?}");
+    assert!(matches!(out, Err(Error::ShortHostKey(2048))), "{out:?}");
 }
 
 #[tokio::test]

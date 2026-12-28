@@ -188,7 +188,7 @@ fn a_profile_does_not_weaken_anything() {
     let hop = planned(&environment, &to("sw-1")).hops.pop().expect("hop");
     assert!(hop.password.is_none(), "passwords keep to their hosts");
     assert_eq!(hop.security.allow_old, before.security.allow_old);
-    assert!(!hop.needs_exception);
+    assert!(hop.needs_exception.is_empty());
     assert_eq!((hop.host, hop.port), (before.host, before.port));
 }
 

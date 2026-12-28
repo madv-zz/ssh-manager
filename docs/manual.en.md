@@ -358,6 +358,11 @@ Old SSH algorithms and telnet are only used with an exception: under **Exception
 for old algorithms** give the hosts, a reason and a last day (`YYYY-MM-DD`) and
 click **Add**. See [SSH algorithms](ssh-algorithms.md).
 
+An RSA key shorter than 3072 bits, of the server or your own, also needs an
+exception that allows `ssh-rsa`, even when the server signs with SHA-2. An
+exception for a host whose configuration names no old algorithms allows all of
+them; one that names some allows only those.
+
 ## Session logs
 
 Off unless you name hosts. **Tools, Session logs**: fill in host patterns and

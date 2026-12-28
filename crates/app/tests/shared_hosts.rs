@@ -268,10 +268,10 @@ fn a_list_allows_no_old_algorithms_by_itself() {
     );
     let plan = planned(&target, &environment).expect("plan");
     let last = plan.hops.last().expect("hop");
-    assert!(last.needs_exception);
+    assert!(!last.needs_exception.is_empty());
     assert_eq!(last.security, ssh::Security::from(ssh::Policy::Strict));
     // What the host needs says nothing about the way there.
-    assert!(!plan.hops[0].needs_exception);
+    assert!(plan.hops[0].needs_exception.is_empty());
 
     // An exception of the user, not yet over: only what is named.
     environment.exceptions = vec![Exception {
@@ -281,7 +281,7 @@ fn a_list_allows_no_old_algorithms_by_itself() {
     }];
     let plan = planned(&target, &environment).expect("plan");
     let last = plan.hops.last().expect("hop");
-    assert!(!last.needs_exception);
+    assert!(last.needs_exception.is_empty());
     assert_eq!(last.security.policy, ssh::Policy::Strict);
     assert_eq!(last.security.allow_old, ["ssh-rsa", "3des-cbc"]);
     assert_eq!(

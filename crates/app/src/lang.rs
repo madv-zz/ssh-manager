@@ -98,6 +98,7 @@ texts! {
     key_refused: "The host key was refused.", "De hostsleutel is geweigerd.";
     auth_refused: "The server did not accept the key.", "De server accepteerde de sleutel niet.";
     weak_key: "This key is too short to use.", "Deze sleutel is te kort om te gebruiken.";
+    short_host_key: "The server\'s RSA host key has {} bits; at least 3072 are needed. Give the server a longer, ECDSA or Ed25519 host key, or add an exception that allows ssh-rsa (Settings, Vault).", "De RSA-hostsleutel van de server is {} bits; minstens 3072 zijn nodig. Geef de server een langere, ECDSA- of Ed25519-hostsleutel, of voeg een uitzondering toe die ssh-rsa toestaat (Instellingen, Kluis).";
     timeout: "The server did not answer in time.", "De server antwoordde niet op tijd.";
     connection_failed: "Connection failed: {}", "Verbinden mislukt: {}";
     proxy_not_started: "The proxy command did not start: {}", "Het proxycommando startte niet: {}";
@@ -159,7 +160,7 @@ texts! {
     exception_reason: "reason", "reden";
     exception_until: "until, YYYY-MM-DD", "tot en met, JJJJ-MM-DD";
     expired: "expired", "verlopen";
-    needs_exception: "{}: the SSH configuration or the host list names old algorithms. They are only used with an exception that has not ended (Settings, Vault).", "{}: de SSH-configuratie of de hostlijst noemt oude algoritmes. Die worden alleen gebruikt met een uitzondering die niet verlopen is (Instellingen, Kluis).";
+    needs_exception: "{}: {} not used. The SSH configuration or the host list names it, and old algorithms need an exception that has not ended (Settings, Vault).", "{}: {} niet gebruikt. De SSH-configuratie of de hostlijst noemt dit, en oude algoritmes vragen een uitzondering die niet verlopen is (Instellingen, Kluis).";
     change_password: "Change master password", "Hoofdwachtwoord wijzigen";
     changed: "Changed.", "Gewijzigd.";
     audit_log: "Audit log", "Logboek";
