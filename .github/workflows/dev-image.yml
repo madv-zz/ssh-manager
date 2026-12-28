@@ -1,0 +1,27 @@
+# A change to the development image passes the other checks without the image
+# ever being built. Build it here and run the tests in it.
+name: dev-image
+on:
+  pull_request:
+    paths:
+      - "dev/**"
+      - ".github/workflows/dev-image.yml"
+permissions:
+  contents: read
+jobs:
+  build-and-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # dev/run.sh builds the image first, the same way as on a developer's
+      # machine.
+      - run: dev/run.sh cargo test --workspace --locked
+      # The images for dev/e2e.sh and dev/fuzz.sh build on top of it.
+      - run: |
+          for target in e2e fuzz; do
+            docker build --build-arg "UID=$(id -u)" --build-arg "GID=$(id -g)" \
+              --target "$target" -f dev/Dockerfile dev
+          done
