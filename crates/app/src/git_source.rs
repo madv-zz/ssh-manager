@@ -8,6 +8,7 @@
 //! proves who it is with a secret from its environment. The private key is
 //! never written out, put on a command line or given to another program.
 
+use std::collections::VecDeque;
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpStream};
 use std::path::Path;
@@ -21,6 +22,7 @@ use sync::{Edit, GitSource, List, Remote, Source, Ssh};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
 
 use crate::cli::Target;
 use crate::resolve::Environment;
@@ -29,7 +31,11 @@ use crate::session::{Report, connect_chain};
 /// `port:secret` of the program that waits for the connection.
 const RELAY: &str = "SSH_MANAGER_GIT_RELAY";
 const MAX_LINE: usize = 4096;
-const WAIT: Duration = Duration::from_secs(20);
+/// For the secret: git's own relay sends it as soon as it is connected.
+const WAIT: Duration = Duration::from_secs(3);
+/// Connections that have not shown the secret yet; any program on this
+/// computer can open one.
+const UNPROVEN: usize = 8;
 /// What the server may send in one operation, as much as git may keep on disk.
 /// git holds what is sent in memory too, an endless list of branches included.
 const MAX_SERVER: u64 = 64 * 1024 * 1024;
@@ -137,14 +143,11 @@ fn through(
         let source = GitSource::new(remote, ssh, scratch);
         let mut working = tokio::task::spawn_blocking(move || work(&source));
         let (checked, mut calls) = mpsc::channel(4);
+        tokio::spawn(guard(listener, secret, allowed, checked));
         let received = Arc::new(AtomicU64::new(0));
         let done = loop {
             tokio::select! {
                 done = &mut working => break done,
-                accepted = listener.accept() => {
-                    let (stream, _) = accepted?;
-                    tokio::spawn(check(stream, secret.clone(), allowed.clone(), checked.clone()));
-                }
                 Some((local, command)) = calls.recv() => {
                     let Some(connection) = chain.last() else { continue };
                     // Without a channel git sees the end of the connection.
@@ -215,6 +218,33 @@ fn secret() -> Result<String, Failure> {
         .fill(&mut bytes)
         .map_err(|_| Failure::Git(sync::Error::Git("no random numbers".to_owned())))?;
     Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+/// Take connections for as long as the runtime lives. Only so many may wait
+/// for their secret: the oldest one makes room, so that others on this computer
+/// cannot keep git out by holding connections open.
+async fn guard(
+    listener: TcpListener,
+    secret: String,
+    allowed: Vec<String>,
+    checked: mpsc::Sender<(tokio::net::TcpStream, String)>,
+) {
+    let mut waiting = VecDeque::new();
+    loop {
+        let Ok((stream, _)) = listener.accept().await else {
+            // Out of file handles, for one: that may pass.
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            continue;
+        };
+        waiting.retain(|task: &JoinHandle<()>| !task.is_finished());
+        if waiting.len() >= UNPROVEN
+            && let Some(oldest) = waiting.pop_front()
+        {
+            oldest.abort();
+        }
+        let task = check(stream, secret.clone(), allowed.clone(), checked.clone());
+        waiting.push_back(tokio::spawn(task));
+    }
 }
 
 /// Read the first line, `secret command`, and pass the stream on when both are
@@ -303,7 +333,33 @@ mod tests {
 
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-    use super::{accepted, carry};
+    use super::{accepted, carry, guard};
+
+    #[tokio::test]
+    async fn idle_connections_do_not_pile_up() {
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .expect("listen");
+        let address = listener.local_addr().expect("address");
+        let allowed = vec!["git-upload-pack '/lists'".to_owned()];
+        let (checked, mut calls) = tokio::sync::mpsc::channel(4);
+        tokio::spawn(guard(listener, "s3".to_owned(), allowed, checked));
+        let connect = || tokio::net::TcpStream::connect(address);
+        let mut idle = Vec::new();
+        for _ in 0..20 {
+            idle.push(connect().await.expect("connect"));
+        }
+        let mut real = connect().await.expect("connect");
+        real.write_all(b"s3 git-upload-pack '/lists'\n")
+            .await
+            .expect("write");
+        let soon = std::time::Duration::from_secs(1);
+        let call = tokio::time::timeout(soon, calls.recv()).await;
+        assert!(call.expect("in time").is_some());
+        // Closed well before the time for the secret is over.
+        let first = tokio::time::timeout(soon, idle[0].read_u8()).await;
+        assert!(first.expect("closed").is_err());
+    }
 
     #[tokio::test]
     async fn a_server_that_sends_too_much_is_cut_off() {
