@@ -12,6 +12,7 @@ use ssh_manager::cli::Target;
 use ssh_manager::imported::SavedHost;
 use ssh_manager::resolve::Environment;
 use ssh_manager::session::{Event, Session};
+use ssh_manager::sidebar::from_ssh_config;
 use ssh_manager::storage::Storage;
 use ssh_manager::workspace::Workspace;
 use tokio::sync::{mpsc, watch};
@@ -152,4 +153,36 @@ fn an_imported_host_takes_the_tag_also_when_restored() {
     drop(storage);
     let harness = window(&dir.0, &password);
     check(&harness, 0);
+}
+
+#[test]
+fn a_tag_on_an_alias_counts_for_its_address() {
+    let dir = Dir::new("alias");
+    fs::write(
+        dir.0.join("home/.ssh/config"),
+        "Host edge\n    HostName 192.0.2.7\n    Tag vrp-prod\n",
+    )
+    .expect("config");
+    let password = vault(&dir.0);
+    let mut harness = window(&dir.0, &password);
+    let environment = harness.state().sidebar.environment.clone().expect("set");
+    harness.state_mut().sidebar.hosts = from_ssh_config(&environment);
+    let targets = [
+        ("192.0.2.7", Some("admin")),
+        ("192.0.2.7", None),
+        ("telnet://192.0.2.7:2007", None),
+    ];
+    for (index, (host, user)) in targets.into_iter().enumerate() {
+        let target = Target {
+            host: host.to_owned(),
+            user: user.map(str::to_owned),
+            ..Target::default()
+        };
+        harness.state_mut().open(target.clone(), "");
+        harness.run();
+        check(&harness, index);
+        // The mark changes nothing about where or how it connects.
+        assert_eq!(harness.state().tabs[index].target, Some(target));
+        assert_eq!(logs(&dir.0), index + 1, "session log");
+    }
 }

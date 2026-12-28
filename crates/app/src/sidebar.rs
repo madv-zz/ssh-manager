@@ -5,6 +5,7 @@ use hostlist::ssh_config::{Config, Context};
 use sync::State;
 
 use crate::cli::{Target, destination_of};
+use crate::console_session::{self, Address};
 use crate::imported::SavedHost;
 use crate::lang::Texts;
 use crate::netbox_source;
@@ -13,6 +14,15 @@ use crate::resolve::Environment;
 use crate::storage::SharedList;
 use crate::vnc_address;
 use crate::workspace::tag_of;
+
+/// The host a destination goes to, to compare with another: without the
+/// scheme and port of a screen or of telnet.
+fn named(destination: &str) -> String {
+    match console_session::address(destination) {
+        Some(Address::Telnet { host, .. }) => remote::normal(&host),
+        _ => remote::normal(remote::host_of(destination).unwrap_or(destination)),
+    }
+}
 
 /// A host that can be picked.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -214,8 +224,9 @@ impl Sidebar {
     }
 
     /// The tag of a target: that of its source, else that of the SSH
-    /// configuration. For a screen also that of a listed host of the same name
-    /// or address. Production wins, whatever else names the host.
+    /// configuration, else that of a listed host of the same name or address.
+    /// Production wins, whatever else names the host. It marks and logs a
+    /// session; which settings or keys connect it does not come from here.
     pub(crate) fn tag_for(&self, target: &Target, tag: &str) -> String {
         if is_production(tag) {
             return tag.to_owned();
@@ -230,17 +241,11 @@ impl Sidebar {
             return configured;
         }
         let tag = if tag.is_empty() { &configured } else { tag };
-        let Some(host) = remote::host_of(&target.host).map(remote::normal) else {
-            return tag.to_owned();
-        };
+        let host = named(&target.host);
         let listed: Vec<&str> = self
             .hosts
             .iter()
-            .filter(|h| {
-                [&h.name, &h.address]
-                    .iter()
-                    .any(|n| remote::normal(n) == host)
-            })
+            .filter(|h| [&h.name, &h.address].iter().any(|n| named(n) == host))
             .map(|h| h.tag.as_str())
             .filter(|tag| !tag.is_empty())
             .collect();
