@@ -87,7 +87,7 @@ fn workspace(data: &Path) -> (Harness<'static, Workspace>, Opened) {
     }));
     workspace.use_data(data.to_owned());
     let harness = Harness::builder()
-        .with_size(egui::vec2(1100.0, 800.0))
+        .with_size(egui::vec2(1100.0, 1000.0))
         .build_ui_state(|ui, w: &mut Workspace| w.ui(ui), workspace);
     (harness, opened)
 }

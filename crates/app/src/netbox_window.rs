@@ -93,10 +93,11 @@ impl NetboxWindow {
             ui,
             "netbox",
             "NetBox",
-            [660.0, 560.0],
+            [700.0, 760.0],
             Window::new("NetBox")
                 .collapsible(false)
-                .default_width(620.0),
+                .default_width(620.0)
+                .default_height(760.0),
             Some(&mut open),
             |ui| changed |= self.contents(ui, data, texts),
         );
