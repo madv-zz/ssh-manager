@@ -58,7 +58,7 @@ tokio = { version = "1", default-features = false, features = ["rt", "macros", "
 # The sessions and host keys `PuTTY` has in the registry. Already in the lock
 # file, and its API needs no `unsafe` here.
 [target.'cfg(windows)'.dependencies]
-windows-registry = "0.6"
+windows-registry = "0.101"
 
 [dev-dependencies]
 # Certificates and TLS for the fake NetBox and Remote Desktop server; both are part of the program.
