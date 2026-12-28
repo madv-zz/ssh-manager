@@ -143,7 +143,7 @@ fn says_when_the_key_is_in_a_file_of_the_user_and_leaves_the_file() {
     let dir = Dir::new("file");
     let (first, _) = key();
     let (second, _) = key();
-    let file = dir.0.join("home/.ssh/known_hosts");
+    let file = dir.0.join("home").join(".ssh").join("known_hosts");
     let content = format!("one.example.com {first}\nsw.example.com {first}\n");
     fs::write(&file, &content).expect("write");
     let password = vault(
