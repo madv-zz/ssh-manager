@@ -29,6 +29,8 @@ linesender = { path = "../linesender" }
 # Reading the session lists of other programs.
 import = { path = "../import" }
 transfer = { path = "../transfer" }
+# Shared host lists and the changes in them.
+sync = { path = "../sync" }
 # Remote Desktop, left out unless asked for: `--features rdp`.
 rdp = { path = "../rdp", optional = true }
 sys-locale = "0.3"

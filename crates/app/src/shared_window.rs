@@ -1,0 +1,303 @@
+//! A shared host list in a file: fetch it on request, look at what differs from
+//! what was accepted, and decide. Nothing is read without a click, and nothing
+//! is taken over without a decision. The file is read on a thread of its own.
+
+use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
+
+use egui::{TextEdit, Ui, Window};
+use sync::{Change, Error, FileSource, Source, State};
+
+use crate::lang::{Texts, fill};
+use crate::review::{Review, Verdict, host_items};
+use crate::storage::{Data, SharedList};
+
+/// What all lists may take in the vault, so that it stays openable.
+const MAX_STORED: usize = 24 * 1024 * 1024;
+
+struct Looking {
+    path: String,
+    state: State,
+    changes: Vec<Change>,
+    review: Review,
+}
+
+#[derive(Default)]
+enum Stage {
+    #[default]
+    Choosing,
+    Fetching(Receiver<Result<Fetched, Failure>>),
+    Looking(Box<Looking>),
+}
+
+struct Fetched {
+    path: String,
+    state: State,
+    changes: Vec<Change>,
+}
+
+enum Failure {
+    /// Of the source.
+    List(Error),
+    /// What the vault holds about it.
+    State,
+}
+
+#[derive(Default)]
+pub struct SharedWindow {
+    pub open: bool,
+    path: String,
+    stage: Stage,
+    /// What happened last, and whether it went wrong.
+    message: Option<(String, bool)>,
+}
+
+fn fetch(path: String, stored: Option<String>) -> Result<Fetched, Failure> {
+    let mut state = match stored {
+        Some(text) => State::from_toml(&text).map_err(|_| Failure::State)?,
+        None => State::default(),
+    };
+    let list = FileSource::new(&PathBuf::from(&path))
+        .fetch()
+        .map_err(Failure::List)?;
+    let changes = state.review(&list);
+    Ok(Fetched {
+        path,
+        state,
+        changes,
+    })
+}
+
+impl SharedWindow {
+    /// The file or folder of the list.
+    pub fn set_path(&mut self, path: &str) {
+        path.clone_into(&mut self.path);
+    }
+
+    /// Whether a list is still being read.
+    pub fn fetching(&self) -> bool {
+        matches!(self.stage, Stage::Fetching(_))
+    }
+
+    /// Returns true when the vault content changed.
+    pub fn show(&mut self, ui: &Ui, data: &mut Data, texts: &Texts) -> bool {
+        if self.path.is_empty()
+            && let Some(list) = data.shared.last()
+        {
+            self.path.clone_from(&list.path);
+        }
+        let mut changed = self.receive(data, texts);
+        let mut open = self.open;
+        Window::new(texts.shared_title)
+            .open(&mut open)
+            .collapsible(false)
+            .default_width(620.0)
+            .show(ui.ctx(), |ui| changed |= self.contents(ui, data, texts));
+        self.open = open;
+        if !open {
+            self.stage = Stage::Choosing;
+            self.message = None;
+        }
+        changed
+    }
+
+    fn receive(&mut self, data: &mut Data, texts: &Texts) -> bool {
+        let Stage::Fetching(result) = &self.stage else {
+            return false;
+        };
+        let fetched = match result.try_recv() {
+            Err(TryRecvError::Empty) => return false,
+            // The thread ended without an answer.
+            Err(TryRecvError::Disconnected) => {
+                Err(Failure::List(Error::Io(std::io::ErrorKind::Other.into())))
+            }
+            Ok(fetched) => fetched,
+        };
+        self.stage = Stage::Choosing;
+        match fetched {
+            Err(failure) => {
+                self.message = Some((failed(&failure, texts), true));
+                false
+            }
+            Ok(Fetched {
+                path,
+                state,
+                changes,
+            }) => {
+                // Rejections of values that are gone were forgotten.
+                let mut changed = false;
+                if let Some(list) = data.shared.iter_mut().find(|l| l.path == path)
+                    && let Ok(text) = state.to_toml()
+                    && list.state != text
+                {
+                    list.state = text;
+                    changed = true;
+                }
+                let review = Review::new(host_items(&changes, texts), texts);
+                self.stage = Stage::Looking(Box::new(Looking {
+                    path,
+                    state,
+                    changes,
+                    review,
+                }));
+                changed
+            }
+        }
+    }
+
+    fn start(&mut self, ui: &Ui, data: &Data) {
+        let path = self.path.trim().to_owned();
+        let stored = data
+            .shared
+            .iter()
+            .find(|list| list.path == path)
+            .map(|list| list.state.clone());
+        let (answer, result) = channel();
+        let context = ui.ctx().clone();
+        let started = std::thread::Builder::new()
+            .name("shared-list".to_owned())
+            .spawn(move || {
+                // Nobody listens any more when the window was closed.
+                let _ = answer.send(fetch(path, stored));
+                context.request_repaint();
+            });
+        self.message = None;
+        self.stage = match started {
+            Ok(_) => Stage::Fetching(result),
+            Err(error) => {
+                self.message = Some((error.to_string(), true));
+                Stage::Choosing
+            }
+        };
+    }
+
+    fn contents(&mut self, ui: &mut Ui, data: &mut Data, texts: &Texts) -> bool {
+        ui.label(texts.shared_explain);
+        let busy = self.fetching();
+        ui.horizontal(|ui| {
+            ui.add(TextEdit::singleline(&mut self.path).hint_text(texts.shared_path));
+            let ready = !busy && !self.path.trim().is_empty();
+            if ui
+                .add_enabled(ready, egui::Button::new(texts.shared_fetch))
+                .clicked()
+            {
+                self.start(ui, data);
+            }
+        });
+        if data.shared.len() > 1 {
+            ui.horizontal_wrapped(|ui| {
+                for list in &data.shared {
+                    if ui.small_button(&list.path).clicked() {
+                        self.path.clone_from(&list.path);
+                        self.stage = Stage::Choosing;
+                    }
+                }
+            });
+        }
+        if let Some((message, wrong)) = &self.message {
+            if *wrong {
+                ui.colored_label(ui.visuals().error_fg_color, message);
+            } else {
+                ui.label(message);
+            }
+        }
+        let mut verdicts = None;
+        match &mut self.stage {
+            Stage::Choosing => {}
+            Stage::Fetching(_) => {
+                ui.label(texts.shared_fetching);
+            }
+            Stage::Looking(looking) => {
+                let count = looking.state.hosts().count().to_string();
+                ui.label(fill(texts.shared_accepted, &[&count]));
+                verdicts = looking.review.show(ui, texts);
+            }
+        }
+        match verdicts {
+            Some(verdicts) => self.apply(data, &verdicts, texts),
+            None => false,
+        }
+    }
+
+    /// Take the decisions over into the vault.
+    fn apply(&mut self, data: &mut Data, verdicts: &[Verdict], texts: &Texts) -> bool {
+        let Stage::Looking(looking) = &mut self.stage else {
+            return false;
+        };
+        let mut state = looking.state.clone();
+        let (mut accepted, mut rejected, mut failures) = (0, 0, 0);
+        let mut decided = vec![false; looking.changes.len()];
+        for verdict in verdicts {
+            let Some(change) = looking.changes.get(verdict.index) else {
+                continue;
+            };
+            let done = if verdict.accept {
+                state.accept(change).map(|()| accepted += 1)
+            } else {
+                state.reject(change).map(|()| rejected += 1)
+            };
+            match done {
+                Ok(()) => decided[verdict.index] = true,
+                Err(_) => failures += 1,
+            }
+        }
+        let Ok(text) = state.to_toml() else {
+            self.message = Some((texts.shared_too_large.to_owned(), true));
+            return false;
+        };
+        let others: usize = data
+            .shared
+            .iter()
+            .filter(|list| list.path != looking.path)
+            .map(|list| list.state.len())
+            .sum();
+        if others + text.len() > MAX_STORED {
+            self.message = Some((texts.shared_full.to_owned(), true));
+            return false;
+        }
+        let list = SharedList {
+            path: looking.path.clone(),
+            state: text,
+        };
+        data.shared.retain(|l| l.path != list.path);
+        // The last one is offered next time.
+        data.shared.push(list);
+        data.note(format!(
+            "shared list: {accepted} changes accepted, {rejected} rejected"
+        ));
+        looking.state = state;
+        let mut at = 0;
+        looking.changes.retain(|_| {
+            at += 1;
+            !decided[at - 1]
+        });
+        looking.review = Review::new(host_items(&looking.changes, texts), texts);
+        let mut message = fill(
+            texts.shared_applied,
+            &[&accepted.to_string(), &rejected.to_string()],
+        );
+        if failures > 0 {
+            message.push(' ');
+            message.push_str(&fill(texts.shared_not_applied, &[&failures.to_string()]));
+        }
+        self.message = Some((message, failures > 0));
+        true
+    }
+}
+
+fn failed(failure: &Failure, texts: &Texts) -> String {
+    let Failure::List(error) = failure else {
+        return texts.shared_state.to_owned();
+    };
+    match error {
+        Error::Io(error) => fill(texts.shared_unreadable, &[&error.to_string()]),
+        Error::TooLarge => texts.shared_too_large.to_owned(),
+        Error::Syntax(line) => {
+            let line = line.map_or_else(|| "?".to_owned(), |l| l.to_string());
+            fill(texts.shared_syntax, &[&line])
+        }
+        Error::Newer => texts.shared_newer.to_owned(),
+        // The rest is about publishing, which is not done here.
+        other => fill(texts.shared_invalid, &[&other.to_string()]),
+    }
+}

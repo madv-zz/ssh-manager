@@ -155,6 +155,17 @@ pub struct Data {
     pub log_key: String,
     /// Hosts taken over from another program.
     pub imported: Vec<SavedHost>,
+    /// What was accepted and rejected of each shared list.
+    pub shared: Vec<SharedList>,
+}
+
+/// One shared list: where it is and what the user decided about it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SharedList {
+    pub path: String,
+    /// `sync::State` as TOML.
+    pub state: String,
 }
 
 impl Data {

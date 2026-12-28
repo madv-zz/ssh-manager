@@ -17,6 +17,7 @@ use crate::logging::{self, LogsWindow, SessionLog};
 use crate::prefs::{Language, Prefs, Profile};
 use crate::resolve::Environment;
 use crate::session::Session;
+use crate::shared_window::SharedWindow;
 use crate::sidebar::{self, Sidebar};
 use crate::snippets::SnippetsWindow;
 use crate::storage::{Appearance, Exception, Storage, StoredKey, StoredPassword, used};
@@ -64,6 +65,7 @@ pub struct Workspace {
     pub commands: SnippetsWindow,
     pub logs: LogsWindow,
     pub import: ImportWindow,
+    pub shared: SharedWindow,
     /// The vault content changed and has to be written.
     dirty: bool,
     /// Lock after this long without keys or mouse.
@@ -89,6 +91,7 @@ impl Workspace {
             commands: SnippetsWindow::default(),
             logs: LogsWindow::default(),
             import: ImportWindow::default(),
+            shared: SharedWindow::default(),
             dirty: false,
             lock_after: LOCK_AFTER,
             active_at: (Instant::now(), SystemTime::now()),
@@ -264,6 +267,11 @@ impl Workspace {
         self.show_commands(ui);
         self.show_logs(ui);
         self.show_import(ui);
+        if let Some(storage) = &mut self.storage
+            && self.shared.open
+        {
+            self.dirty |= self.shared.show(ui, &mut storage.data, self.prefs.texts());
+        }
         if std::mem::take(&mut self.keys.lock) {
             self.lock();
         }
@@ -301,6 +309,7 @@ impl Workspace {
         self.commands = SnippetsWindow::default();
         self.logs = LogsWindow::default();
         self.import = ImportWindow::default();
+        self.shared = SharedWindow::default();
         self.sidebar.set_imported(&[]);
         self.sidebar.favourites.clear();
         self.sidebar.recent.clear();
@@ -495,6 +504,9 @@ impl Workspace {
             }
             if self.storage.is_some() && ui.button(texts.import_hosts).clicked() {
                 self.import.open = true;
+            }
+            if self.storage.is_some() && ui.button(texts.shared_list).clicked() {
+                self.shared.open = true;
             }
             ComboBox::from_label(texts.language)
                 .selected_text(self.prefs.language.name())
