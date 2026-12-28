@@ -57,10 +57,13 @@ impl Server {
     fn launch(dir: &Path, options: &str) -> Option<Self> {
         let port = free_port();
         let base = dir.display();
+        // IPv4 only: a forward would otherwise listen on both loopback
+        // addresses and be content with one, which can leave its port on
+        // 127.0.0.1 to the server of another test.
         fs::write(
             dir.join("sshd_config"),
             format!(
-                "Port {port}\nListenAddress 127.0.0.1\nHostKey {base}/host\n\
+                "Port {port}\nAddressFamily inet\nListenAddress 127.0.0.1\nHostKey {base}/host\n\
                  AuthorizedKeysFile {base}/authorized_keys\nPidFile {base}/pid\n\
                  StrictModes no\nUsePAM no\nPasswordAuthentication no\n\
                  LogLevel DEBUG2\n{options}\n"

@@ -70,14 +70,32 @@ async fn each_forward_reaches_its_own_target() {
     ping(&mut stream).await;
 }
 
+/// A forward on a port below the range the kernel hands out by itself. Once
+/// the server lets such a port go, no other test is given it, so whether
+/// something still answers there says whether the listener is gone.
+async fn forward_on_a_port_of_our_own(connection: &Arc<Connection>, to: u16) -> forward::Tunnel {
+    let range = std::fs::read_to_string("/proc/sys/net/ipv4/ip_local_port_range").expect("range");
+    let first: u16 = range
+        .split_whitespace()
+        .next()
+        .and_then(|first| first.parse().ok())
+        .expect("first ephemeral port");
+    // Another run on this computer starts elsewhere.
+    let offset = u16::try_from(std::process::id() % 5000).expect("small");
+    for port in (1025..first - offset).rev().take(100) {
+        if let Ok(tunnel) = forward::remote(connection.clone(), port, "127.0.0.1", to).await {
+            return tunnel;
+        }
+    }
+    panic!("no free port below the ephemeral range");
+}
+
 #[tokio::test]
 async fn stopping_closes_the_servers_listener() {
     let server = Server::start("", ("ed25519", 0));
     let service = echo().await;
     let connection = logged_in(&server).await;
-    let tunnel = forward::remote(connection.clone(), 0, "127.0.0.1", service.port())
-        .await
-        .expect("tunnel");
+    let tunnel = forward_on_a_port_of_our_own(&connection, service.port()).await;
     let port = tunnel.port();
     let mut stream = TcpStream::connect(("127.0.0.1", port)).await.expect("in");
     ping(&mut stream).await;
@@ -104,9 +122,9 @@ async fn a_refused_request_is_an_error() {
 #[tokio::test]
 async fn an_unreachable_local_service_closes_the_client() {
     let server = Server::start("", ("ed25519", 0));
-    let free = TcpListener::bind("127.0.0.1:0").await.expect("bind");
-    let port = free.local_addr().expect("address").port();
-    drop(free);
+    // Nothing listens there, and unlike a port that was just free it is never
+    // given to another test.
+    let port = 1;
     let connection = logged_in(&server).await;
     let tunnel = forward::remote(connection, 0, "127.0.0.1", port)
         .await
