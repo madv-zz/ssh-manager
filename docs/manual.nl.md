@@ -265,9 +265,13 @@ met de sessie.
 X11-doorsturing staat uit. **Opnieuw verbinden met X11...** en **Verbinden met
 X11** beëindigen de lopende shell van het tabblad en starten een nieuwe met
 X11; het tabblad toont `[X11]`. Het is vertrouwde doorsturing, zoals `ssh -Y`:
-programma's op de server kunnen je scherm, toetsenbord en klembord lezen. Het
-programma levert geen X-server; het gebruikt die uit `DISPLAY` (op Linux die van
-je bureaublad).
+programma's op de server kunnen je scherm, toetsenbord en klembord lezen.
+
+Er wordt geen X-server meegeleverd. Op Linux gebruikt het programma die van je
+bureaublad, genoemd in `DISPLAY`. Op Windows kun je er optioneel zelf een
+installeren (zoals VcXsrv of Xming); zonder `DISPLAY` kijkt het programma dan op
+`localhost:0`. Luistert daar niets, dan meldt het tabblad dat er geen X-server
+is gevonden. Dit is niet op een echte Windows geprobeerd.
 
 ## Telnet en serieel
 

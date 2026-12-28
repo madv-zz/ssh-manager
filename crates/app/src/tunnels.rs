@@ -131,6 +131,11 @@ pub(crate) async fn shell(
     rows: u32,
     x11: X11,
 ) -> Result<(ShellReader, ShellWriter, Option<Forwarding>, X11State), ssh::Error> {
+    // Without a server that listens, forwarding would only seem to work.
+    let x11 = match x11 {
+        X11::On(Some(local)) if !local.display.listens().await => X11::On(None),
+        other => other,
+    };
     if let X11::On(Some(local)) = x11 {
         let (reader, writer, forwarding) = connection.shell_with_x11(columns, rows, local).await?;
         let state = match forwarding {

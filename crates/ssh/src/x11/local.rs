@@ -3,7 +3,9 @@
 //! Only a local server is used. X11 has no encryption of its own, so a
 //! display on another computer is refused.
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
@@ -15,6 +17,10 @@ use super::setup::{COOKIE, PROTOCOL};
 const TCP_BASE: u16 = 6000;
 /// An `.Xauthority` file holds a few short entries.
 const MAX_AUTHORITY: u64 = 1 << 20;
+/// How long a server on this computer may take to accept a connection.
+const LISTEN_TIMEOUT: Duration = Duration::from_secs(5);
+/// Where X servers for Windows listen; `DISPLAY` is normally not set there.
+const WINDOWS_DISPLAY: &str = "localhost:0";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Address {
@@ -69,6 +75,20 @@ impl Display {
 
     pub(super) fn screen(&self) -> u32 {
         self.screen
+    }
+
+    /// Whether a server accepts connections now. Only asked of a TCP port: a
+    /// display there may be a guess, or left over from another session.
+    pub async fn listens(&self) -> bool {
+        match self.address {
+            Address::Socket(_) => true,
+            Address::Tcp(_) => {
+                matches!(
+                    tokio::time::timeout(LISTEN_TIMEOUT, self.connect()).await,
+                    Ok(Ok(_))
+                )
+            }
+        }
     }
 
     pub(super) async fn connect(&self) -> std::io::Result<Box<dyn Stream>> {
@@ -150,19 +170,41 @@ pub struct Local {
 }
 
 impl Local {
-    /// The server named by `DISPLAY`, with its cookie from `XAUTHORITY` or
-    /// `~/.Xauthority`. `None` without a usable local display.
+    /// The server named by `DISPLAY`, on Windows else the one a server there
+    /// uses by default, with its cookie from `XAUTHORITY` or `.Xauthority` in
+    /// the home directory. `None` without a usable local display. Nothing says
+    /// here that a server runs; see [`Display::listens`].
     pub fn from_environment() -> Option<Self> {
-        let display = Display::parse(&std::env::var("DISPLAY").ok()?)?;
-        let file = std::env::var_os("XAUTHORITY")
-            .map(PathBuf::from)
-            .or_else(|| Some(Path::new(&std::env::var_os("HOME")?).join(".Xauthority")));
-        let host = std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default();
+        let windows = cfg!(windows);
+        let (display, file) = wanted(windows, |name| std::env::var_os(name))?;
+        let host = if windows {
+            std::env::var("COMPUTERNAME").unwrap_or_default()
+        } else {
+            std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default()
+        };
         let cookie = file
             .and_then(|path| read(&path))
             .and_then(|file| Cookie::from_authority(&file, display.number(), host.trim_end()));
         Some(Self { display, cookie })
     }
+}
+
+/// The display and the file with its cookie, out of the variables of the
+/// environment.
+fn wanted(
+    windows: bool,
+    variable: impl Fn(&str) -> Option<OsString>,
+) -> Option<(Display, Option<PathBuf>)> {
+    let display = match variable("DISPLAY").filter(|value| !value.is_empty()) {
+        Some(value) => Display::parse(value.to_str()?)?,
+        None if windows => Display::parse(WINDOWS_DISPLAY)?,
+        None => return None,
+    };
+    let home = if windows { "USERPROFILE" } else { "HOME" };
+    let file = variable("XAUTHORITY")
+        .map(PathBuf::from)
+        .or_else(|| Some(Path::new(&variable(home)?).join(".Xauthority")));
+    Some((display, file))
 }
 
 /// A regular file of a sensible size.
@@ -231,5 +273,45 @@ mod tests {
         for end in 0..file.len() {
             assert!(Cookie::from_authority(&file[..end], 0, "here").is_none());
         }
+    }
+
+    fn variables<'a>(set: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<OsString> + 'a {
+        move |name| {
+            let found = set.iter().find(|(known, _)| *known == name);
+            found.map(|(_, value)| value.into())
+        }
+    }
+
+    #[test]
+    fn windows_has_a_display_without_the_variable() {
+        let (display, file) =
+            wanted(true, variables(&[("USERPROFILE", "profile")])).expect("display");
+        assert_eq!(display.address, Address::Tcp(6000));
+        assert_eq!(file, Some(Path::new("profile").join(".Xauthority")));
+        let set = [("DISPLAY", "localhost:2"), ("XAUTHORITY", "cookies")];
+        let (display, file) = wanted(true, variables(&set)).expect("display");
+        assert_eq!(display.address, Address::Tcp(6002));
+        assert_eq!(file, Some("cookies".into()));
+        // Another computer stays refused, and elsewhere nothing is guessed.
+        assert!(wanted(true, variables(&[("DISPLAY", "example.com:0")])).is_none());
+        assert!(wanted(false, variables(&[("HOME", "home")])).is_none());
+        let (_, file) =
+            wanted(false, variables(&[("DISPLAY", ":0"), ("HOME", "home")])).expect("display");
+        assert_eq!(file, Some(Path::new("home").join(".Xauthority")));
+    }
+
+    #[tokio::test]
+    async fn says_whether_a_server_listens() {
+        let listener =
+            std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).expect("port");
+        let port = listener.local_addr().expect("address").port();
+        let display = Display {
+            address: Address::Tcp(port),
+            number: 0,
+            screen: 0,
+        };
+        assert!(display.listens().await);
+        drop(listener);
+        assert!(!display.listens().await);
     }
 }

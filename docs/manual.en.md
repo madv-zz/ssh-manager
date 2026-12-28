@@ -249,8 +249,13 @@ Tunnels end with the session.
 X11 forwarding is off. **Connect again with X11...** and **Connect with X11** end
 the running shell of the tab and start a new one with it; the tab shows `[X11]`.
 It is trusted forwarding, like `ssh -Y`: programs on the server can read your
-screen, keyboard and clipboard. The program brings no X server; it uses the one
-named by `DISPLAY` (on Linux, that of your desktop).
+screen, keyboard and clipboard.
+
+No X server is shipped with the program. On Linux it uses that of your desktop,
+named by `DISPLAY`. On Windows you can optionally install one yourself (such as
+VcXsrv or Xming); without `DISPLAY` the program then looks at `localhost:0`. When
+nothing listens there, the tab says no X server was found. This has not been
+tried on real Windows.
 
 ## Telnet and serial
 
