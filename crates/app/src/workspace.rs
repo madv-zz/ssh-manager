@@ -538,6 +538,9 @@ impl Workspace {
     /// Show the first screen of a data directory.
     pub fn use_data(&mut self, directory: std::path::PathBuf) {
         Appearance::read(&directory).apply(&mut self.prefs);
+        // What a git source left when the program was stopped in the middle.
+        #[cfg(feature = "git")]
+        sync::remove_leftovers(&directory);
         self.wipe.directory = Some(directory.clone());
         self.updates.data = Some(directory.clone());
         self.gate = Some(Gate::new(directory));

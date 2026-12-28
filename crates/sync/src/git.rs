@@ -11,7 +11,7 @@ use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::thread;
@@ -339,8 +339,104 @@ struct Work {
 
 impl Drop for Work {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.directory);
+        remove(&self.directory);
     }
+}
+
+/// Remove a temporary repository. A process that was just stopped may still
+/// hold a file in it (Windows), so it is tried a few times.
+fn remove(directory: &Path) {
+    for _ in 0..20 {
+        match fs::remove_dir_all(directory) {
+            Ok(()) => break,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => break,
+            Err(_) => thread::sleep(Duration::from_millis(50)),
+        }
+    }
+}
+
+/// Remove the temporary repositories in `scratch` of processes that are gone:
+/// they were stopped before they could do it. Those of this program and of
+/// another one that still runs stay, and so does anything that holds more than
+/// a repository.
+pub fn remove_leftovers(scratch: &Path) {
+    let Ok(entries) = fs::read_dir(scratch) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(process) = name.to_str().and_then(process_of) else {
+            continue;
+        };
+        // Not `metadata`, which would follow a link.
+        let directory = entry.file_type().is_ok_and(|kind| kind.is_dir());
+        let only_git = fs::read_dir(entry.path()).is_ok_and(|mut inside| {
+            inside.all(|item| item.is_ok_and(|item| item.file_name() == "repository"))
+        });
+        if directory && only_git && process != std::process::id() && !runs(process) {
+            remove(&entry.path());
+        }
+    }
+}
+
+/// The process in a name `git-PROCESS-COUNT-TIME`.
+fn process_of(name: &str) -> Option<u32> {
+    let parts: Vec<&str> = name.strip_prefix("git-")?.split('-').collect();
+    let digits = |part: &&str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+    if parts.len() != 3 || !parts.iter().all(digits) {
+        return None;
+    }
+    parts[0].parse().ok()
+}
+
+/// Whether there is a process with this number; yes when that cannot be told.
+#[cfg(target_os = "linux")]
+fn runs(process: u32) -> bool {
+    let processes = Path::new("/proc");
+    !processes.join("self").exists() || processes.join(process.to_string()).exists()
+}
+
+#[cfg(windows)]
+fn runs(process: u32) -> bool {
+    let filter = format!("PID eq {process}");
+    system("tasklist.exe")
+        .args(["/FI", &filter, "/NH", "/FO", "CSV"])
+        .output()
+        .map_or(true, |done| {
+            !done.status.success()
+                || String::from_utf8_lossy(&done.stdout).contains(&format!("\"{process}\""))
+        })
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+fn runs(_: u32) -> bool {
+    true
+}
+
+/// A program of Windows itself, by its full path and without a window.
+#[cfg(windows)]
+fn system(name: &str) -> Command {
+    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+    let mut command = Command::new(Path::new(&root).join("System32").join(name));
+    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
+    command
+}
+
+/// Stop git and everything it started, before git is waited for: until then
+/// its number cannot be given to another process.
+fn stop(child: &mut Child) {
+    // git leads a process group of its own; std cannot signal a group.
+    #[cfg(unix)]
+    let _ = Command::new("/bin/sh")
+        .args(["-c", "kill -s KILL -- \"-$0\""])
+        .arg(child.id().to_string())
+        .status();
+    #[cfg(windows)]
+    let _ = system("taskkill.exe")
+        .args(["/T", "/F", "/PID", &child.id().to_string()])
+        .output();
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 impl Work {
@@ -420,6 +516,9 @@ impl Work {
             command.args(["-c", setting]);
         }
         command.args(arguments);
+        // So that all of it can be stopped at once, see `stop`.
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(&mut command, 0);
         #[cfg(windows)]
         std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
         command
@@ -474,8 +573,7 @@ impl Work {
                 size(&self.directory) > MAX_SCRATCH
             };
             if large || started.elapsed() > TIMEOUT {
-                let _ = child.kill();
-                let _ = child.wait();
+                stop(&mut child);
                 return Err(if large {
                     Error::TooLarge
                 } else {

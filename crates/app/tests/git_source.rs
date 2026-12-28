@@ -14,6 +14,7 @@ use ssh_manager::git_source::{Failure, fetch, publish};
 use ssh_manager::prefs::Language;
 use ssh_manager::resolve::Environment;
 use ssh_manager::storage::StoredKey;
+use ssh_manager::workspace::Workspace;
 use support::Server;
 use sync::{Edit, List};
 
@@ -93,6 +94,21 @@ fn whoami() -> String {
 
 fn program() -> &'static Path {
     Path::new(env!("CARGO_BIN_EXE_ssh-manager"))
+}
+
+/// A repository that an earlier, stopped run left in the data directory.
+#[test]
+fn a_start_removes_what_git_left_behind() {
+    let data = std::env::temp_dir().join(format!("ssh-manager-left-{}", std::process::id()));
+    let mut ended = Command::new("true").spawn().expect("true");
+    let left = data.join(format!("git-{}-0-1", ended.id()));
+    ended.wait().expect("wait");
+    fs::create_dir_all(left.join("repository")).expect("dir");
+    let mut workspace = Workspace::new(Box::new(|_, _| unreachable!("nothing is opened")));
+    workspace.use_data(data.clone());
+    let gone = !left.exists();
+    let _ = fs::remove_dir_all(&data);
+    assert!(gone);
 }
 
 #[test]

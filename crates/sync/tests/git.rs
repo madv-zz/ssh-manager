@@ -184,6 +184,59 @@ fn an_object_that_takes_too_much_memory_stops_git() {
 }
 
 #[test]
+fn what_git_started_is_stopped_with_it() {
+    let repo = Repo::new();
+    let error = repo
+        .source(&[("FAKE_FLOOD", Path::new("yes"))])
+        .fetch()
+        .expect_err("too large");
+    assert!(matches!(error, Error::TooLarge), "{error:?}");
+    let child = fs::read_to_string(repo.dir.join("log.child")).expect("child");
+    // Gone, or ended and not yet collected.
+    let ended = || {
+        fs::read_to_string(format!("/proc/{}/stat", child.trim()))
+            .map_or(true, |stat| stat.contains(") Z "))
+    };
+    for _ in 0..100 {
+        if ended() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(ended(), "a process that git started still runs");
+    assert!(repo.nothing_left());
+}
+
+#[test]
+fn only_what_dead_processes_left_is_removed() {
+    let repo = Repo::new();
+    let scratch = repo.dir.join("scratch");
+    let mut ended = Command::new("true").spawn().expect("true");
+    let dead = ended.id();
+    ended.wait().expect("wait");
+    let mut other = Command::new("sleep").arg("30").spawn().expect("sleep");
+    let left = scratch.join(format!("git-{dead}-0-1"));
+    let kept = [
+        scratch.join(format!("git-{}-0-1", other.id())),
+        scratch.join(format!("git-{}-0-1", std::process::id())),
+        scratch.join(format!("git-{dead}-1-1")),
+        scratch.join("git-notes"),
+    ];
+    for directory in kept.iter().chain([&left]) {
+        fs::create_dir_all(directory.join("repository")).expect("dir");
+    }
+    // Holds something that is not a repository.
+    fs::write(kept[2].join("mine"), "x").expect("write");
+    sync::remove_leftovers(&scratch);
+    let _ = other.kill();
+    let _ = other.wait();
+    assert!(!left.exists());
+    for directory in &kept {
+        assert!(directory.exists(), "{}", directory.display());
+    }
+}
+
+#[test]
 fn other_addresses_are_refused() {
     for address in [
         "ext::sh -c touch% /tmp/x",

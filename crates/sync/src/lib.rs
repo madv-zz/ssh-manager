@@ -13,7 +13,7 @@ mod state;
 pub use file::{Conflict, Edit, FileSource, LIST_NAME};
 pub use format::{Access, Host, List, MAX_BYTES, MAX_HOSTS, is_label};
 #[cfg(feature = "git")]
-pub use git::{GitSource, Remote, Ssh};
+pub use git::{GitSource, Remote, Ssh, remove_leftovers};
 pub use state::{Change, Kind, State, Warning};
 
 /// Anything a list can be fetched from. A file, or with the
