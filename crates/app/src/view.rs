@@ -35,7 +35,9 @@ pub fn fitting(ui: &Ui) -> (usize, usize) {
     (count(space.x, cell.x), count(space.y, cell.y))
 }
 
-pub fn draw(ui: &Ui, terminal: &Terminal, highlighter: Option<&Highlighter>) {
+/// The cursor is a filled block while the terminal takes the keys, and an
+/// outline otherwise.
+pub fn draw(ui: &Ui, terminal: &Terminal, highlighter: Option<&Highlighter>, has_keys: bool) {
     let size = cell(ui);
     let origin = ui.min_rect().min;
     let font = font(ui);
@@ -105,11 +107,51 @@ pub fn draw(ui: &Ui, terminal: &Terminal, highlighter: Option<&Highlighter>) {
     }
     if let Some((column, row)) = terminal.cursor() {
         let area = Rect::from_min_size(at(column, row), size);
-        painter.rect_stroke(
-            area,
-            0.0,
-            Stroke::new(1.0_f32, color(terminal.theme().foreground)),
-            StrokeKind::Inside,
-        );
+        let fill = color(terminal.theme().foreground);
+        if !has_keys {
+            painter.rect_stroke(area, 0.0, Stroke::new(1.0_f32, fill), StrokeKind::Inside);
+            return;
+        }
+        let line = terminal.row_text(row);
+        // The character under the block is written again, where its place is
+        // certain; otherwise the block lets it show through.
+        if line.is_ascii() {
+            painter.rect_filled(area, 0.0, fill);
+            if let Some(under) = line.get(column..=column) {
+                let background = color(terminal.theme().background);
+                painter.text(area.min, Align2::LEFT_TOP, under, font, background);
+            }
+        } else {
+            painter.rect_filled(area, 0.0, fill.gamma_multiply(0.5));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use egui::Shape;
+    use egui_kittest::Harness;
+    use termscreen::Terminal;
+
+    /// Whether the cursor is painted full, and whether only its edge.
+    fn painted(has_keys: bool) -> (bool, bool) {
+        let terminal = Terminal::new(20, 3, 0);
+        let foreground = super::color(terminal.theme().foreground);
+        let mut harness = Harness::new_ui(move |ui| super::draw(ui, &terminal, None, has_keys));
+        harness.run();
+        let shapes = &harness.output().shapes;
+        let rects = shapes.iter().filter_map(|clipped| match &clipped.shape {
+            Shape::Rect(rect) => Some(rect),
+            _ => None,
+        });
+        let full = rects.clone().any(|rect| rect.fill == foreground);
+        let edge = rects.clone().any(|rect| rect.stroke.color == foreground);
+        (full, edge)
+    }
+
+    #[test]
+    fn the_cursor_is_full_only_with_the_keys() {
+        assert_eq!(painted(true), (true, false));
+        assert_eq!(painted(false), (false, true));
     }
 }

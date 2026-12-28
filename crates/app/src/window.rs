@@ -349,7 +349,8 @@ impl View {
                     self.prefs,
                 );
             }
-            view::draw(ui, &self.terminal, self.highlighter.as_ref());
+            let has_keys = self.pointer.has_keys && ui.input(|i| i.focused);
+            view::draw(ui, &self.terminal, self.highlighter.as_ref(), has_keys);
         });
         // Only the focused pane asks and takes keys.
         if !self.focused || self.multi.blocked {
