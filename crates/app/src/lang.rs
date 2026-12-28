@@ -581,7 +581,7 @@ texts! {
     wizard_skip: "Skip setup", "Instellen overslaan";
     wizard_again: "Choose where hosts come from…", "Kies waar hosts vandaan komen…";
     wizard_hosts: "Where do your hosts come from?", "Waar komen je hosts vandaan?";
-    wizard_hosts_explain: "Nothing is read or imported unless you tick it here.", "Er wordt niets gelezen of geïmporteerd tenzij je het hier aanvinkt.";
+    wizard_hosts_explain: "No hosts are read or imported unless you tick it here. Connecting uses your known_hosts files, default key files and SSH agent either way.", "Er worden geen hosts gelezen of geïmporteerd tenzij je het hier aanvinkt. Bij verbinden worden je known_hosts-bestanden, standaardsleutels en SSH-agent hoe dan ook gebruikt.";
     wizard_ssh_config: "Use my SSH configuration (~/.ssh/config)", "Mijn SSH-configuratie gebruiken (~/.ssh/config)";
     wizard_needs_vault: "The others are kept in a vault, and you have none open.", "De andere worden in een kluis bewaard, en er is er geen open.";
     wizard_summary: "Ready", "Klaar";

@@ -177,3 +177,28 @@ fn a_waiting_tab_starts_only_after_the_first_start_is_done() {
     assert_eq!(tabs[1].view.lines.vendor, Vendor::Huawei);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// Opened again from the menu, neither Esc nor skipping changes the choice.
+#[test]
+fn leaving_the_choice_again_keeps_what_was_chosen() {
+    let (dir, mut harness) = started("again");
+    to_hosts(&mut harness);
+    click(&mut harness, "Use my SSH configuration (~/.ssh/config)");
+    click(&mut harness, "Next");
+    click(&mut harness, "Finish");
+    for escape in [true, false] {
+        click(&mut harness, "Tools");
+        click(&mut harness, "Choose where hosts come from…");
+        assert!(harness.state().wizard.is_some());
+        if escape {
+            harness.key_press(egui::Key::Escape);
+            harness.run();
+        } else {
+            click(&mut harness, "Skip setup");
+        }
+        assert!(harness.state().wizard.is_none());
+        assert!(harness.state().prefs.ssh_config);
+        assert_eq!(names(&harness), ["from-config"]);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

@@ -761,7 +761,11 @@ impl Workspace {
         let sources = match outcome {
             Outcome::Busy => return,
             Outcome::Finish => wizard.sources,
-            Outcome::Skipped => Sources::default(),
+            // Leaving changes nothing that was chosen before.
+            Outcome::Skipped => Sources {
+                ssh_config: self.prefs.ssh_config,
+                ..Sources::default()
+            },
         };
         self.wizard = None;
         self.ask_profile = false;

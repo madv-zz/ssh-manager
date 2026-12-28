@@ -1,5 +1,6 @@
-//! The first start, step by step. Nothing is read or imported before the user
-//! chooses it, and every step can be passed by.
+//! The first start, step by step. No host is read or imported before the user
+//! chooses it, and every step can be passed by. Connecting uses the user's
+//! `known_hosts` files, default key files and SSH agent in any case.
 
 use egui::{Key, Modifiers, ThemePreference, Ui};
 
@@ -49,7 +50,7 @@ pub enum Outcome {
     Busy,
     /// Apply what was chosen.
     Finish,
-    /// Left before the end: nothing more is read.
+    /// Left before the end: nothing more is chosen.
     Skipped,
 }
 
