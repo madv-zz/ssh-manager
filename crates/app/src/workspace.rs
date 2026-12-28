@@ -381,22 +381,26 @@ impl Workspace {
             self.show_panes(ui);
             self.multi.apply(ui, &mut self.tabs, self.active, texts);
         }
-        match self.tabs.get_mut(self.active) {
-            Some(tab) => {
-                let texts = tab.view.prefs.texts();
-                if let Some(files) = &mut tab.view.files {
-                    files.show(ui, &tab.title, tab.production, texts);
-                    if files.closed {
-                        // Closing it cancels what it was doing.
-                        tab.view.files = None;
-                    }
+        // A window of its own stays when another tab comes in front.
+        let detached = Desk::installed(ui.ctx());
+        for (index, tab) in self.tabs.iter_mut().enumerate() {
+            let front = index == self.active;
+            if !front && !detached {
+                continue;
+            }
+            let texts = tab.view.prefs.texts();
+            if let Some(files) = &mut tab.view.files {
+                files.show(ui, &tab.title, tab.production, front, texts);
+                if files.closed {
+                    // Closing it cancels what it was doing.
+                    tab.view.files = None;
                 }
             }
-            None => {
-                CentralPanel::default().show_inside(ui, |ui| {
-                    ui.label(self.prefs.texts().pick_host);
-                });
-            }
+        }
+        if self.tabs.get(self.active).is_none() {
+            CentralPanel::default().show_inside(ui, |ui| {
+                ui.label(self.prefs.texts().pick_host);
+            });
         }
         // Not while a session may be asking something.
         if self.ask_profile && self.tabs.is_empty() {

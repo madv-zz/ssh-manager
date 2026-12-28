@@ -59,10 +59,20 @@ impl Desk {
                             | egui::Event::Text(_)
                             | egui::Event::PointerButton { .. }
                             | egui::Event::MouseWheel { .. }
+                            | egui::Event::Ime(_)
+                            | egui::Event::Paste(_)
+                            | egui::Event::Copy
+                            | egui::Event::Cut
+                            | egui::Event::Touch { .. }
                     )
                 })
             })
         })
+    }
+
+    /// Whether tool windows are windows of their own.
+    pub fn installed(context: &Context) -> bool {
+        Self::of(context).is_some()
     }
 
     fn of(context: &Context) -> Option<Self> {
@@ -123,7 +133,7 @@ pub(crate) fn show(
     } else {
         // The look of the main window.
         let context = &child.context;
-        context.set_theme(parent.options(|options| options.theme_preference));
+        context.set_theme(parent.theme());
         for theme in [Theme::Dark, Theme::Light] {
             context.set_style_of(theme, parent.style_of(theme));
         }

@@ -75,17 +75,17 @@ impl Tunnels {
 
     /// The window, when open, and the question, when there is one.
     pub(crate) fn show(&mut self, ui: &Ui, title: &str, texts: &Texts) {
-        if self.open {
-            self.window(ui, title, texts);
-        }
-        if let Some(question) = self.question {
+        // The question is asked in the window it came from, when that is there.
+        let asked = self.open && self.window(ui, title, texts);
+        if !asked && let Some(question) = self.question {
             self.ask(ui, question, texts);
         }
     }
 
-    fn window(&mut self, ui: &Ui, title: &str, texts: &Texts) {
+    fn window(&mut self, ui: &Ui, title: &str, texts: &Texts) -> bool {
         let mut open = true;
         let mut asked = None;
+        let mut inside = false;
         let heading = fill(texts.tunnels_title, &[title]);
         let window = Window::new(heading.clone())
             .id(Id::new("tunnels"))
@@ -132,12 +132,17 @@ impl Tunnels {
                 if x11 != X11State::On && ui.button(texts.x11_button).clicked() {
                     asked = Some(Question::X11);
                 }
+                if asked.is_some() {
+                    self.question = asked;
+                }
+                if let Some(question) = self.question {
+                    inside = true;
+                    self.ask(ui, question, texts);
+                }
             },
         );
         self.open = open;
-        if asked.is_some() {
-            self.question = asked;
-        }
+        inside
     }
 
     fn ask(&mut self, ui: &Ui, question: Question, texts: &Texts) {

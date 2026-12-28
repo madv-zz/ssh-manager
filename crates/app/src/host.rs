@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::num::NonZeroU32;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use egui::{Context, FullOutput, Ui, Vec2, ViewportBuilder, ViewportCommand, ViewportId};
 use egui_software_backend::{BufferMutRef, ColorFieldOrder, EguiSoftwareRender};
@@ -18,13 +18,18 @@ use winit::window::{Window, WindowId};
 
 pub type Draw = Box<dyn FnMut(&mut Ui)>;
 
+/// The most often a minimized program draws.
+const HIDDEN_PACE: Duration = Duration::from_millis(100);
+
 /// Something wants a new frame at this time.
 struct Wake(Instant);
 
+/// The order of the fields is the order they are dropped in: the clipboard in
+/// `state` needs the window and the display until it is gone (Wayland).
 struct Pane {
-    window: Rc<Window>,
-    surface: Surface<OwnedDisplayHandle, Rc<Window>>,
     state: egui_winit::State,
+    surface: Surface<OwnedDisplayHandle, Rc<Window>>,
+    window: Rc<Window>,
     renderer: EguiSoftwareRender,
 }
 
@@ -55,9 +60,9 @@ impl Pane {
             None,
         );
         Ok(Self {
-            window,
-            surface,
             state,
+            surface,
+            window,
             renderer: EguiSoftwareRender::new(ColorFieldOrder::Bgra),
         })
     }
@@ -97,6 +102,8 @@ struct Host<F> {
     size: Vec2,
     main: Option<Pane>,
     tools: HashMap<String, Pane>,
+    /// A minimized window gets no request to draw, so it is drawn directly.
+    hidden_frame: Option<Instant>,
     /// When the next frame is wanted without input.
     next: Option<Instant>,
     failed: Option<String>,
@@ -141,6 +148,7 @@ pub fn run<F: FnOnce(Context) -> Draw>(
         size,
         main: None,
         tools: HashMap::new(),
+        hidden_frame: None,
         next: None,
         failed: None,
     };
@@ -156,7 +164,8 @@ impl<F: FnOnce(Context) -> Draw> Host<F> {
         event_loop.exit();
     }
 
-    fn redraw(&self) {
+    fn redraw(&mut self) {
+        self.at(Instant::now());
         if let Some(main) = &self.main {
             main.window.request_redraw();
         }
@@ -204,26 +213,47 @@ impl<F: FnOnce(Context) -> Draw> Host<F> {
         self.tools
             .retain(|key, _| windows.children.contains_key(key));
         for (key, child) in &mut windows.children {
-            let Some(output) = child.output.take() else {
+            let Some(mut output) = child.output.take() else {
                 continue;
             };
+            // Copied text belongs to the main window: the clipboard of a tool
+            // window ends with it (Wayland).
+            output.platform_output.commands.retain(|command| {
+                let egui::OutputCommand::CopyText(text) = command else {
+                    return true;
+                };
+                main.state.set_clipboard_text(text.clone());
+                false
+            });
+            // A tool window that fails is closed; the sessions go on.
             if !self.tools.contains_key(key) {
-                let pane = Pane::open(
+                match Pane::open(
                     event_loop,
                     &self.display,
                     &child.context,
                     &child.title,
                     child.size,
-                )?;
-                // The first picture was drawn before the window existed.
-                pane.window.request_redraw();
-                main.window.request_redraw();
-                self.tools.insert(key.clone(), pane);
+                ) {
+                    Ok(pane) => {
+                        // The first picture was drawn before the window existed.
+                        pane.window.request_redraw();
+                        main.window.request_redraw();
+                        self.tools.insert(key.clone(), pane);
+                    }
+                    Err(error) => {
+                        eprintln!("cannot open a window: {error}");
+                        child.close = true;
+                        main.window.request_redraw();
+                    }
+                }
             }
             if let Some(pane) = self.tools.get_mut(key) {
                 pane.window.set_title(&child.title);
-                pane.paint(&child.context, output)
-                    .map_err(|error| error.to_string())?;
+                if let Err(error) = pane.paint(&child.context, output) {
+                    eprintln!("cannot draw a window: {error}");
+                    child.close = true;
+                    main.window.request_redraw();
+                }
             }
         }
         Ok(())
@@ -258,12 +288,35 @@ impl<F: FnOnce(Context) -> Draw> ApplicationHandler<Wake> for Host<F> {
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         if self.next.is_some_and(|next| next <= Instant::now()) {
             self.next = None;
-            self.redraw();
+            let hidden = self.main.as_ref().is_some_and(|main| {
+                main.window.is_minimized() == Some(true) || main.window.is_visible() == Some(false)
+            });
+            if !hidden {
+                self.redraw();
+            } else if let Some(wait) = self
+                .hidden_frame
+                .map(|last| last + HIDDEN_PACE)
+                .filter(|when| *when > Instant::now())
+            {
+                self.next = Some(wait);
+            } else {
+                // Locking and the tool windows go on while minimized.
+                self.hidden_frame = Some(Instant::now());
+                if let Err(error) = self.frame(event_loop) {
+                    self.fail(event_loop, error);
+                }
+            }
         }
         event_loop.set_control_flow(match self.next {
             Some(next) => ControlFlow::WaitUntil(next),
             None => ControlFlow::Wait,
         });
+    }
+
+    fn exiting(&mut self, _: &ActiveEventLoop) {
+        // While the event loop and its display are still there.
+        self.tools.clear();
+        self.main = None;
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
@@ -289,20 +342,19 @@ impl<F: FnOnce(Context) -> Draw> ApplicationHandler<Wake> for Host<F> {
         let Some((key, pane)) = self.tools.iter_mut().find(|(_, p)| p.window.id() == id) else {
             return;
         };
-        match event {
+        let wanted = match event {
             WindowEvent::CloseRequested => {
                 if let Some(child) = self.desk.lock().children.get_mut(key) {
                     child.close = true;
                 }
-                self.redraw();
+                true
             }
             // Every window is drawn in the frame of the main one.
-            WindowEvent::RedrawRequested => self.redraw(),
-            event => {
-                if pane.state.on_window_event(&pane.window, &event).repaint {
-                    self.redraw();
-                }
-            }
+            WindowEvent::RedrawRequested => true,
+            event => pane.state.on_window_event(&pane.window, &event).repaint,
+        };
+        if wanted {
+            self.redraw();
         }
     }
 }

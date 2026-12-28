@@ -13,6 +13,7 @@ use tokio::sync::mpsc;
 use transfer::{Entry, Error, Existing, Kind, Removal, printable};
 
 use crate::date::date;
+use crate::detach::Desk;
 use crate::files::{Command, Job, Link, Opener, Reply, Transfer};
 use crate::lang::{Texts, fill};
 use crate::window::dialog;
@@ -273,8 +274,13 @@ impl FilesWindow {
     }
 
     /// Draw the window. `host` is the title of the tab.
-    pub fn show(&mut self, ui: &Ui, host: &str, production: bool, texts: &Texts) {
+    /// `front` says that the tab is the one in front: only then files dropped
+    /// on the main window are for it.
+    pub fn show(&mut self, ui: &Ui, host: &str, production: bool, front: bool, texts: &Texts) {
         self.receive(texts);
+        if front && Desk::installed(ui.ctx()) {
+            self.dropped(ui, texts);
+        }
         let title = fill(texts.files_title, &[host]);
         let window = Window::new(title.clone())
             .id(Id::new(("files", self.id)))
