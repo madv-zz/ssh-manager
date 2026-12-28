@@ -2,12 +2,14 @@
 
 use egui::{Key, ScrollArea, TextEdit, Ui};
 use hostlist::ssh_config::{Config, Context};
+use sync::State;
 
 use crate::cli::{Target, destination_of};
 use crate::imported::SavedHost;
 use crate::lang::Texts;
 use crate::netbox_source;
 use crate::resolve::Environment;
+use crate::storage::SharedList;
 
 /// A host that can be picked.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -129,19 +131,20 @@ pub struct Sidebar {
     /// Serial ports found by the last search.
     ports: Option<Vec<String>>,
     speed: Option<u32>,
-    /// The imported and accepted NetBox hosts with where they go; they are
-    /// the last ones in `hosts`, in this order.
+    /// The imported, accepted NetBox and accepted shared hosts with where
+    /// they go; they are the last ones in `hosts`, in this order.
     imported: Vec<(HostEntry, Target)>,
     netbox: Vec<(HostEntry, Target)>,
+    shared: Vec<(HostEntry, Target)>,
     /// The name of such a host that was just picked: its target holds the
     /// address, not the name that favourites and recent go by.
     pub picked: Option<String>,
 }
 
 impl Sidebar {
-    /// The hosts that come from neither an import nor NetBox.
+    /// The hosts that come from no import, NetBox or shared list.
     pub fn configured(&self) -> &[HostEntry] {
-        let outside = self.imported.len() + self.netbox.len();
+        let outside = self.imported.len() + self.netbox.len() + self.shared.len();
         &self.hosts[..self.hosts.len().saturating_sub(outside)]
     }
 
@@ -165,7 +168,7 @@ impl Sidebar {
                     host: host.address.clone(),
                     user: host.user.clone(),
                     port: host.port,
-                    key: None,
+                    ..Target::default()
                 };
                 (entry, target)
             })
@@ -180,9 +183,28 @@ impl Sidebar {
         self.rebuild(count);
     }
 
+    /// The same for what was accepted of the shared lists.
+    pub fn set_shared(&mut self, lists: &[SharedList]) {
+        let count = self.configured().len();
+        self.shared = lists
+            .iter()
+            // What cannot be read is left out; the window of the list says so.
+            .filter_map(|list| State::from_toml(&list.state).ok())
+            .flat_map(|state| {
+                let entry = |host: &sync::Host| {
+                    let (mut entry, target) = netbox_source::entry(host);
+                    entry.folder = host.folder.clone().unwrap_or_else(|| "shared".to_owned());
+                    (entry, target)
+                };
+                state.hosts().map(entry).collect::<Vec<_>>()
+            })
+            .collect();
+        self.rebuild(count);
+    }
+
     fn rebuild(&mut self, configured: usize) {
         self.hosts.truncate(configured);
-        let outside = self.imported.iter().chain(&self.netbox);
+        let outside = self.imported.iter().chain(&self.netbox).chain(&self.shared);
         self.hosts.extend(outside.map(|(entry, _)| entry.clone()));
     }
 
@@ -275,7 +297,8 @@ impl Sidebar {
                                 }
                                 if ui.button(&host.name).on_hover_text(&host.address).clicked() {
                                     let outside = index.checked_sub(first).and_then(|at| {
-                                        self.imported.iter().chain(&self.netbox).nth(at)
+                                        let outside = self.imported.iter().chain(&self.netbox);
+                                        outside.chain(&self.shared).nth(at)
                                     });
                                     self.picked = outside.map(|_| host.name.clone());
                                     let outside = outside.map(|(_, target)| target.clone());

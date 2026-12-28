@@ -24,6 +24,19 @@ pub struct Target {
     pub user: Option<String>,
     pub port: Option<u16>,
     pub key: Option<PathBuf>,
+    /// Set for a host from a shared list or NetBox.
+    pub listed: Option<Listed>,
+}
+
+/// What a list says about reaching a host. Other people wrote it: it is never
+/// more than a name, and allows nothing by itself.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Listed {
+    /// As `ProxyJump`; replaces the jump host or command of the SSH
+    /// configuration for this host.
+    pub jump: Option<String>,
+    /// Old algorithms the host needs; only used with an exception.
+    pub allow_old: Vec<String>,
 }
 
 pub fn parse(args: &[String]) -> Option<Command> {

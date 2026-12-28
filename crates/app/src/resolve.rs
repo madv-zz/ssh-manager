@@ -8,6 +8,7 @@ use hostlist::ssh_config::{Config, Context, Settings, expand_home};
 use ssh::{Policy, Security};
 
 use crate::cli::{Target, destination_of};
+use crate::console_session;
 use crate::date;
 use crate::lang::fill;
 use crate::prefs::Language;
@@ -122,6 +123,11 @@ pub fn plan(
         exec: &exec,
     };
 
+    // A list names SSH servers. It must not open a serial line or telnet.
+    if target.listed.is_some() && console_session::address(&target.host).is_some() {
+        let texts = environment.language.texts();
+        return Err(Problem::Invalid(texts.listed_not_ssh.to_owned()));
+    }
     let mut hops = Vec::new();
     let proxy = add(&config, environment, target, &mut hops, 0)?;
     let proxy = proxy
@@ -169,7 +175,20 @@ fn add(
     }
     let settings = config.lookup(&target.host, target.user.as_deref(), target.port);
     let mut proxy = settings.proxy_command.clone().filter(|c| c != "none");
-    if let Some(jumps) = settings.proxy_jump.clone().filter(|j| j != "none") {
+    // The jump host of a list takes the place of the configured way there.
+    let listed = target.listed.as_ref().and_then(|l| l.jump.clone());
+    if listed.is_some() {
+        proxy = None;
+    }
+    if listed
+        .as_ref()
+        .is_some_and(|j| j.split(',').count() > MAX_JUMPS)
+    {
+        let texts = environment.language.texts();
+        return Err(Problem::Invalid(texts.too_many_jumps.to_owned()));
+    }
+    let configured = settings.proxy_jump.clone().filter(|j| j != "none");
+    if let Some(jumps) = listed.or(configured) {
         for (index, jump) in jumps.split(',').enumerate() {
             let jump = jump_target(jump).ok_or_else(|| {
                 let texts = environment.language.texts();
@@ -263,7 +282,14 @@ fn hop(environment: &Environment, target: &Target, settings: &Settings) -> Hop {
 
     let tag = settings.tag.clone().unwrap_or_default();
     let excepted = excepted(environment, &target.host, &tag);
-    let (security, needs_exception) = allowed(security(settings), excepted);
+    let mut configured = security(settings);
+    // What a list names counts as if configured: nothing without an exception.
+    if let Some(listed) = &target.listed {
+        configured
+            .allow_old
+            .extend(listed.allow_old.iter().cloned());
+    }
+    let (security, needs_exception) = allowed(configured, excepted);
     Hop {
         name: target.host.clone(),
         host,

@@ -149,7 +149,7 @@ texts! {
     exception_reason: "reason", "reden";
     exception_until: "until, YYYY-MM-DD", "tot en met, JJJJ-MM-DD";
     expired: "expired", "verlopen";
-    needs_exception: "{}: the SSH configuration names old algorithms. They are only used with an exception that has not ended (Settings, Vault).", "{}: de SSH-configuratie noemt oude algoritmes. Die worden alleen gebruikt met een uitzondering die niet verlopen is (Instellingen, Kluis).";
+    needs_exception: "{}: the SSH configuration or the host list names old algorithms. They are only used with an exception that has not ended (Settings, Vault).", "{}: de SSH-configuratie of de hostlijst noemt oude algoritmes. Die worden alleen gebruikt met een uitzondering die niet verlopen is (Instellingen, Kluis).";
     change_password: "Change master password", "Hoofdwachtwoord wijzigen";
     changed: "Changed.", "Gewijzigd.";
     audit_log: "Audit log", "Logboek";
@@ -190,6 +190,7 @@ texts! {
     log_failed: "The session log cannot be written.", "Het sessielog kan niet geschreven worden.";
     logging: "logged", "gelogd";
     too_many_jumps: "Too many jump hosts, or a loop.", "Te veel tussenstations, of een lus.";
+    listed_not_ssh: "The list gives an address that is not for SSH.", "De lijst geeft een adres dat niet voor SSH is.";
     bad_jump: "Cannot read ProxyJump {}.", "ProxyJump {} is niet te lezen.";
     unsafe_name: "The host or user name has characters that are not safe in a command.", "De host- of gebruikersnaam bevat tekens die niet veilig zijn in een commando.";
     import_hosts: "Import hosts", "Hosts importeren";

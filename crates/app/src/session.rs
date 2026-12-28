@@ -80,7 +80,11 @@ impl Session {
         let (input, input_out) = mpsc::unbounded_channel();
         let (size, size_out) = watch::channel(size);
         let (breaks, breaks_out) = mpsc::unbounded_channel();
-        let other = console_session::address(&target.host);
+        // A host from a list is SSH only; the plan refuses anything else.
+        let other = match target.listed {
+            Some(_) => None,
+            None => console_session::address(&target.host),
+        };
         let breaks = matches!(other, Some(Address::Serial { .. })).then_some(breaks);
         let (files, files_out) = mpsc::unbounded_channel();
         let files = other.is_none().then_some(files);

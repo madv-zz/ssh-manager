@@ -272,8 +272,10 @@ impl Workspace {
         self.show_import(ui);
         if let Some(storage) = &mut self.storage
             && self.shared.open
+            && self.shared.show(ui, &mut storage.data, self.prefs.texts())
         {
-            self.dirty |= self.shared.show(ui, &mut storage.data, self.prefs.texts());
+            self.sidebar.set_shared(&storage.data.shared);
+            self.dirty = true;
         }
         self.show_netbox(ui);
         if std::mem::take(&mut self.keys.lock) {
@@ -317,6 +319,7 @@ impl Workspace {
         self.netbox = NetboxWindow::default();
         self.sidebar.set_imported(&[]);
         self.sidebar.set_netbox(&[]);
+        self.sidebar.set_shared(&[]);
         self.sidebar.favourites.clear();
         self.sidebar.recent.clear();
     }
@@ -442,6 +445,7 @@ impl Workspace {
             self.sidebar.recent.clone_from(&storage.data.recent);
             self.sidebar.set_imported(&storage.data.imported);
             self.sidebar.set_netbox(&storage.data.netbox.hosts());
+            self.sidebar.set_shared(&storage.data.shared);
             let mut storage = *storage;
             storage.data.note("vault opened");
             logging::prune(&storage);

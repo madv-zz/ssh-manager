@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use sync::{Host, State};
 use zeroize::{Zeroize, Zeroizing};
 
-use crate::cli::Target;
+use crate::cli::{Listed, Target};
 use crate::sidebar::{HostEntry, is_production};
 
 /// The most read of a file with CA certificates.
@@ -126,6 +126,10 @@ pub fn entry(host: &Host) -> (HostEntry, Target) {
         user: host.user.clone(),
         port: (host.port != 22).then_some(host.port),
         key: None,
+        listed: Some(Listed {
+            jump: host.jump.clone(),
+            allow_old: host.allow_old.clone(),
+        }),
     };
     (entry, target)
 }

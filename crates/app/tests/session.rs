@@ -8,7 +8,7 @@ mod support;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use ssh_manager::cli::Target;
+use ssh_manager::cli::{Listed, Target};
 use ssh_manager::prefs::Language;
 use ssh_manager::resolve::Environment;
 use ssh_manager::session::{Event, Session};
@@ -451,4 +451,49 @@ fn a_serial_port_is_a_session() {
     assert_eq!(got, b"display version\r");
     std::io::Write::write_all(&mut device, b"switch>").expect("write");
     read_until(&mut session, "switch>");
+}
+
+/// A jump host named by a shared list, with the host key of every hop checked.
+#[test]
+fn follows_the_jump_host_of_a_list() {
+    let jump = Server::start("", ("ed25519", 0));
+    let target = Server::start("", ("ed25519", 0));
+    jump.user_key("ed25519", 0);
+    target.user_key("ed25519", 0);
+    let key = |server: &Server| server.dir.join("user-ed25519-0").display().to_string();
+    // The list gives addresses and ports; the keys are the user's own.
+    let config = format!(
+        "Host 127.0.0.1\n IdentityFile {}\n IdentityFile {}\n",
+        key(&jump),
+        key(&target)
+    );
+    let environment = home(&jump, &config);
+    let listed = Target {
+        host: "127.0.0.1".to_owned(),
+        port: Some(target.port),
+        listed: Some(Listed {
+            jump: Some(format!("127.0.0.1:{}", jump.port)),
+            allow_old: Vec::new(),
+        }),
+        ..Target::default()
+    };
+    let mut session = Session::start(listed, environment, (70, 20), || {});
+    for server in [&jump, &target] {
+        let Event::HostKey {
+            fingerprint,
+            answer,
+            ..
+        } = next(&mut session)
+        else {
+            panic!("expected the host key question");
+        };
+        let expected = server
+            .host_public_key()
+            .fingerprint(ssh::keys::HashAlg::Sha256);
+        assert_eq!(fingerprint, expected.to_string());
+        answer.send(true).expect("answer");
+    }
+    send(&session, "echo listed");
+    read_until(&mut session, "listed");
+    assert!(jump.log().contains("direct-tcpip"), "{}", jump.log());
 }

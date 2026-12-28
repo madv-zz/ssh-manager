@@ -38,6 +38,20 @@ The path may be the file or a directory that holds `hosts.toml`.
   algorithm is marked, and "accept all" leaves it. This also holds for a new
   entry with the name of a host you already have.
 
+## Connecting
+
+Accepted hosts are in the host list, under their folder or under "shared".
+
+- The connection goes through the jump host of the list, in place of the jump
+  host or proxy command your SSH configuration names for that address. Every
+  server on the way has its host key checked. Your own settings for a jump host
+  do apply to it.
+- `allow_old` allows nothing: old algorithms need your own exception that has
+  not ended. With one, only those named by the list and your configuration are
+  offered.
+- A list never makes the program run a command, open a serial line or use
+  telnet.
+
 ## Publishing
 
 - Every edit carries what you saw when you made it. If someone else changed that
