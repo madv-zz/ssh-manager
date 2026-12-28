@@ -22,6 +22,12 @@ A small SSH session manager for Linux and Windows. Working name.
 - Built to support ISO 27001 and NIS2 audits with NIST-approved algorithms.
   The application itself is not certified.
 
+## Supported systems
+
+x86-64 only. Linux from Ubuntu 22.04 and Debian 12; Windows 11 and Windows
+Server 2025. **Windows 10 is not supported.** On Windows older than 11 24H2 a
+console window stays open behind the program.
+
 ## Wipe all
 
 "Wipe all" (in the settings and on the unlock screen) and `ssh-manager

@@ -41,6 +41,10 @@ start it. Nothing is installed. It keeps everything in a `data` folder beside th
 program, never in your user profile. It does read your SSH files in `~/.ssh`
 (Windows: `%USERPROFILE%\.ssh`) and never writes them.
 
+Supported: x86-64 Linux from Ubuntu 22.04 and Debian 12, Windows 11 and Windows
+Server 2025. **Windows 10 is not supported.** On Windows older than 11 24H2 a
+console window stays open behind the program.
+
 ## First start
 
 The language follows your system (Dutch or English).

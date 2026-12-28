@@ -44,6 +44,10 @@ staat in een map `data` naast het programma, nooit in je gebruikersprofiel. Je
 SSH-bestanden in `~/.ssh` (Windows: `%USERPROFILE%\.ssh`) leest het wel, maar het
 schrijft ze nooit.
 
+Ondersteund: x86-64 Linux vanaf Ubuntu 22.04 en Debian 12, Windows 11 en Windows
+Server 2025. **Windows 10 wordt niet ondersteund.** Op Windows ouder dan 11 24H2
+blijft er een consolevenster achter het programma staan.
+
 ## De eerste keer
 
 De taal volgt je systeem (Nederlands of Engels).
