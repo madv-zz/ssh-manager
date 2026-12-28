@@ -1,17 +1,27 @@
 //! The first start: nothing is read before the user chooses it.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
+use linesender::Vendor;
+use ssh_manager::cli::Target;
 use ssh_manager::prefs::{Language, TextSize};
 use ssh_manager::resolve::Environment;
 use ssh_manager::session::Session;
 use ssh_manager::sidebar;
 use ssh_manager::storage::Appearance;
 use ssh_manager::wizard::Step;
-use ssh_manager::workspace::Workspace;
+use ssh_manager::workspace::{Connect, Workspace};
+use tokio::sync::{mpsc, watch};
 
 /// A home with one host in its SSH configuration, and an empty data directory.
 fn started(name: &str) -> (std::path::PathBuf, Harness<'static, Workspace>) {
+    started_with(name, Box::new(|_, _| -> Session { unreachable!() }))
+}
+
+fn started_with(name: &str, connect: Connect) -> (std::path::PathBuf, Harness<'static, Workspace>) {
     let dir = std::env::temp_dir().join(format!("wizard-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join(".ssh")).unwrap();
@@ -22,7 +32,7 @@ fn started(name: &str) -> (std::path::PathBuf, Harness<'static, Workspace>) {
         read_ssh_config: false,
         ..Environment::of_this_user()
     };
-    let mut workspace = Workspace::new(Box::new(|_, _| -> Session { unreachable!() }));
+    let mut workspace = Workspace::new(connect);
     workspace.use_data(dir.join("data"));
     workspace.start_setup();
     workspace.sidebar.hosts = sidebar::from_ssh_config(&environment);
@@ -115,5 +125,55 @@ fn wipe_all_still_knows_the_settings_file() {
     assert!(listing.damaged.is_empty(), "{:?}", listing.damaged);
     assert!(listing.unknown.is_empty(), "{:?}", listing.unknown);
     assert_eq!(listing.own.len(), 1);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A host from `ssh-manager connect` waits until the first start is done, and
+/// is then treated as the choice made there says.
+#[test]
+fn a_waiting_tab_starts_only_after_the_first_start_is_done() {
+    let asked = Rc::new(RefCell::new(Vec::new()));
+    let seen = asked.clone();
+    let connect: Connect = Box::new(move |target: &Target, extras| {
+        seen.borrow_mut()
+            .push((target.host.clone(), extras.read_ssh_config));
+        let (_, events) = mpsc::channel(1);
+        let (input, _) = mpsc::unbounded_channel();
+        let (size, _) = watch::channel((80, 24));
+        Session {
+            events,
+            input,
+            size,
+            breaks: None,
+            files: None,
+        }
+    });
+    let (dir, mut harness) = started_with("waiting", connect);
+    std::fs::write(
+        dir.join(".ssh/config"),
+        "Host live\n  Tag production\nHost box\n  Tag vrp\n",
+    )
+    .unwrap();
+    for host in ["live", "box"] {
+        let target = Target {
+            host: host.to_owned(),
+            ..Target::default()
+        };
+        // The configuration is not chosen yet, so no tag is known.
+        harness.state_mut().open(target, "");
+    }
+    to_hosts(&mut harness);
+    assert!(asked.borrow().is_empty(), "before the choice");
+    click(&mut harness, "Use my SSH configuration (~/.ssh/config)");
+    click(&mut harness, "Next");
+    click(&mut harness, "Finish");
+    assert_eq!(
+        *asked.borrow(),
+        [("live".to_owned(), true), ("box".to_owned(), true)]
+    );
+    let tabs = &harness.state().tabs;
+    assert!(tabs[0].production);
+    assert!(!tabs[1].production);
+    assert_eq!(tabs[1].view.lines.vendor, Vendor::Huawei);
     std::fs::remove_dir_all(dir).unwrap();
 }

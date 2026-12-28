@@ -773,6 +773,10 @@ impl Workspace {
             self.dirty = true;
         }
         self.store();
+        // Still before the vault: unlocking it starts them.
+        if self.gate.is_none() {
+            self.start_waiting();
+        }
         ui.ctx().request_repaint();
     }
 
@@ -823,28 +827,37 @@ impl Workspace {
                 self.restore_layout();
             }
         }
-        // Tabs from the command line waited for this.
-        let waiting: Vec<usize> = (0..self.tabs.len()).collect();
-        for index in waiting {
-            let view = &self.tabs[index].view;
-            // A restored tab waits for a click; Remote Desktop has its own.
-            if view.session.is_none() && !view.saved.dormant && !view.is_desktop() {
-                let extras = self.extras_for(index);
-                // The profiles could not be read before.
-                if let Some(target) = &self.tabs[index].target {
-                    let saved = &self.tabs[index].view.saved;
-                    let vendor = self.vendor_for(target, &saved.shown, &saved.tag);
-                    if vendor != self.tabs[index].view.lines.vendor {
-                        self.tabs[index].view.lines.vendor = vendor;
-                        self.tabs[index].view.highlighter = Some(Highlighter::new(vendor));
-                    }
-                }
-                if let Some(target) = &self.tabs[index].target {
-                    self.tabs[index].view.session = Some((self.connect)(target, extras));
-                }
-            }
+        // Not before the first start is done: it decides what is read.
+        if self.wizard.is_none() {
+            self.start_waiting();
         }
         ui.ctx().request_repaint();
+    }
+
+    /// Start the tabs from the command line, which waited for the vault and
+    /// the first start. What their host is, is only known now.
+    fn start_waiting(&mut self) {
+        for index in 0..self.tabs.len() {
+            let tab = &self.tabs[index];
+            // A restored tab waits for a click; Remote Desktop has its own.
+            if tab.view.session.is_some() || tab.view.saved.dormant || tab.view.is_desktop() {
+                continue;
+            }
+            let Some(target) = tab.target.clone() else {
+                continue;
+            };
+            let tag = self.sidebar.tag_for(&target, &tab.view.saved.tag);
+            let vendor = self.vendor_for(&target, &tab.view.saved.shown, &tag);
+            let extras = self.extras_for(index);
+            let tab = &mut self.tabs[index];
+            tab.production |= sidebar::is_production(&tag);
+            tab.view.saved.tag = tag;
+            if vendor != tab.view.lines.vendor {
+                tab.view.lines.vendor = vendor;
+                tab.view.highlighter = Some(Highlighter::new(vendor));
+            }
+            tab.view.session = Some((self.connect)(&target, extras));
+        }
     }
 
     /// Write what changed to the vault.
