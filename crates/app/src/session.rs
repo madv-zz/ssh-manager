@@ -300,6 +300,7 @@ async fn run(
     Ok(())
 }
 
+#[cfg(feature = "vnc")]
 /// Connect and log in to `target`, through its jump hosts. The destination is
 /// last; the earlier connections carry it.
 pub(crate) async fn connect_chain(
@@ -311,8 +312,8 @@ pub(crate) async fn connect_chain(
     Ok(chain)
 }
 
-/// As [`connect_chain`], with the forwards the configuration has for the
-/// destination.
+/// Connect and log in, and give the forwards the configuration has for the
+/// destination. The earlier connections of the chain carry the later ones.
 async fn connect_with_forwards(
     target: &Target,
     environment: &Environment,

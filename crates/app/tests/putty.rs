@@ -197,6 +197,8 @@ fn hostile_host_keys_are_refused() {
     );
 }
 
+// Windows reads the registry of the user instead, which a test does not touch.
+#[cfg(not(windows))]
 #[test]
 fn reads_putty_of_this_computer() {
     let dir = Dir::new("local");
@@ -345,6 +347,8 @@ fn host_keys_are_shown_and_trusted_only_on_request() {
     assert_eq!(storage.data.known_hosts, text);
 }
 
+// Windows reads the registry of the user instead, which a test does not touch.
+#[cfg(not(windows))]
 #[test]
 fn the_button_reads_putty_here() {
     let dir = Dir::new("button");
