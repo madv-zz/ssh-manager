@@ -16,6 +16,8 @@ pub use sync::Kind;
 use sync::{Change, Host, Warning};
 
 use crate::lang::{Texts, fill};
+use crate::netbox_source;
+use crate::profiles::{self, HostProfile};
 
 /// Characters on one line; longer values go on below.
 const LINE: usize = 72;
@@ -324,6 +326,40 @@ pub fn host_items(changes: &[Change], texts: &Texts) -> Vec<Item> {
             }
         })
         .collect()
+}
+
+/// Say of every new or changed host of a shared list which user and key a
+/// profile of the user would give it. The list chooses the names and tags that
+/// profiles go by, so such a change is never accepted in bulk. `items` are those
+/// of [`host_items`] for the same changes.
+pub fn warn_profiles(
+    items: &mut [Item],
+    changes: &[Change],
+    profiles: &[HostProfile],
+    texts: &Texts,
+) {
+    for (item, change) in items.iter_mut().zip(changes) {
+        let Some(host) = &change.new else {
+            continue;
+        };
+        let (entry, _) = netbox_source::entry(host);
+        let known = [entry.name.as_str(), entry.address.as_str()];
+        for (name, user, key) in profiles::choosing(profiles, &known, &entry.tag) {
+            // The user the list names goes before that of a profile.
+            let user = user.filter(|_| host.user.is_none());
+            let given: Vec<String> = [
+                user.map(|user| fill(texts.review_profile_user, &[user])),
+                key.map(|key| fill(texts.review_profile_key, &[key])),
+            ]
+            .into_iter()
+            .flatten()
+            .collect();
+            if !given.is_empty() {
+                let text = fill(texts.review_profile, &[name, &given.join(", ")]);
+                item.warnings.push(text);
+            }
+        }
+    }
 }
 
 /// The warned changes that are compared with what this change takes away, by

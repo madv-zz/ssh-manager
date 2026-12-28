@@ -628,4 +628,7 @@ texts! {
     netbox_outside: "{} of the removals are hosts outside the selection.", "{} van de verwijderingen zijn hosts buiten de selectie.";
     import_keys_no_config: "Your SSH configuration is not used, so separate known_hosts files that it names were not compared.", "Je SSH-configuratie wordt niet gebruikt, dus aparte known_hosts-bestanden die daarin staan zijn niet vergeleken.";
     shared_no_config: "Your SSH configuration is not used. If this repository needs it, for a user, key or jump host, turn it on under Tools.", "Je SSH-configuratie wordt niet gebruikt. Als deze repository die nodig heeft, voor een gebruiker, sleutel of jump host, zet die dan aan onder Extra.";
+    review_profile: "profile {}: {}", "profiel {}: {}";
+    review_profile_user: "user {}", "gebruiker {}";
+    review_profile_key: "key {}", "sleutel {}";
 }

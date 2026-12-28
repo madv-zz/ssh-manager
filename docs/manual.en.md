@@ -177,7 +177,12 @@ and/or a **Tag**, and as wanted a **User name**, a **Key from the vault** and a
 - What you type, what is set for the host, the SSH configuration and the list go
   first. A key of the profile is only used when you give none and the
   configuration has no `IdentityFile`. A device type that the tag already says
-  also goes first.
+  also goes first, except a tag from a shared list: there your profile's device
+  type goes before it.
+- A shared list chooses the names, addresses and tags of its hosts, and so which
+  profile matches them. When you review a list, each new or changed host that a
+  profile would give a user or key says so, and **Accept all without warnings**
+  leaves it out.
 - Then, for each of user, key and device type, the first matching profile in your
   order that has it.
 - A profile cannot allow old algorithms and holds no passwords, exceptions or

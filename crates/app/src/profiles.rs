@@ -77,6 +77,26 @@ pub fn defaults<'a>(profiles: &'a [HostProfile], known: &[&str], tag: &str) -> D
     found
 }
 
+/// The profiles that would give a host its user or key: the name of each with
+/// what it gives.
+pub fn choosing<'a>(
+    profiles: &'a [HostProfile],
+    known: &[&str],
+    tag: &str,
+) -> Vec<(&'a str, Option<&'a str>, Option<&'a str>)> {
+    let Defaults {
+        mut user, mut key, ..
+    } = defaults(profiles, known, tag);
+    let matching = profiles.iter().filter(|p| p.matches(known, tag));
+    matching
+        .filter_map(|profile| {
+            let user = user.take_if(|user| profile.user.trim() == *user);
+            let key = key.take_if(|key| profile.key.trim() == *key);
+            (user.is_some() || key.is_some()).then_some((profile.name.as_str(), user, key))
+        })
+        .collect()
+}
+
 /// The host of a destination, without the scheme and port of a screen or of
 /// telnet.
 pub fn bare(destination: &str) -> String {

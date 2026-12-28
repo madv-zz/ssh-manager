@@ -185,7 +185,13 @@ dan **Echt verwijderen** haalt het weg.
 - Wat je typt, wat bij de host is ingesteld, de SSH-configuratie en de lijst gaan
   voor. Een sleutel uit een profiel wordt alleen gebruikt als je er zelf geen
   geeft en de configuratie geen `IdentityFile` heeft. Een apparaattype dat de tag
-  al zegt, gaat ook voor.
+  al zegt, gaat ook voor, behalve bij een tag uit een gedeelde lijst: daar gaat
+  het apparaattype van jouw profiel voor.
+- Een gedeelde lijst kiest de namen, adressen en tags van haar hosts, en dus
+  welk profiel erbij past. Bij het beoordelen van een lijst staat bij elke
+  nieuwe of gewijzigde host die van een profiel een gebruiker of sleutel zou
+  krijgen dat vermeld, en **Alles zonder waarschuwing accepteren** slaat die
+  over.
 - Daarna geldt per onderdeel (gebruiker, sleutel, apparaattype) het eerste
   passende profiel in jouw volgorde dat het invult.
 - Een profiel kan geen oude algoritmes toestaan en bevat geen wachtwoorden,

@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use egui::Key;
 use egui::accesskit::Role;
@@ -368,4 +369,59 @@ fn a_tag_that_says_the_device_goes_before_the_profile() {
         .map(|t| t.view.lines.vendor)
         .collect();
     assert_eq!(vendors, [Vendor::Huawei, Vendor::Cisco]);
+}
+
+/// A shared list chooses names and tags, and with that a profile: the review
+/// says so, "accept all" leaves it, and the user's device type goes first.
+#[test]
+fn a_shared_list_says_which_profile_it_picks_and_does_not_outdo_its_device() {
+    let dir = Dir::new("shared", "");
+    let password = secret();
+    let mut storage = Storage::create(&dir.0.join("data"), &password).expect("create");
+    storage.data.profiles = vec![profile("switches", "sw-*", "alice", "lab", "Cisco")];
+    storage.save(Default::default()).expect("save");
+    drop(storage);
+    let host = |id: &str, name: &str| sync::Host {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        address: format!("{name}.example.com"),
+        port: 22,
+        tags: vec!["vrp".to_owned()],
+        ..sync::Host::default()
+    };
+    let hosts = vec![host("1", "sw-1"), host("2", "router")];
+    let list = sync::List::new(sync::Access::Everyone, hosts).expect("list");
+    let file = dir.0.join("hosts.toml");
+    fs::write(&file, list.to_toml().expect("toml")).expect("write");
+
+    let (mut harness, _) = window(&dir.0, &password);
+    harness.state_mut().shared.open = true;
+    harness
+        .state_mut()
+        .shared
+        .set_path(file.to_str().expect("path"));
+    harness.run();
+    click(&mut harness, "Fetch");
+    let until = Instant::now() + Duration::from_secs(20);
+    while harness.state().shared.fetching() {
+        assert!(Instant::now() < until, "never fetched");
+        std::thread::sleep(Duration::from_millis(10));
+        harness.run();
+    }
+    harness.run();
+    harness.get_by_label("Warning: profile switches: user alice, key lab");
+    // Only the host no profile picks up goes in bulk.
+    click(&mut harness, "Accept all without warnings (1)");
+    let first = harness.get_all_by_label("Accept").next().expect("Accept");
+    first.click();
+    harness.run();
+    click(&mut harness, "Apply: 2 accepted, 0 rejected");
+    harness.state_mut().shared.open = false;
+    harness.run();
+
+    for (name, vendor) in [("sw-1", Vendor::Cisco), ("router", Vendor::Huawei)] {
+        click(&mut harness, name);
+        let state = harness.state();
+        assert_eq!(state.tabs[state.active].view.lines.vendor, vendor, "{name}");
+    }
 }

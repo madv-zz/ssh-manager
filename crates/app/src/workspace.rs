@@ -594,19 +594,22 @@ impl Workspace {
         }
     }
 
-    /// The device type: what the tag says, else what a profile says.
+    /// The device type: what the tag says, else what a profile says. A tag of a
+    /// shared list comes after the user's profile.
     pub(crate) fn vendor_for(&self, target: &Target, shown: &Shown, tag: &str) -> Vendor {
         let vendor = Vendor::from_tag(tag);
         let Some(storage) = &self.storage else {
             return vendor;
         };
-        if vendor != Vendor::Other {
-            return vendor;
-        }
         let host = profiles::bare(&target.host);
         let environment = self.sidebar.environment.as_ref();
         let settings = environment.map(|environment| settings_of(environment, target));
         let (address, configured) = settings.map_or((None, None), |s| (s.host_name, s.tag));
+        // The same tag in the user's configuration makes it the user's own.
+        let own = configured.as_deref() == Some(tag) || !self.sidebar.shared_tag(target, tag);
+        if own && vendor != Vendor::Other {
+            return vendor;
+        }
         let tag = configured
             .filter(|tag| !tag.is_empty())
             .unwrap_or_else(|| shown.tag.clone());

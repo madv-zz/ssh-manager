@@ -13,7 +13,7 @@ use sync::{Change, Error, FileSource, Source, State};
 use crate::lang::{Texts, fill};
 use crate::prefs::Language;
 use crate::resolve::Environment;
-use crate::review::{Review, Verdict, host_items};
+use crate::review::{Review, Verdict, host_items, warn_profiles};
 use crate::storage::{Data, SharedList};
 
 /// What all lists may take in the vault, so that it stays openable.
@@ -239,7 +239,7 @@ impl SharedWindow {
                     list.state = text;
                     changed = true;
                 }
-                let review = Review::new(host_items(&changes, texts), texts);
+                let review = review(&changes, data, texts);
                 self.stage = Stage::Looking(Box::new(Looking {
                     path,
                     state,
@@ -412,7 +412,7 @@ impl SharedWindow {
             at += 1;
             !decided[at - 1]
         });
-        looking.review = Review::new(host_items(&looking.changes, texts), texts);
+        looking.review = review(&looking.changes, data, texts);
         let mut message = fill(
             texts.shared_applied,
             &[&accepted.to_string(), &rejected.to_string()],
@@ -424,6 +424,13 @@ impl SharedWindow {
         self.message = Some((message, failures > 0));
         true
     }
+}
+
+/// The changes to decide on, with what the user's profiles make of them.
+fn review(changes: &[Change], data: &Data, texts: &Texts) -> Review {
+    let mut items = host_items(changes, texts);
+    warn_profiles(&mut items, changes, &data.profiles, texts);
+    Review::new(items, texts)
 }
 
 fn failed(failure: &Failure, texts: &Texts) -> String {

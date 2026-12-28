@@ -308,6 +308,17 @@ impl Sidebar {
         self.hosts.extend(outside.map(|(entry, _)| entry.clone()));
     }
 
+    /// Whether a shared list, which others write, gives `tag` to this host.
+    pub(crate) fn shared_tag(&self, target: &Target, tag: &str) -> bool {
+        let host = named(&target.host);
+        self.shared.iter().any(|(entry, _)| {
+            entry.tag == tag
+                && [&entry.name, &entry.address]
+                    .map(|n| named(n))
+                    .contains(&host)
+        })
+    }
+
     /// The tag of a target: that of its source, else that of the SSH
     /// configuration, else that of a listed host of the same name or address.
     /// Production wins, whatever else names the host. It marks and logs a
