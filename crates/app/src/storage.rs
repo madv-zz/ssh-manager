@@ -166,6 +166,10 @@ pub struct Data {
     pub shared_commands: SharedCommands,
     /// The open tabs and panes, restored without connecting.
     pub layout: SavedLayout,
+    /// Backups and key files the program made, so that "Wipe all" can name
+    /// them.
+    pub backups: Vec<String>,
+    pub key_files: Vec<String>,
 }
 
 /// One shared list: where it is and what the user decided about it.
@@ -265,6 +269,18 @@ fn read_key_file(path: &Path, vault_directory: &Path) -> Result<Zeroizing<Vec<u8
         return Err(Error::KeyFile);
     }
     Ok(content)
+}
+
+/// Remember where a file was made, without links in the path.
+fn made(list: &mut Vec<String>, path: &Path) {
+    let Ok(path) = fs::canonicalize(path) else {
+        return;
+    };
+    if let Some(path) = path.to_str()
+        && !list.iter().any(|known| known == path)
+    {
+        list.push(path.to_owned());
+    }
 }
 
 pub fn used(recent: &mut Vec<String>, host: &str) {
@@ -367,7 +383,7 @@ impl Storage {
     }
 
     /// Make a new key file; an existing file is left alone.
-    pub fn make_key_file(&self, path: &Path) -> Result<(), Error> {
+    pub fn make_key_file(&mut self, path: &Path) -> Result<(), Error> {
         let parent = path.parent().filter(|p| !p.as_os_str().is_empty());
         if same_drive(parent.unwrap_or(Path::new(".")), &self.directory) {
             return Err(Error::SameDrive);
@@ -380,12 +396,15 @@ impl Storage {
         let mut file = options.open(path)?;
         file.write_all(content.as_ref())?;
         file.sync_all()?;
+        made(&mut self.data.key_files, path);
         Ok(())
     }
 
     /// Copy the vault, which is encrypted as it is. Nothing is overwritten.
-    pub fn backup(&self, to: &Path) -> Result<(), Error> {
-        Ok(self.vault.backup(to)?)
+    pub fn backup(&mut self, to: &Path) -> Result<(), Error> {
+        self.vault.backup(to)?;
+        made(&mut self.data.backups, to);
+        Ok(())
     }
 
     /// Put a backup in place of the vault, after it opened with this password.

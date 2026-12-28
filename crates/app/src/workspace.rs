@@ -25,6 +25,7 @@ use crate::sidebar::{self, Sidebar};
 use crate::snippets::SnippetsWindow;
 use crate::storage::{Appearance, Exception, Storage, StoredKey, StoredPassword, used};
 use crate::window::{View, dialog};
+use crate::wipe_window::WipeWindow;
 
 const LOCK_AFTER: Duration = Duration::from_secs(15 * 60);
 /// The wall clock running this far ahead of the steady one means the computer
@@ -74,6 +75,7 @@ pub struct Workspace {
     multi: Multi,
     /// The layout of the last time is back, or there was none.
     restored: bool,
+    pub wipe: WipeWindow,
     /// The vault content changed and has to be written.
     pub(crate) dirty: bool,
     /// Lock after this long without keys or mouse.
@@ -104,6 +106,7 @@ impl Workspace {
             panes: Panes::default(),
             multi: Multi::default(),
             restored: false,
+            wipe: WipeWindow::default(),
             dirty: false,
             lock_after: LOCK_AFTER,
             active_at: (Instant::now(), SystemTime::now()),
@@ -187,6 +190,11 @@ impl Workspace {
 
     pub fn ui(&mut self, ui: &mut Ui) {
         ui.ctx().set_theme(self.prefs.theme);
+        if self.wipe.report.is_some() {
+            let texts = self.prefs.texts();
+            CentralPanel::default().show_inside(ui, |ui| self.wipe.done(ui, texts));
+            return;
+        }
         self.watch_idle(ui);
         if self.gate.is_some() {
             // Sessions go on while the vault is locked.
@@ -194,6 +202,7 @@ impl Workspace {
                 tab.view.receive(ui);
             }
             self.unlock(ui);
+            self.show_wipe(ui);
             return;
         }
         for tab in &mut self.tabs {
@@ -291,6 +300,7 @@ impl Workspace {
             self.dirty = true;
         }
         self.show_netbox(ui);
+        self.show_wipe(ui);
         if std::mem::take(&mut self.keys.lock) {
             self.lock();
         }
@@ -331,6 +341,7 @@ impl Workspace {
         self.import = ImportWindow::default();
         self.shared = SharedWindow::default();
         self.netbox = NetboxWindow::default();
+        self.wipe.forget();
         self.sidebar.set_imported(&[]);
         self.sidebar.set_netbox(&[]);
         self.sidebar.set_shared(&[]);
@@ -432,14 +443,40 @@ impl Workspace {
     /// Show the first screen of a data directory.
     pub fn use_data(&mut self, directory: std::path::PathBuf) {
         Appearance::read(&directory).apply(&mut self.prefs);
+        self.wipe.directory = Some(directory.clone());
         self.gate = Some(Gate::new(directory));
+    }
+
+    /// Only ever on the user's own click: close everything here, then destroy.
+    fn show_wipe(&mut self, ui: &Ui) {
+        let texts = self.prefs.texts();
+        if !self.wipe.open || !self.wipe.show(ui, self.storage.as_ref(), texts) {
+            return;
+        }
+        // Sessions and their logs end, and the vault is let go. Nothing is
+        // saved from here on.
+        self.tabs.clear();
+        self.active = 0;
+        let open = self.storage.take().is_some();
+        self.wipe.destroy(texts);
+        if self.wipe.report.is_none()
+            && open
+            && let Some(directory) = &self.wipe.directory
+        {
+            self.gate = Some(Gate::locked(directory.clone()));
+        }
+        ui.ctx().request_repaint();
     }
 
     fn unlock(&mut self, ui: &mut Ui) {
         let texts = self.prefs.texts();
         let choice = CentralPanel::default()
             .show_inside(ui, |ui| {
-                self.gate.as_mut().and_then(|gate| gate.ui(ui, texts))
+                let choice = self.gate.as_mut().and_then(|gate| gate.ui(ui, texts));
+                ui.separator();
+                // Works without the password.
+                self.wipe.open |= ui.button(texts.wipe_all).clicked();
+                choice
             })
             .inner;
         let Some(choice) = choice else { return };
@@ -560,6 +597,9 @@ impl Workspace {
             }
             if self.storage.is_some() && ui.button("NetBox").clicked() {
                 self.netbox.open = true;
+            }
+            if self.wipe.directory.is_some() && ui.button(texts.wipe_all).clicked() {
+                self.wipe.open = true;
             }
             ComboBox::from_label(texts.language)
                 .selected_text(self.prefs.language.name())

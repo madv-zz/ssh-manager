@@ -36,4 +36,6 @@ pub mod snippets;
 pub mod storage;
 mod view;
 pub mod window;
+pub mod wipe;
+pub mod wipe_window;
 pub mod workspace;

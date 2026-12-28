@@ -1,0 +1,207 @@
+//! The screen of "Wipe all": what goes, what stays, and the phrase to type.
+
+use std::path::{Path, PathBuf};
+
+use egui::{ScrollArea, TextEdit, Ui, Window};
+use zeroize::Zeroize;
+
+use crate::gate::{describe, secret};
+use crate::lang::{Texts, fill};
+use crate::storage::{Data, Storage};
+use crate::wipe::{self, KeyUse, Outside, Places, Report, Request};
+
+/// What only the vault can tell.
+struct Known {
+    keys: Vec<KeyUse>,
+    /// Host patterns of the stored passwords.
+    passwords: Vec<String>,
+    outside: Vec<Outside>,
+}
+
+impl Known {
+    fn of(data: &Data) -> Self {
+        Self {
+            keys: wipe::key_overview(data),
+            passwords: data.passwords.iter().map(|p| p.hosts.clone()).collect(),
+            outside: wipe::outside(data),
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct WipeWindow {
+    pub open: bool,
+    /// Where the data is; without it there is nothing to wipe.
+    pub directory: Option<PathBuf>,
+    /// The program file to remove at the end; tests leave it `None`.
+    pub program: Option<PathBuf>,
+    /// The phrase as typed so far.
+    pub typed: String,
+    /// Destroy the backups and key files too.
+    pub outside_too: bool,
+    password: String,
+    key_file: String,
+    known: Option<Known>,
+    problem: Option<String>,
+    /// Set once it is done; nothing else is shown after that.
+    pub report: Option<Report>,
+}
+
+impl WipeWindow {
+    /// Drop what came out of the vault; called when it locks.
+    pub fn forget(&mut self) {
+        self.open = false;
+        self.known = None;
+        self.typed.clear();
+        self.password.zeroize();
+    }
+
+    /// Returns true when the user typed the phrase and clicked the button.
+    pub fn show(&mut self, ui: &Ui, storage: Option<&Storage>, texts: &Texts) -> bool {
+        let Some(directory) = self.directory.clone() else {
+            return false;
+        };
+        if let Some(storage) = storage
+            && self.known.is_none()
+        {
+            self.known = Some(Known::of(&storage.data));
+        }
+        let mut open = self.open;
+        let mut go = false;
+        Window::new(texts.wipe_all)
+            .open(&mut open)
+            .collapsible(false)
+            .show(ui.ctx(), |ui| {
+                ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
+                    ui.label(texts.wipe_explain);
+                    ui.monospace(directory.display().to_string());
+                    ui.separator();
+                    self.vault(ui, &directory, texts);
+                    ui.separator();
+                    ui.label(texts.wipe_limits);
+                });
+                ui.separator();
+                ui.label(fill(texts.wipe_type, &[texts.wipe_phrase]));
+                ui.add(TextEdit::singleline(&mut self.typed).id_salt("wipe phrase"));
+                let ready = wipe::confirmed(&self.typed, texts);
+                go = ui
+                    .add_enabled(ready, egui::Button::new(texts.wipe_now))
+                    .clicked();
+                if let Some(problem) = &self.problem {
+                    ui.colored_label(ui.visuals().error_fg_color, problem);
+                }
+            });
+        self.open = open;
+        if !open {
+            self.forget();
+        }
+        go
+    }
+
+    /// The overview, which needs the vault to be open.
+    fn vault(&mut self, ui: &mut Ui, directory: &Path, texts: &Texts) {
+        let Some(known) = &self.known else {
+            ui.label(texts.wipe_no_password);
+            if !Storage::exists(directory) {
+                return;
+            }
+            ui.label(texts.password);
+            secret(ui, &mut self.password);
+            if Storage::wants_key_file(directory) {
+                ui.add(TextEdit::singleline(&mut self.key_file).hint_text(texts.key_file_path));
+            }
+            if ui.button(texts.wipe_overview).clicked() {
+                let file = Some(self.key_file.trim()).filter(|p| !p.is_empty());
+                // Opened only to read; closed again at once.
+                match Storage::open_with(directory, &self.password, file.map(Path::new)) {
+                    Ok(storage) => {
+                        self.known = Some(Known::of(&storage.data));
+                        self.problem = None;
+                    }
+                    Err(error) => self.problem = Some(describe(&error, texts)),
+                }
+                self.password.zeroize();
+            }
+            return;
+        };
+        ui.strong(texts.wipe_keys);
+        if known.keys.is_empty() {
+            ui.label(texts.no_keys);
+        }
+        for key in &known.keys {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(&key.name).on_hover_text(&key.public);
+                if ui.small_button(texts.copy_public).clicked() {
+                    ui.ctx().copy_text(key.public.clone());
+                }
+                if !key.patterns.trim().is_empty() {
+                    ui.weak(&key.patterns);
+                }
+            });
+            let hosts = if key.hosts.is_empty() {
+                texts.wipe_no_hosts.to_owned()
+            } else {
+                key.hosts.join(", ")
+            };
+            ui.label(format!("    {hosts}"));
+        }
+        if !known.passwords.is_empty() {
+            ui.label(fill(texts.wipe_passwords, &[&known.passwords.join("; ")]));
+        }
+        if known.outside.is_empty() {
+            return;
+        }
+        ui.separator();
+        ui.strong(texts.wipe_outside);
+        for outside in &known.outside {
+            let kind = if outside.key_file {
+                texts.wipe_key_file
+            } else {
+                texts.wipe_backup
+            };
+            let missing = if outside.ours { "" } else { texts.wipe_gone };
+            ui.label(format!("{kind}: {} {missing}", outside.path.display()));
+        }
+        ui.checkbox(&mut self.outside_too, texts.wipe_outside_too);
+    }
+
+    /// Destroy. The vault and all sessions of this window must be closed.
+    pub fn destroy(&mut self, texts: &Texts) {
+        let Some(directory) = self.directory.clone() else {
+            return;
+        };
+        let outside = match &self.known {
+            Some(known) if self.outside_too => known.outside.clone(),
+            _ => Vec::new(),
+        };
+        let request = Request {
+            places: Places {
+                data: directory,
+                program: self.program.clone(),
+            },
+            outside,
+        };
+        match wipe::destroy(&request) {
+            Ok(report) => {
+                self.forget();
+                self.report = Some(report);
+            }
+            Err(wipe::InUse) => self.problem = Some(texts.vault_in_use.to_owned()),
+        }
+    }
+
+    /// The screen after it: the result, and nothing to go back to.
+    pub fn done(&self, ui: &mut Ui, texts: &Texts) {
+        let Some(report) = &self.report else { return };
+        ScrollArea::vertical().show(ui, |ui| {
+            for line in report.lines(texts) {
+                ui.label(line);
+            }
+            ui.separator();
+            ui.label(texts.wipe_limits);
+            if ui.button(texts.wipe_close).clicked() {
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+        });
+    }
+}

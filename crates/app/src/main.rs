@@ -1,12 +1,15 @@
+use std::io::IsTerminal;
 use std::process::ExitCode;
 
 use egui_software_backend::{SoftwareBackend, SoftwareBackendAppConfiguration};
 use ssh_manager::cli::{self, Command};
+use ssh_manager::prefs::Prefs;
 use ssh_manager::resolve::Environment;
 use ssh_manager::session::Session;
 use ssh_manager::sidebar;
-use ssh_manager::storage;
+use ssh_manager::storage::{self, Appearance};
 use ssh_manager::window::View;
+use ssh_manager::wipe::{self, Places};
 use ssh_manager::workspace::{Tab, Workspace, tag_of};
 
 struct App(Workspace);
@@ -25,16 +28,48 @@ enum Start {
     Connect(cli::Target),
 }
 
-fn main() -> ExitCode {
-    if vault::require_fips().is_err() {
-        eprintln!("the FIPS cryptographic module is not active; refusing to start");
+/// `--destroy`: only for a person at a terminal, never from a script or pipe.
+fn destroy() -> ExitCode {
+    let input = std::io::stdin();
+    let Some(data) = storage::data_directory() else {
+        eprintln!("cannot find the program; nothing was removed");
+        return ExitCode::FAILURE;
+    };
+    let mut prefs = Prefs {
+        language: Environment::of_this_user().language,
+        ..Prefs::default()
+    };
+    Appearance::read(&data).apply(&mut prefs);
+    if !input.is_terminal() {
+        eprintln!("{}", prefs.texts().wipe_needs_terminal);
         return ExitCode::FAILURE;
     }
+    let places = Places {
+        data,
+        program: std::env::current_exe().ok(),
+    };
+    let out = &mut std::io::stdout();
+    match wipe::command_line(&places, &mut input.lock(), out, prefs.texts()) {
+        Ok(true) => ExitCode::SUCCESS,
+        _ => ExitCode::FAILURE,
+    }
+}
+
+fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Some(command) = cli::parse(&args) else {
         eprintln!("{}", cli::USAGE);
         return ExitCode::from(2);
     };
+    // Before the check below: wiping needs no cryptography and must not wait
+    // for it.
+    if command == Command::Destroy {
+        return destroy();
+    }
+    if vault::require_fips().is_err() {
+        eprintln!("the FIPS cryptographic module is not active; refusing to start");
+        return ExitCode::FAILURE;
+    }
     let start = match command {
         Command::Version => {
             println!("ssh-manager {}", env!("CARGO_PKG_VERSION"));
@@ -49,6 +84,7 @@ fn main() -> ExitCode {
             }
         },
         Command::Connect(target) => Start::Connect(target),
+        Command::Destroy => return destroy(),
     };
     run(start)
 }
@@ -80,6 +116,7 @@ fn run(start: Start) -> ExitCode {
         // Without a data directory nothing is kept.
         if let Some(directory) = storage::data_directory() {
             workspace.use_data(directory);
+            workspace.wipe.program = std::env::current_exe().ok();
         }
         workspace.sidebar.hosts = sidebar::from_ssh_config(&environment);
         match start.clone() {

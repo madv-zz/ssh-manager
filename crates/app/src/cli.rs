@@ -5,11 +5,14 @@ use std::path::PathBuf;
 pub const USAGE: &str = "usage: ssh-manager
        ssh-manager connect [USER@]HOST [-p PORT] [-i KEYFILE]
        ssh-manager show FILE
+       ssh-manager --destroy
        ssh-manager --version";
 
 #[derive(Debug, Eq, PartialEq)]
 pub enum Command {
     Version,
+    /// Wipe all, after typing a phrase.
+    Destroy,
     /// An empty window.
     Open,
     /// Show recorded terminal output.
@@ -44,6 +47,7 @@ pub fn parse(args: &[String]) -> Option<Command> {
     match args.as_slice() {
         [] => Some(Command::Open),
         ["--version"] => Some(Command::Version),
+        ["--destroy"] => Some(Command::Destroy),
         ["show", file] => Some(Command::Show(file.into())),
         ["connect", destination, options @ ..] => connect(destination, options),
         _ => None,

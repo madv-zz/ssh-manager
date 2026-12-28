@@ -28,6 +28,7 @@ Version for the basics phase. It is updated at the end of every block.
 | Renaming or removing on the server hits more than was meant | no recursion: a directory must be empty; a path ending in a slash is refused and links are renamed or removed themselves; a new name is one file name and must be free; what is removed is looked up first and checked again | SFTP has no way to check and act in one step, so the server, or someone else on it, can still swap something in between |
 | A forward from a configuration file opens a way in to others | loopback unless the line names another address, which is reported as exposed; a SOCKS proxy only on loopback; names to listen on are not looked up | nothing shows the warning yet (no screen); a silently dead network is only noticed when the SSH connection ends |
 | The file window is a second way in, or acts without the user meaning it | it is one more channel on the connection of the session, with its login and host key check; replacing and deleting ask first and write out the path; production hosts stay marked; not shown while locked; transfers are cancelled when the tab or session ends | dragging a file onto the program uploads it to the directory shown without a question; transfers go on while the vault is locked, as sessions do; file actions are not in the audit log |
+| "Wipe all" destroys someone else's files, or is set off by an attacker | only on a click or `--destroy` at a terminal, after typing a phrase; only fixed names in the data directory and files the vault recorded and that still look like what was made; links, junctions, hard links and `.ssh` are not touched; directories are only removed when empty | anyone at the unlocked computer can do it, also on the locked screen (they could delete the files anyway); between looking and removing, another program of the same user could swap a directory |
 | Malicious clipboard content | control characters removed; several lines need a confirmation | a single line ending in a newline runs at once, as in other terminals |
 | Accidentally accepting an unknown key | the dialog puts "Do not connect" first; Enter does not accept | the user can still click through |
 | Vulnerable or malicious dependency | locked versions, `cargo audit`, `cargo deny`, dependency review, Dependabot, package budget | a young drawing library (0.0.3) with one maintainer |
@@ -44,7 +45,11 @@ Version for the basics phase. It is updated at the end of every block.
 - Flash memory keeps old blocks. Overwriting a vault on a USB drive or SSD does
   not guarantee that older copies are gone, and such a copy opens with the
   password of that time. "Wipe all" is best effort unless part of the key lives
-  elsewhere (key file or hardware key, block 1I) and is destroyed too.
+  elsewhere (key file or hardware key, block 1I) and is destroyed too. It
+  overwrites the program's files once with zeros and destroys a key file only
+  when asked, with the password. It does not overwrite the program file (it
+  holds no secrets). A restored older vault does not know of backups made
+  after it. On Windows a second name of a file (hard link) is not noticed.
 - A compromised operating system (key loggers, memory reading).
 - Passphrases and keys may remain in memory or swap; wiping them is not
   guaranteed, also not by the libraries used.
