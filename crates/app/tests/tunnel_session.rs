@@ -50,6 +50,8 @@ fn home(server: &Server, lines: &str) -> Environment {
         passwords: Vec::new(),
         exceptions: Vec::new(),
         vnc_exceptions: Vec::new(),
+        profiles: Vec::new(),
+        shown: Default::default(),
     }
 }
 

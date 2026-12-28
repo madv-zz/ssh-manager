@@ -4,7 +4,7 @@ use highlight::Highlighter;
 use std::time::{Duration, Instant, SystemTime};
 
 use egui::{CentralPanel, Color32, ComboBox, Key, Modifiers, Panel, RichText, ThemePreference, Ui};
-use hostlist::ssh_config::{Config, Context};
+use hostlist::ssh_config::{Config, Context, Settings};
 use linesender::Vendor;
 
 use crate::cli::Target;
@@ -18,6 +18,8 @@ use crate::multi::{self, Multi};
 use crate::netbox_window::NetboxWindow;
 use crate::panes::Panes;
 use crate::prefs::{Language, Prefs, Profile};
+use crate::profiles::{self, HostProfile, Shown};
+use crate::profiles_window::ProfilesWindow;
 use crate::remote;
 use crate::resolve::Environment;
 use crate::screen_lock::ScreenLock;
@@ -52,6 +54,9 @@ pub struct Extras {
     pub passwords: Vec<StoredPassword>,
     pub exceptions: Vec<Exception>,
     pub vnc_exceptions: Vec<Exception>,
+    pub profiles: Vec<HostProfile>,
+    /// How the host of this session was picked.
+    pub shown: Shown,
     /// Only for a tab the user connected again with X11 forwarding.
     pub x11: bool,
 }
@@ -77,6 +82,7 @@ pub struct Workspace {
     pub import: ImportWindow,
     pub shared: SharedWindow,
     pub netbox: NetboxWindow,
+    pub profiles: ProfilesWindow,
     pub panes: Panes,
     multi: Multi,
     /// The layout of the last time is back, or there was none.
@@ -112,6 +118,7 @@ impl Workspace {
             import: ImportWindow::default(),
             shared: SharedWindow::default(),
             netbox: NetboxWindow::default(),
+            profiles: ProfilesWindow::default(),
             panes: Panes::default(),
             multi: Multi::default(),
             restored: false,
@@ -130,6 +137,16 @@ impl Workspace {
     /// The tag of the host decides the mark for production and the kind of
     /// device for sending line by line.
     pub fn open(&mut self, target: Target, tag: &str) {
+        let name = profiles::bare(&target.host);
+        self.open_as(target, name, tag);
+    }
+
+    /// The same for a host picked from the list under `name`.
+    fn open_as(&mut self, target: Target, name: String, tag: &str) {
+        let shown = Shown {
+            name,
+            tag: tag.to_owned(),
+        };
         let mut view = View {
             screen: remote::host_of(&target.host).is_some(),
             ..View::default()
@@ -141,10 +158,14 @@ impl Workspace {
             view.desktop = crate::desktop::Desktop::of(&target, tag).map(Box::new);
         }
         if self.gate.is_none() && !view.is_desktop() {
-            let extras = self.extras();
+            let extras = Extras {
+                shown: shown.clone(),
+                ..self.extras()
+            };
             view.session = Some((self.connect)(&target, extras));
         }
-        view.lines.vendor = Vendor::from_tag(tag);
+        view.lines.vendor = self.vendor_for(&target, &shown, tag);
+        view.saved.shown = shown;
         tag.clone_into(&mut view.saved.tag);
         view.highlighter = Some(Highlighter::new(view.lines.vendor));
         let production = sidebar::is_production(tag);
@@ -199,7 +220,7 @@ impl Workspace {
         }
         let extras = Extras {
             x11,
-            ..self.extras()
+            ..self.extras_for(index)
         };
         let Some(tab) = self.tabs.get_mut(index) else {
             return;
@@ -259,6 +280,7 @@ impl Workspace {
             || self.import.open
             || self.shared.open
             || self.netbox.open
+            || self.profiles.open
             || self.updates.open
             || self.wipe.open;
         for tab in &mut self.tabs {
@@ -294,12 +316,13 @@ impl Workspace {
         if let Some((target, tag)) = chosen {
             let picked = self.sidebar.picked.take();
             let name = picked.unwrap_or_else(|| target.host.clone());
+            let shown = profiles::bare(&name);
             used(&mut self.sidebar.recent, &name);
             if let Some(storage) = &mut self.storage {
                 storage.data.used(&name);
                 self.dirty = true;
             }
-            self.open(target, &tag);
+            self.open_as(target, shown, &tag);
         }
         if let Some(name) = self.sidebar.toggled.take() {
             let favourites = &mut self.sidebar.favourites;
@@ -368,6 +391,7 @@ impl Workspace {
             }
         }
         self.show_netbox(ui);
+        self.show_profiles(ui);
         self.updates.show(ui, self.prefs.texts());
         self.show_wipe(ui);
         if std::mem::take(&mut self.keys.lock) {
@@ -440,6 +464,7 @@ impl Workspace {
         self.import = ImportWindow::default();
         self.shared = SharedWindow::default();
         self.netbox = NetboxWindow::default();
+        self.profiles = ProfilesWindow::default();
         self.wipe.forget();
         self.sidebar.set_imported(&[]);
         self.sidebar.set_netbox(&[]);
@@ -513,9 +538,56 @@ impl Workspace {
         }
     }
 
+    fn show_profiles(&mut self, ui: &Ui) {
+        let texts = self.prefs.texts();
+        if let Some(storage) = &mut self.storage
+            && self.profiles.open
+        {
+            let hosts = &self.sidebar.hosts;
+            self.dirty |= self.profiles.show(ui, &mut storage.data, hosts, texts);
+        }
+    }
+
+    /// The device type: what the tag says, else what a profile says.
+    pub(crate) fn vendor_for(&self, target: &Target, shown: &Shown, tag: &str) -> Vendor {
+        let vendor = Vendor::from_tag(tag);
+        let Some(storage) = &self.storage else {
+            return vendor;
+        };
+        if vendor != Vendor::Other {
+            return vendor;
+        }
+        let host = profiles::bare(&target.host);
+        let environment = self.sidebar.environment.as_ref();
+        let settings = environment.map(|environment| settings_of(environment, target));
+        let (address, configured) = settings.map_or((None, None), |s| (s.host_name, s.tag));
+        let tag = configured
+            .filter(|tag| !tag.is_empty())
+            .unwrap_or_else(|| shown.tag.clone());
+        let known = [&shown.name, &host, address.as_deref().unwrap_or_default()];
+        profiles::defaults(&storage.data.profiles, &known, &tag)
+            .device
+            .unwrap_or(vendor)
+    }
+
+    /// What a new session of this tab takes from the window.
+    pub(crate) fn extras_for(&self, index: usize) -> Extras {
+        let shown = self.tabs.get(index).map(|tab| tab.view.saved.shown.clone());
+        Extras {
+            shown: shown.unwrap_or_default(),
+            ..self.extras()
+        }
+    }
+
     pub(crate) fn extras(&self) -> Extras {
         Extras {
             x11: false,
+            shown: Shown::default(),
+            profiles: self
+                .storage
+                .as_ref()
+                .map(|s| s.data.profiles.clone())
+                .unwrap_or_default(),
             language: self.prefs.language,
             keys: self
                 .storage
@@ -626,7 +698,16 @@ impl Workspace {
             let view = &self.tabs[index].view;
             // A restored tab waits for a click; Remote Desktop has its own.
             if view.session.is_none() && !view.saved.dormant && !view.is_desktop() {
-                let extras = self.extras();
+                let extras = self.extras_for(index);
+                // The profiles could not be read before.
+                if let Some(target) = &self.tabs[index].target {
+                    let saved = &self.tabs[index].view.saved;
+                    let vendor = self.vendor_for(target, &saved.shown, &saved.tag);
+                    if vendor != self.tabs[index].view.lines.vendor {
+                        self.tabs[index].view.lines.vendor = vendor;
+                        self.tabs[index].view.highlighter = Some(Highlighter::new(vendor));
+                    }
+                }
                 if let Some(target) = &self.tabs[index].target {
                     self.tabs[index].view.session = Some((self.connect)(target, extras));
                 }
@@ -713,6 +794,9 @@ impl Workspace {
             }
             if self.storage.is_some() && ui.button(texts.keys).clicked() {
                 self.keys.open = true;
+            }
+            if self.storage.is_some() && ui.button(texts.profiles).clicked() {
+                self.profiles.open = true;
             }
             if self.storage.is_some() && ui.button(texts.import_hosts).clicked() {
                 self.import.open = true;
@@ -896,6 +980,10 @@ pub(crate) fn title_of(target: &Target) -> String {
 
 /// The tag the configuration gives this target.
 pub fn tag_of(environment: &Environment, target: &Target) -> String {
+    settings_of(environment, target).tag.unwrap_or_default()
+}
+
+fn settings_of(environment: &Environment, target: &Target) -> Settings {
     let config = Config {
         file: environment.home.join(".ssh").join("config"),
         context: Context {
@@ -906,6 +994,5 @@ pub fn tag_of(environment: &Environment, target: &Target) -> String {
     };
     // Of the host behind a screen destination, not of how it was written.
     let host = remote::host_of(&target.host).unwrap_or(&target.host);
-    let settings = config.lookup(host, target.user.as_deref(), target.port);
-    settings.tag.unwrap_or_default()
+    config.lookup(host, target.user.as_deref(), target.port)
 }

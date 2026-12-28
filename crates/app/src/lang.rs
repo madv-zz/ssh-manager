@@ -557,4 +557,19 @@ texts! {
     update_err_status: "The update site answered with HTTP status {}.", "De updatesite antwoordde met HTTP-status {}.";
     update_err_protocol: "The update site does not answer as expected.", "De updatesite antwoordt niet zoals verwacht.";
     update_err_file: "File error: {}", "Bestandsfout: {}";
+    profiles: "Profiles", "Profielen";
+    profiles_explain: "A profile fills in the user, key and device type a host leaves open. What you type, the SSH configuration and the list come first; then the first matching profile.", "Een profiel vult de gebruiker, sleutel en het apparaattype in die een host openlaat. Wat je typt, de SSH-configuratie en de lijst gaan voor; daarna het eerste passende profiel.";
+    no_profiles: "No profiles yet.", "Nog geen profielen.";
+    profile_name: "Profile name", "Profielnaam";
+    profile_hosts: "Host patterns", "Hostpatronen";
+    profile_tag: "Tag", "Tag";
+    profile_user: "User name", "Gebruikersnaam";
+    profile_key: "Key from the vault", "Sleutel uit de kluis";
+    profile_device: "Device type", "Apparaattype";
+    profile_none: "None", "Geen";
+    profile_matches: "Matches {} hosts in the list.", "Past bij {} hosts in de lijst.";
+    profile_up: "Move up", "Omhoog";
+    profile_down: "Move down", "Omlaag";
+    profile_change: "Change", "Wijzigen";
+    profile_save: "Save profile", "Profiel opslaan";
 }

@@ -30,6 +30,8 @@ fn home(server: &Server, config: &str) -> Environment {
         passwords: Vec::new(),
         exceptions: Vec::new(),
         vnc_exceptions: Vec::new(),
+        profiles: Vec::new(),
+        shown: Default::default(),
     }
 }
 
@@ -429,6 +431,8 @@ fn telnet_home() -> Environment {
         passwords: Vec::new(),
         exceptions: Vec::new(),
         vnc_exceptions: Vec::new(),
+        profiles: Vec::new(),
+        shown: Default::default(),
     }
 }
 

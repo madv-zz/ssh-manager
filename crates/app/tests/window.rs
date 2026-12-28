@@ -367,6 +367,8 @@ fn a_block_goes_line_by_line_over_a_serial_line() {
         passwords: Vec::new(),
         exceptions: Vec::new(),
         vnc_exceptions: Vec::new(),
+        profiles: Vec::new(),
+        shown: Default::default(),
     };
     let target = cli::Target {
         host: format!("serial:{}", name.display()),

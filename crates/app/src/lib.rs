@@ -35,6 +35,8 @@ pub mod netbox_source;
 pub mod netbox_window;
 pub mod panes;
 pub mod prefs;
+pub mod profiles;
+pub mod profiles_window;
 pub mod putty_local;
 pub mod remote;
 pub mod resolve;

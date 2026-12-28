@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::cli::{Listed, Target};
 use crate::lang::Texts;
+use crate::profiles::Shown;
 use crate::remote;
 use crate::storage::Data;
 use crate::window::View;
@@ -291,6 +292,9 @@ pub struct SavedTab {
     pub listed: bool,
     pub jump: Option<String>,
     pub allow_old: Vec<String>,
+    /// The name and tag the host was picked with, for the profiles.
+    pub name: String,
+    pub source_tag: String,
 }
 
 /// A node of the tree, written parent first.
@@ -384,6 +388,8 @@ impl Workspace {
                         .and_then(|k| k.to_str())
                         .map(str::to_owned),
                     tag: tab.view.saved.tag.clone(),
+                    name: tab.view.saved.shown.name.clone(),
+                    source_tag: tab.view.saved.shown.tag.clone(),
                     listed: target.listed.is_some(),
                     jump: target.listed.as_ref().and_then(|l| l.jump.clone()),
                     allow_old: target
@@ -438,7 +444,12 @@ impl Workspace {
             {
                 view.desktop = crate::desktop::Desktop::of(&target, &tag).map(Box::new);
             }
-            view.lines.vendor = linesender::Vendor::from_tag(&tag);
+            let shown = Shown {
+                name: tab.name,
+                tag: tab.source_tag,
+            };
+            view.lines.vendor = self.vendor_for(&target, &shown, &tag);
+            view.saved.shown = shown;
             view.highlighter = Some(highlight::Highlighter::new(view.lines.vendor));
             view.saved.dormant = true;
             // The tag of the list counts too: it may have changed since.
@@ -572,7 +583,7 @@ impl Workspace {
             }
             return;
         }
-        let extras = self.extras();
+        let extras = self.extras_for(index);
         let tab = &mut self.tabs[index];
         let Some(target) = tab.target.clone() else {
             return;

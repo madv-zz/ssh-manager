@@ -105,6 +105,8 @@ pub struct View {
 pub struct Saved {
     /// The tag of the host.
     pub tag: String,
+    /// How the host was picked, for the profiles.
+    pub shown: crate::profiles::Shown,
     /// Restored, and not connected until the user asks.
     pub dormant: bool,
     pub(crate) asked: bool,

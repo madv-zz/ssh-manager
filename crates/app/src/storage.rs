@@ -15,6 +15,7 @@ use crate::imported::SavedHost;
 use crate::netbox_source::NetboxData;
 use crate::panes::SavedLayout;
 use crate::prefs::{Language, Prefs, Profile, theme_from_name, theme_name};
+use crate::profiles::HostProfile;
 use crate::shared_commands::SharedCommands;
 
 const VAULT: &str = "vault";
@@ -197,6 +198,8 @@ pub struct Data {
     /// them.
     pub backups: Vec<Made>,
     pub key_files: Vec<Made>,
+    /// Defaults for groups of hosts, in the user's order.
+    pub profiles: Vec<HostProfile>,
 }
 
 /// One shared list: where it is and what the user decided about it.

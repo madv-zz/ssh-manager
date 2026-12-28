@@ -137,6 +137,31 @@ question, such as a one-time code, are not supported.
 
 When a session ends, press Enter to connect again.
 
+## Profiles
+
+A profile gives a group of hosts a default user, key and device type, for those
+who do not keep that in an SSH configuration. Click **Settings**, **Profiles**.
+Give a **Profile name** and **Host patterns** (such as `sw-*, *.er*, *-olt-*`)
+and/or a **Tag**, and as wanted a **User name**, a **Key from the vault** and a
+**Device type**. The form says how many hosts in the list it matches. Click
+**Add**. **Change** puts a profile back in the form (**Save profile** or
+**Cancel**), **Move up** and **Move down** set the order, **Delete** and then
+**Really delete** removes it.
+
+- A profile applies to hosts from every source and to jump hosts. It matches on
+  the name in the list and on the address. The patterns work as for keys and
+  passwords: `*`, `?`, `!` excludes, case counts. A host that matches the
+  patterns or the tag matches.
+- What you type, what is set for the host, the SSH configuration and the list go
+  first. A key of the profile is only used when you give none and the
+  configuration has no `IdentityFile`. A device type that the tag already says
+  also goes first.
+- Then, for each of user, key and device type, the first matching profile in your
+  order that has it.
+- A profile cannot allow old algorithms and holds no passwords, exceptions or
+  jump hosts. It is kept in the vault; a shared list cannot add or change one.
+- User and key count for SSH, also VNC through SSH; not for Remote Desktop.
+
 ## Working in the terminal
 
 ### Tabs and panes

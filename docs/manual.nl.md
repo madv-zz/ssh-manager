@@ -145,6 +145,34 @@ vraag, zoals een eenmalige code, wordt niet ondersteund.
 
 Is een sessie beëindigd, dan verbind je opnieuw met Enter.
 
+## Profielen
+
+Een profiel geeft een groep hosts een standaard gebruiker, sleutel en
+apparaattype, voor wie dat niet in een SSH-configuratie heeft staan. Klik
+**Instellingen**, **Profielen**. Geef een **Profielnaam** en **Hostpatronen**
+(zoals `sw-*, *.er*, *-olt-*`) en/of een **Tag**, en naar wens een
+**Gebruikersnaam**, een **Sleutel uit de kluis** en een **Apparaattype**. Het
+formulier zegt bij hoeveel hosts in de lijst het past. Klik **Toevoegen**.
+**Wijzigen** zet een profiel terug in het formulier (**Profiel opslaan** of
+**Annuleren**), **Omhoog** en **Omlaag** bepalen de volgorde, **Verwijderen** en
+dan **Echt verwijderen** haalt het weg.
+
+- Een profiel geldt voor hosts uit elke bron en voor springhosts. Het kijkt naar
+  de naam in de lijst en naar het adres. De patronen werken als bij sleutels en
+  wachtwoorden: `*`, `?`, `!` sluit uit, hoofdletters tellen. Een host die aan de
+  patronen of aan de tag voldoet, past.
+- Wat je typt, wat bij de host is ingesteld, de SSH-configuratie en de lijst gaan
+  voor. Een sleutel uit een profiel wordt alleen gebruikt als je er zelf geen
+  geeft en de configuratie geen `IdentityFile` heeft. Een apparaattype dat de tag
+  al zegt, gaat ook voor.
+- Daarna geldt per onderdeel (gebruiker, sleutel, apparaattype) het eerste
+  passende profiel in jouw volgorde dat het invult.
+- Een profiel kan geen oude algoritmes toestaan en bevat geen wachtwoorden,
+  uitzonderingen of springhosts. Het staat in de kluis; een gedeelde lijst kan er
+  geen toevoegen of wijzigen.
+- Gebruiker en sleutel tellen voor SSH, ook VNC via SSH; niet voor Extern
+  bureaublad.
+
 ## Werken in de terminal
 
 ### Tabbladen en vakken

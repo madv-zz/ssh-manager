@@ -182,6 +182,8 @@ fn environment(exceptions: Vec<Exception>) -> Environment {
         passwords: Vec::new(),
         exceptions: Vec::new(),
         vnc_exceptions: exceptions,
+        profiles: Vec::new(),
+        shown: Default::default(),
     }
 }
 

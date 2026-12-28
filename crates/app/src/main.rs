@@ -113,6 +113,8 @@ fn run(start: Start) -> ExitCode {
                 passwords: extras.passwords,
                 exceptions: extras.exceptions,
                 vnc_exceptions: extras.vnc_exceptions,
+                profiles: extras.profiles,
+                shown: extras.shown,
                 ..surroundings.clone()
             };
             let x11 = X11::asked(extras.x11);

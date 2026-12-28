@@ -12,6 +12,7 @@ use crate::console_session;
 use crate::date;
 use crate::lang::fill;
 use crate::prefs::Language;
+use crate::profiles::{self, HostProfile, Shown};
 use crate::storage::{Exception, StoredKey, StoredPassword};
 use crate::tunnels::{self, Configured};
 
@@ -33,6 +34,10 @@ pub struct Environment {
     pub passwords: Vec<StoredPassword>,
     pub exceptions: Vec<Exception>,
     pub vnc_exceptions: Vec<Exception>,
+    /// Defaults from the vault for what a host leaves open.
+    pub profiles: Vec<HostProfile>,
+    /// How the destination was picked.
+    pub shown: Shown,
 }
 
 impl Environment {
@@ -53,6 +58,8 @@ impl Environment {
             passwords: Vec::new(),
             exceptions: Vec::new(),
             vnc_exceptions: Vec::new(),
+            profiles: Vec::new(),
+            shown: Shown::default(),
         }
     }
 }
@@ -206,14 +213,29 @@ fn add(
                 proxy = add(config, environment, &jump, hops, depth + 1)?;
             } else {
                 let settings = config.lookup(&jump.host, jump.user.as_deref(), jump.port);
-                hops.push(hop(environment, &jump, &settings));
+                hops.push(hop(environment, &jump, &settings, None));
             }
         }
-        hops.push(hop(environment, target, &settings));
+        hops.push(hop(
+            environment,
+            target,
+            &settings,
+            shown(environment, depth),
+        ));
         return Ok(proxy);
     }
-    hops.push(hop(environment, target, &settings));
+    hops.push(hop(
+        environment,
+        target,
+        &settings,
+        shown(environment, depth),
+    ));
     Ok(proxy)
+}
+
+/// Only the destination was picked from the list; jump hosts were not.
+fn shown(environment: &Environment, depth: usize) -> Option<&Shown> {
+    (depth == 0).then_some(&environment.shown)
 }
 
 /// `[user@]host[:port]`, with brackets around an IPv6 address with a port.
@@ -236,15 +258,30 @@ fn jump_target(text: &str) -> Option<Target> {
     Some(target)
 }
 
-fn hop(environment: &Environment, target: &Target, settings: &Settings) -> Hop {
+fn hop(
+    environment: &Environment,
+    target: &Target,
+    settings: &Settings,
+    shown: Option<&Shown>,
+) -> Hop {
     let host = settings
         .host_name
         .clone()
         .unwrap_or_else(|| target.host.clone());
     let port = settings.port.unwrap_or(22);
+    // What the configuration leaves open, a profile may fill in.
+    let (name, listed_tag) = shown.map_or(("", ""), |s| (&s.name, &s.tag));
+    let profile_tag = settings
+        .tag
+        .as_deref()
+        .filter(|tag| !tag.is_empty())
+        .unwrap_or(listed_tag);
+    let known = [name, &target.host, &host];
+    let defaults = profiles::defaults(&environment.profiles, &known, profile_tag);
     let user = settings
         .user
         .clone()
+        .or_else(|| defaults.user.map(str::to_owned))
         .unwrap_or_else(|| environment.local_user.clone());
     let home = &environment.home;
     let path = |text: &str| expand(text, environment, &host, &user);
@@ -279,6 +316,23 @@ fn hop(environment: &Environment, target: &Target, settings: &Settings) -> Hop {
     };
 
     let tag = settings.tag.clone().unwrap_or_default();
+    let mut keys_first = keys_for(&environment.keys, &target.host, &tag);
+    let mut keys_after: Vec<StoredKey> = environment
+        .keys
+        .iter()
+        .filter(|key| key.hosts.trim().is_empty())
+        .cloned()
+        .collect();
+    // The key of a profile only when the host and the configuration name none.
+    if target.key.is_none()
+        && settings.identity_files.is_empty()
+        && let Some(wanted) = defaults.key
+        && let Some(key) = environment.keys.iter().find(|key| key.name == wanted)
+        && !keys_first.contains(key)
+    {
+        keys_after.retain(|other| other != key);
+        keys_first.push(key.clone());
+    }
     let excepted = excepted(environment, &target.host, &tag);
     let mut configured = security(settings);
     // What a list names counts as if configured: nothing without an exception.
@@ -305,13 +359,8 @@ fn hop(environment: &Environment, target: &Target, settings: &Settings) -> Hop {
         ),
         known_hosts: known_hosts(&files) + &environment.known_hosts,
         known_as,
-        keys_first: keys_for(&environment.keys, &target.host, &tag),
-        keys_after: environment
-            .keys
-            .iter()
-            .filter(|key| key.hosts.trim().is_empty())
-            .cloned()
-            .collect(),
+        keys_first,
+        keys_after,
     }
 }
 
