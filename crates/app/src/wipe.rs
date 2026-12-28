@@ -163,6 +163,13 @@ fn name_of(path: &Path) -> &str {
 fn content(path: &Path, kind: Kind) -> Result<(), Why> {
     let read = |error: io::Error| Why::Read(error.kind());
     let mut file = File::open(path).map_err(read)?;
+    // An empty lock file is not read: Windows refuses that while another handle
+    // holds the lock.
+    let lock = matches!(kind, Kind::Lock)
+        || (kind == Kind::SessionLog && name_of(path).ends_with(".lock"));
+    if lock && file.metadata().map_err(read)?.len() == 0 {
+        return Ok(());
+    }
     let mut start = Vec::new();
     Read::by_ref(&mut file)
         .take(4096)
