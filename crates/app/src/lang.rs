@@ -631,4 +631,5 @@ texts! {
     review_profile: "profile {}: {}", "profiel {}: {}";
     review_profile_user: "user {}", "gebruiker {}";
     review_profile_key: "key {}", "sleutel {}";
+    encryption: "Encryption: {} (key exchange {})", "Versleuteling: {} (sleuteluitwisseling {})";
 }

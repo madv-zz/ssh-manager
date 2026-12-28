@@ -189,6 +189,33 @@ fn enter_reconnects_an_ended_tab() {
     assert!(harness.state().tabs[0].view.status.is_empty());
 }
 
+/// The status line names the encryption, and only while the session lasts.
+#[test]
+fn the_status_line_shows_the_encryption() {
+    let (mut harness, remotes) = workspace();
+    harness.state_mut().open(target("a"), "");
+    harness.run();
+    let used = ssh::Negotiated {
+        cipher: "aes256-gcm@openssh.com".to_owned(),
+        key_exchange: "ecdh-sha2-nistp256".to_owned(),
+    };
+    let said = "Encryption: aes256-gcm@openssh.com (key exchange ecdh-sha2-nistp256)";
+    let event = FromSession::Encrypted(used);
+    remotes.borrow()[0].events.try_send(event).expect("room");
+    harness.run();
+    harness.get_by_label(said);
+
+    let closed = FromSession::Closed("Session ended.".to_owned());
+    remotes.borrow()[0].events.try_send(closed).expect("room");
+    harness.run();
+    assert!(harness.query_by_label(said).is_none());
+
+    // A new session does not show what the old one had.
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert!(harness.state().tabs[0].view.encryption.is_none());
+}
+
 /// 1D.6
 #[test]
 fn production_hosts_are_marked() {

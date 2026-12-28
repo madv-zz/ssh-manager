@@ -55,6 +55,8 @@ pub enum Event {
     /// A typed password that worked and was asked to be remembered.
     Remember(StoredPassword),
     Output(Vec<u8>),
+    /// What the connection to the destination is encrypted with.
+    Encrypted(ssh::Negotiated),
     /// The forwards of the configuration and the state of X11.
     Tunnels(Box<tunnels::Link>),
     /// From a VNC session, for its pane.
@@ -223,6 +225,9 @@ async fn run(
     let Some(connection) = chain.pop() else {
         return Err(texts.nothing_to_connect.to_owned());
     };
+    if let Some(negotiated) = connection.negotiated() {
+        report.send(Event::Encrypted(negotiated.clone())).await;
+    }
     // Shared with the tunnels while they run.
     let connection = Arc::new(connection);
     let (columns, rows) = *size.borrow_and_update();

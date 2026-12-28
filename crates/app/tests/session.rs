@@ -68,8 +68,11 @@ fn start(host: &str, environment: &Environment) -> Session {
 fn next(session: &mut Session) -> Event {
     let started = Instant::now();
     loop {
-        if let Ok(event) = session.events.try_recv() {
-            return event;
+        match session.events.try_recv() {
+            // Has a test of its own.
+            Ok(Event::Encrypted(_)) => continue,
+            Ok(event) => return event,
+            Err(_) => {}
         }
         assert!(started.elapsed() < Duration::from_secs(15), "no event");
         std::thread::sleep(Duration::from_millis(10));
@@ -524,4 +527,27 @@ fn follows_the_jump_host_of_a_list() {
     send(&session, "echo listed");
     read_until(&mut session, "listed");
     assert!(jump.log().contains("direct-tcpip"), "{}", jump.log());
+}
+
+#[test]
+fn says_what_the_connection_is_encrypted_with() {
+    let server = Server::start(
+        "Ciphers aes256-ctr\nKexAlgorithms ecdh-sha2-nistp384",
+        ("ed25519", 0),
+    );
+    let environment = home(&server, &block("box", &server));
+    known(&environment, &[&server]);
+    let mut session = start("box", &environment);
+    let started = Instant::now();
+    let used = loop {
+        match session.events.try_recv() {
+            Ok(Event::Encrypted(used)) => break used,
+            Ok(Event::Closed(reason)) => panic!("closed: {reason}"),
+            _ => std::thread::sleep(Duration::from_millis(10)),
+        }
+        assert!(started.elapsed() < Duration::from_secs(15), "not said");
+    };
+    assert_eq!(used.cipher, "aes256-ctr");
+    assert_eq!(used.key_exchange, "ecdh-sha2-nistp384");
+    send(&session, "exit");
 }

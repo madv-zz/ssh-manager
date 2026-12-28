@@ -74,6 +74,7 @@ fn link(session: &mut Session) -> (Box<Link>, String) {
             Ok(Event::Tunnels(link)) => return (link, seen),
             Ok(Event::Output(bytes)) => seen += &String::from_utf8_lossy(&bytes),
             Ok(Event::Closed(reason)) => panic!("closed: {reason}"),
+            Ok(Event::Encrypted(_)) => {}
             Ok(_) => panic!("unexpected question"),
             Err(_) => std::thread::sleep(Duration::from_millis(10)),
         }

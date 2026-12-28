@@ -11,8 +11,8 @@ pub mod x11;
 
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use russh::client::KeyboardInteractiveAuthResponse;
@@ -21,7 +21,7 @@ use russh::keys::agent::client::AgentClient;
 use russh::keys::{
     Algorithm, HashAlg, PrivateKey, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate,
 };
-use russh::{Channel, ChannelMsg, Disconnect};
+use russh::{Channel, ChannelMsg, Disconnect, Names};
 use russh::{MethodKind, MethodSet};
 use tokio::io::{AsyncRead, AsyncWrite};
 
@@ -53,6 +53,28 @@ impl From<russh::Error> for Error {
         match error {
             russh::Error::UnknownKey => Self::HostKeyRefused,
             other => Self::Protocol(other),
+        }
+    }
+}
+
+/// What a connection agreed on with the server, by the SSH names.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Negotiated {
+    /// One name, or "sending / receiving" when the directions differ.
+    pub cipher: String,
+    pub key_exchange: String,
+}
+
+impl From<&Names> for Negotiated {
+    fn from(names: &Names) -> Self {
+        let (sending, receiving) = (names.client_cipher.as_ref(), names.server_cipher.as_ref());
+        Self {
+            cipher: if sending == receiving {
+                sending.to_owned()
+            } else {
+                format!("{sending} / {receiving}")
+            },
+            key_exchange: names.kex.as_ref().to_owned(),
         }
     }
 }
@@ -105,6 +127,8 @@ pub struct Verifier {
     /// The remote forwards asked for on this connection.
     remotes: forward::Remotes,
     x11: x11::Forwards,
+    /// Set by the first key exchange.
+    negotiated: Arc<OnceLock<Negotiated>>,
 }
 
 impl client::Handler for Verifier {
@@ -126,6 +150,18 @@ impl client::Handler for Verifier {
         let trusted = (self.check.decide)(key.clone()).await;
         self.deciding.store(false, Ordering::Release);
         Ok(trusted)
+    }
+
+    async fn kex_done(
+        &mut self,
+        _shared_secret: Option<&[u8]>,
+        names: &Names,
+        _session: &mut client::Session,
+    ) -> Result<(), Self::Error> {
+        // A later exchange on the same connection has the same lists to
+        // choose from.
+        let _ = self.negotiated.set(names.into());
+        Ok(())
     }
 
     async fn server_channel_open_forwarded_tcpip(
@@ -195,6 +231,7 @@ pub struct Connection {
     security: Security,
     /// The ways to log in the server still offers, once it has said.
     offered: Option<MethodSet>,
+    negotiated: Arc<OnceLock<Negotiated>>,
     remotes: forward::Remotes,
     x11: x11::Forwards,
 }
@@ -273,6 +310,7 @@ impl Connection {
         let remotes = forward::Remotes::default();
         let x11 = x11::Forwards::default();
         let short = Arc::new(AtomicUsize::new(0));
+        let negotiated = Arc::new(OnceLock::new());
         let verifier = Verifier {
             weak_rsa: security.allows_weak_rsa(),
             short: short.clone(),
@@ -280,6 +318,7 @@ impl Connection {
             deciding: deciding.clone(),
             remotes: remotes.clone(),
             x11: x11.clone(),
+            negotiated: negotiated.clone(),
         };
         let handshake = client::connect_stream(Arc::new(config), stream, verifier);
         tokio::pin!(handshake);
@@ -302,9 +341,15 @@ impl Connection {
             handle,
             security,
             offered: None,
+            negotiated,
             remotes,
             x11,
         })
+    }
+
+    /// The encryption in use.
+    pub fn negotiated(&self) -> Option<&Negotiated> {
+        self.negotiated.get()
     }
 
     /// Start an interactive shell in a terminal of the given size.

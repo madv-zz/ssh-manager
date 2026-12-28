@@ -70,6 +70,8 @@ pub struct View {
     pub pointer: Pointer,
     /// The session ended; Enter may start a new one.
     pub ended: bool,
+    /// What an SSH session is encrypted with, once it is connected.
+    pub encryption: Option<ssh::Negotiated>,
     pub lines: LinePanel,
     /// The line being typed, for the command aliases.
     pub typing: Typing,
@@ -139,6 +141,7 @@ impl Default for View {
             to_paste: None,
             pointer: Pointer::default(),
             ended: false,
+            encryption: None,
             lines: LinePanel::default(),
             typing: Typing::default(),
             files: None,
@@ -587,6 +590,7 @@ impl View {
                         answer,
                     });
                 }
+                Event::Encrypted(negotiated) => self.encryption = Some(negotiated),
                 Event::Tunnels(link) => self.tunnels.connected(link),
                 Event::Closed(reason) => {
                     self.tunnels.ended();

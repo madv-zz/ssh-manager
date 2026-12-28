@@ -172,6 +172,7 @@ fn run(
                 shown.push_str(&reason);
                 break;
             }
+            Event::Encrypted(_) => {}
             _ => asked.push("something else"),
         }
     }

@@ -140,6 +140,12 @@ impl Workspace {
                 texts.terminal_size,
                 &[&size[0].to_string(), &size[1].to_string()],
             ));
+            if let Some(used) = &view.encryption
+                && !view.ended
+            {
+                ui.separator();
+                ui.label(fill(texts.encryption, &[&used.cipher, &used.key_exchange]));
+            }
             if view.log.is_some() {
                 ui.separator();
                 ui.label(texts.logging);
