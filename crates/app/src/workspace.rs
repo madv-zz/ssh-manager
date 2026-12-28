@@ -880,6 +880,15 @@ impl Workspace {
                 tab.view.highlighter = Some(Highlighter::new(vendor));
             }
             tab.view.session = Some((self.connect)(&target, extras));
+            // Without the vault there was none when the tab was opened.
+            if let Some(storage) = &mut self.storage {
+                match SessionLog::start(storage, &target.host, &tab.view.saved.tag) {
+                    Some(Ok(log)) => tab.view.log = Some(log),
+                    Some(Err(error)) => tab.view.status = error,
+                    None => {}
+                }
+                self.dirty = true;
+            }
         }
     }
 

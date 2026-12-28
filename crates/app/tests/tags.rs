@@ -187,3 +187,26 @@ fn a_tag_on_an_alias_counts_for_its_address() {
         assert_eq!(logs(&dir.0), index + 1, "session log");
     }
 }
+
+/// A tab that was opened before the vault, as `connect HOST` does, is logged
+/// once its session starts.
+#[test]
+fn a_tab_that_waited_for_the_vault_is_logged() {
+    let dir = Dir::new("waiting");
+    let password = vault(&dir.0);
+    let mut harness = window(&dir.0, &password);
+    harness.state_mut().lock();
+    let target = Target {
+        host: "edge.example.com".to_owned(),
+        ..Target::default()
+    };
+    harness.state_mut().open(target, "lab-prod");
+    harness.run();
+    assert!(harness.state().tabs[0].view.session.is_none(), "waits");
+    harness.event(egui::Event::Text(password));
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert!(harness.state().tabs[0].view.session.is_some(), "started");
+    assert_eq!(logs(&dir.0), 1, "session log");
+}
