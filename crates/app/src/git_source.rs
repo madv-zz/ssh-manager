@@ -12,11 +12,13 @@ use std::io::{Read, Write};
 use std::net::{Shutdown, TcpStream};
 use std::path::Path;
 use std::process::ExitCode;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use sync::{Edit, GitSource, List, Remote, Source, Ssh};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 
@@ -28,6 +30,9 @@ use crate::session::{Report, connect_chain};
 const RELAY: &str = "SSH_MANAGER_GIT_RELAY";
 const MAX_LINE: usize = 4096;
 const WAIT: Duration = Duration::from_secs(20);
+/// What the server may send in one operation, as much as git may keep on disk.
+/// git holds what is sent in memory too, an endless list of branches included.
+const MAX_SERVER: u64 = 64 * 1024 * 1024;
 
 #[derive(Debug)]
 pub enum Failure {
@@ -132,6 +137,7 @@ fn through(
         let source = GitSource::new(remote, ssh, scratch);
         let mut working = tokio::task::spawn_blocking(move || work(&source));
         let (checked, mut calls) = mpsc::channel(4);
+        let received = Arc::new(AtomicU64::new(0));
         let done = loop {
             tokio::select! {
                 done = &mut working => break done,
@@ -139,12 +145,13 @@ fn through(
                     let (stream, _) = accepted?;
                     tokio::spawn(check(stream, secret.clone(), allowed.clone(), checked.clone()));
                 }
-                Some((mut local, command)) = calls.recv() => {
+                Some((local, command)) = calls.recv() => {
                     let Some(connection) = chain.last() else { continue };
                     // Without a channel git sees the end of the connection.
-                    if let Ok(mut remote) = connection.exec_stream(&command).await {
+                    if let Ok(remote) = connection.exec_stream(&command).await {
+                        let received = Arc::clone(&received);
                         tokio::spawn(async move {
-                            let _ = tokio::io::copy_bidirectional(&mut local, &mut remote).await;
+                            carry(local, remote, &received, MAX_SERVER).await;
                         });
                     }
                 }
@@ -154,8 +161,51 @@ fn through(
             let _ = connection.close().await;
         }
         let list = done.map_err(|_| Failure::Git(sync::Error::Git("git stopped".to_owned())))?;
+        if list.is_err() && received.load(Ordering::Relaxed) > MAX_SERVER {
+            return Err(sync::Error::TooLarge.into());
+        }
         Ok(list?)
     })
+}
+
+/// Hand the bytes through both ways. When the server has sent more than `most`,
+/// counted in `received`, both ends are closed.
+async fn carry(
+    local: impl AsyncRead + AsyncWrite,
+    remote: impl AsyncRead + AsyncWrite,
+    received: &AtomicU64,
+    most: u64,
+) {
+    let (mut from_git, mut to_git) = tokio::io::split(local);
+    let (mut from_server, mut to_server) = tokio::io::split(remote);
+    let up = async {
+        let _ = tokio::io::copy(&mut from_git, &mut to_server).await;
+        let _ = to_server.shutdown().await;
+    };
+    // True when cut off.
+    let down = async {
+        let mut buffer = vec![0; 16 * 1024];
+        loop {
+            let read = match from_server.read(&mut buffer).await {
+                Ok(0) | Err(_) => break,
+                Ok(read) => read,
+            };
+            let before = received.fetch_add(read as u64, Ordering::Relaxed);
+            if before.saturating_add(read as u64) > most {
+                return true;
+            }
+            if to_git.write_all(&buffer[..read]).await.is_err() {
+                break;
+            }
+        }
+        let _ = to_git.shutdown().await;
+        false
+    };
+    tokio::pin!(up, down);
+    tokio::select! {
+        cut = &mut down => if !cut { up.await },
+        () = &mut up => { down.await; }
+    }
 }
 
 /// 256 random bits in hexadecimal.
@@ -249,7 +299,32 @@ fn hand_through(setting: &str, command: &str) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::accepted;
+    use std::sync::atomic::AtomicU64;
+
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    use super::{accepted, carry};
+
+    #[tokio::test]
+    async fn a_server_that_sends_too_much_is_cut_off() {
+        let (local, mut git) = tokio::io::duplex(1024);
+        let (remote, mut server) = tokio::io::duplex(1024);
+        let endless =
+            tokio::spawn(async move { while server.write_all(&[0; 512]).await.is_ok() {} });
+        let received = AtomicU64::new(0);
+        let mut got = Vec::new();
+        let both = async {
+            tokio::join!(
+                carry(local, remote, &received, 100_000),
+                git.read_to_end(&mut got)
+            )
+        };
+        let limit = std::time::Duration::from_secs(10);
+        let (_, read) = tokio::time::timeout(limit, both).await.expect("cut off");
+        read.expect("read");
+        endless.await.expect("server");
+        assert!(got.len() <= 100_000, "{}", got.len());
+    }
 
     #[test]
     fn only_the_secret_and_the_expected_command_pass() {

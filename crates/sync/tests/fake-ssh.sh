@@ -2,6 +2,7 @@
 # Stands in for ssh in the git tests: records how git called it and runs the
 # server command here.
 env >"$FAKE_LOG.env"
+ulimit -v >"$FAKE_LOG.memory"
 printf '%s\n' "$*" >>"$FAKE_LOG"
 for last; do :; done
 # ssh does not pass these on to a server.

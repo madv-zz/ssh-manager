@@ -156,6 +156,33 @@ fn git_gets_none_of_the_settings_of_the_user_and_speaks_only_ssh() {
     assert!(!seen.lines().any(|l| l == format!("HOME={home}")));
 }
 
+/// What git starts inherits the limits, so the stand-in for ssh sees them.
+#[test]
+fn git_and_what_it_starts_have_a_memory_limit() {
+    let repo = Repo::new();
+    repo.source(&[]).fetch().expect("fetch");
+    let seen = fs::read_to_string(repo.dir.join("log.env")).expect("env");
+    assert!(seen.lines().any(|l| l == "GIT_ALLOC_LIMIT=256m"), "{seen}");
+    if cfg!(target_os = "linux") {
+        let limit = fs::read_to_string(repo.dir.join("log.memory")).expect("limit");
+        let limit: u64 = limit.trim().parse().expect("a limit");
+        assert!(limit <= 1024 * 1024, "{limit} KiB");
+    }
+}
+
+/// A few hundred kilobytes on the wire, far more in memory.
+#[test]
+fn an_object_that_takes_too_much_memory_stops_git() {
+    let repo = Repo::with(|copy| {
+        fs::write(copy.join("hosts.toml"), LIST).expect("write");
+        let large = fs::File::create(copy.join("large")).expect("file");
+        large.set_len(300 * 1024 * 1024).expect("size");
+    });
+    let error = repo.source(&[]).fetch().expect_err("too large for git");
+    assert!(matches!(error, Error::Git(_)), "{error:?}");
+    assert!(repo.nothing_left());
+}
+
 #[test]
 fn other_addresses_are_refused() {
     for address in [

@@ -26,6 +26,16 @@ const TIMEOUT: Duration = Duration::from_secs(120);
 /// What a repository may take on this computer before git is stopped.
 const MAX_SCRATCH: u64 = 64 * 1024 * 1024;
 const MAX_SAID: usize = 4096;
+/// The largest single allocation of git and each program it starts, a limit
+/// of git itself: a small pack can announce an object of many gigabytes.
+const MAX_ALLOCATION: &str = "256m";
+/// On Linux the address space of git, and of each program it starts, is also
+/// limited by the system: to 1 GiB (`ulimit -v` counts in KiB). A lower limit
+/// that is there already stays.
+#[cfg(target_os = "linux")]
+const LIMITED: &str = "now=$(ulimit -v); \
+    [ \"$now\" != unlimited ] && [ \"$now\" -le 1048576 ] || ulimit -v 1048576 || exit 126; \
+    exec \"$0\" \"$@\"";
 
 #[cfg(windows)]
 const NOWHERE: &str = "NUL";
@@ -359,6 +369,15 @@ impl Work {
 
     /// git with an environment and settings of our own only.
     fn git(&self, arguments: &[&str]) -> Command {
+        // The shell only sets the limit and becomes git: the path and the
+        // arguments are passed on as they are, never read as shell text.
+        #[cfg(target_os = "linux")]
+        let mut command = {
+            let mut shell = Command::new("/bin/sh");
+            shell.args(["-c", LIMITED]).arg(&self.git);
+            shell
+        };
+        #[cfg(not(target_os = "linux"))]
         let mut command = Command::new(&self.git);
         command.env_clear().current_dir(&self.directory);
         for name in ["PATH", "SystemRoot", "windir", "TEMP", "TMP", "TMPDIR"] {
@@ -367,8 +386,9 @@ impl Work {
             }
         }
         let own = self.directory.as_os_str();
-        let set: [(&str, &OsStr); 14] = [
+        let set: [(&str, &OsStr); 15] = [
             ("GIT_DIR", OsStr::new("repository")),
+            ("GIT_ALLOC_LIMIT", OsStr::new(MAX_ALLOCATION)),
             ("HOME", own),
             ("XDG_CONFIG_HOME", own),
             ("GIT_CONFIG_NOSYSTEM", OsStr::new("1")),
@@ -394,6 +414,8 @@ impl Work {
             "fetch.recurseSubmodules=false",
             "gc.auto=0",
             "maintenance.auto=false",
+            // Every thread reserves address space of its own.
+            "pack.threads=1",
         ] {
             command.args(["-c", setting]);
         }
