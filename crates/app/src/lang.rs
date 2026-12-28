@@ -633,4 +633,7 @@ texts! {
     review_profile_key: "key {}", "sleutel {}";
     encryption: "Encryption: {} (key exchange {})", "Versleuteling: {} (sleuteluitwisseling {})";
     review_profile_jump: "profile {} for jump host {}: {}", "profiel {} voor jump host {}: {}";
+    offer_exception: "{}: {} is old and was not used.", "{}: {} is oud en is niet gebruikt.";
+    offer_allow: "Allow with an exception…", "Toestaan met een uitzondering…";
+    offer_add: "Add and connect again", "Toevoegen en opnieuw verbinden";
 }

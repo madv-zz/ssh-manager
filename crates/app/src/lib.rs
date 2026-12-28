@@ -20,6 +20,7 @@ mod desktop_keys;
 #[cfg(feature = "rdp")]
 mod desktop_link;
 pub mod detach;
+pub mod exception_offer;
 pub mod files;
 pub mod files_window;
 pub mod gate;

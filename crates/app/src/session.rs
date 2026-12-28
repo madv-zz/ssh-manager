@@ -56,6 +56,11 @@ pub enum Event {
     Remember(StoredPassword),
     Output(Vec<u8>),
     /// What the connection to the destination is encrypted with.
+    /// Old algorithms were not used for want of an exception.
+    NeedsException {
+        host: String,
+        algorithms: Vec<String>,
+    },
     Encrypted(ssh::Negotiated),
     /// The forwards of the configuration and the state of X11.
     Tunnels(Box<tunnels::Link>),
@@ -347,6 +352,11 @@ async fn connect_with_forwards(
             );
             let text = format!("\x1b[33m{text}\x1b[0m\r\n");
             report.send(Event::Output(text.into_bytes())).await;
+            let offer = Event::NeedsException {
+                host: hop.name.clone(),
+                algorithms: hop.needs_exception.clone(),
+            };
+            report.send(offer).await;
         }
         let (check, refusal) = host_check(hop, report, texts);
         let mut security = ssh::Options::from(hop.security.clone());
@@ -358,6 +368,14 @@ async fn connect_with_forwards(
             }
             (None, _) => Connection::open(&hop.host, hop.port, security, check).await,
         };
+        // A short host key is let through by the exception for ssh-rsa.
+        if matches!(opened, Err(ssh::Error::ShortHostKey(_))) && hop.needs_exception.is_empty() {
+            let offer = Event::NeedsException {
+                host: hop.name.clone(),
+                algorithms: vec!["ssh-rsa".to_owned()],
+            };
+            report.send(offer).await;
+        }
         let mut connection = opened.map_err(|error| explain(&hop.name, error, &refusal, texts))?;
         login(&mut connection, hop, report, texts).await?;
         chain.push(connection);

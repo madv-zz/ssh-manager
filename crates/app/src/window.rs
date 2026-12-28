@@ -9,6 +9,7 @@ use termscreen::Terminal;
 use tokio::sync::oneshot;
 
 use crate::aliases::Typing;
+use crate::exception_offer::{Answer, Offer};
 use crate::files_window::FilesWindow;
 use crate::lang::{Texts, fill};
 use crate::line_panel::LinePanel;
@@ -16,6 +17,7 @@ use crate::logging::SessionLog;
 use crate::multi::{Member, Sent};
 use crate::prefs::Prefs;
 use crate::session::{Event, Session};
+use crate::storage::Exception;
 use crate::storage::{Data, StoredPassword};
 use crate::tunnel_window::Tunnels;
 use crate::{mouse, view};
@@ -72,6 +74,11 @@ pub struct View {
     pub ended: bool,
     /// What an SSH session is encrypted with, once it is connected.
     pub encryption: Option<ssh::Negotiated>,
+    /// Exceptions this session asked for, offered under the terminal.
+    pub offers: Vec<Offer>,
+    /// An exception the user added here; the window stores it and connects
+    /// again.
+    pub allowed: Option<Exception>,
     pub lines: LinePanel,
     /// The line being typed, for the command aliases.
     pub typing: Typing,
@@ -142,6 +149,8 @@ impl Default for View {
             pointer: Pointer::default(),
             ended: false,
             encryption: None,
+            offers: Vec::new(),
+            allowed: None,
             lines: LinePanel::default(),
             typing: Typing::default(),
             files: None,
@@ -305,6 +314,11 @@ impl View {
                 let bytes = self.typing.line(&self.terminal, self.lines.vendor, bytes);
                 self.send(bytes);
             }
+        }
+        // Without an open vault there is nowhere to keep an exception.
+        if self.can_remember && !self.offers.is_empty() {
+            Panel::bottom(egui::Id::new(("offer", self.pane)))
+                .show_inside(ui, |ui| self.offer_bar(ui, texts));
         }
         let frame = Frame::NONE.fill(view::color(self.terminal.theme().background));
         CentralPanel::default().frame(frame).show_inside(ui, |ui| {
@@ -489,6 +503,23 @@ impl View {
         }
     }
 
+    /// One at a time: the first that was asked for.
+    fn offer_bar(&mut self, ui: &mut Ui, texts: &Texts) {
+        let Some(offer) = self.offers.first_mut() else {
+            return;
+        };
+        match offer.ui(ui, texts) {
+            Answer::Waiting => {}
+            Answer::Dismissed => {
+                self.offers.remove(0);
+            }
+            Answer::Add(exception) => {
+                self.offers.remove(0);
+                self.allowed = Some(exception);
+            }
+        }
+    }
+
     fn search_bar(&mut self, ui: &mut Ui, texts: &Texts) {
         let Some(search) = &mut self.search else {
             return;
@@ -593,6 +624,10 @@ impl View {
                     });
                 }
                 Event::Encrypted(negotiated) => self.encryption = Some(negotiated),
+                Event::NeedsException { host, algorithms } => {
+                    self.offers.retain(|offer| offer.host() != host);
+                    self.offers.extend(Offer::new(&host, &algorithms));
+                }
                 Event::Tunnels(link) => self.tunnels.connected(link),
                 Event::Closed(reason) => {
                     self.tunnels.ended();

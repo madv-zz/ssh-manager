@@ -240,6 +240,7 @@ impl Workspace {
         tab.view.session = Some((self.connect)(target, extras));
         tab.view.ended = false;
         tab.view.encryption = None;
+        tab.view.offers.clear();
         tab.view.multi.off();
         // Nothing meant for the old session goes to the new one.
         tab.view.tunnels.ended();
@@ -403,6 +404,7 @@ impl Workspace {
                 ui.label(self.prefs.texts().pick_host);
             });
         }
+        self.add_exceptions();
         // Not while a session may be asking something.
         if self.ask_profile && self.tabs.is_empty() {
             self.profile_question(ui);
@@ -440,6 +442,25 @@ impl Workspace {
             self.lock();
         }
         self.store();
+    }
+
+    /// Keep the exceptions added under a terminal, and connect again.
+    fn add_exceptions(&mut self) {
+        for index in 0..self.tabs.len() {
+            let Some(exception) = self.tabs[index].view.allowed.take() else {
+                continue;
+            };
+            let Some(storage) = &mut self.storage else {
+                continue;
+            };
+            storage.data.note(format!(
+                "exception added for {} until {}: {}",
+                exception.hosts, exception.until, exception.reason
+            ));
+            storage.data.exceptions.push(exception);
+            self.dirty = true;
+            self.reconnect_with(index, false);
+        }
     }
 
     fn show_tunnels(&mut self, ui: &Ui) {

@@ -371,6 +371,11 @@ exception that allows `ssh-rsa`, even when the server signs with SHA-2. An
 exception for a host whose configuration names no old algorithms allows all of
 them; one that names some allows only those.
 
+With an open vault there is also a button under the terminal, **Allow with an
+exception…**. The host is filled in, the end date is half a year from now and you
+give the reason. **Add and connect again** keeps the exception, writes it in the
+audit log and connects again.
+
 ## Session logs
 
 Off unless you name hosts. **Tools, Session logs**: fill in host patterns and

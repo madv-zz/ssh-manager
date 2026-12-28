@@ -79,11 +79,23 @@ fn next(session: &mut Session) -> Event {
     }
 }
 
+/// What the session offers to make an exception for.
+fn offered(session: &mut Session) -> (String, Vec<String>) {
+    loop {
+        match next(session) {
+            Event::NeedsException { host, algorithms } => return (host, algorithms),
+            Event::Closed(reason) => panic!("no offer: {reason}"),
+            _ => {}
+        }
+    }
+}
+
 fn closing_reason(session: &mut Session) -> String {
     loop {
         match next(session) {
             Event::Closed(reason) => return reason,
-            Event::Output(_) => {}
+            // Checked by `offered`.
+            Event::Output(_) | Event::NeedsException { .. } => {}
             _ => panic!("unexpected question"),
         }
     }
@@ -389,7 +401,11 @@ fn old_algorithms_need_a_valid_exception() {
     ] {
         environment.exceptions = refused;
         let mut session = start("box", &environment);
-        read_until(&mut session, "hmac-sha1 not used.");
+        let (host, algorithms) = offered(&mut session);
+        assert_eq!(
+            (host.as_str(), algorithms),
+            ("box", vec!["hmac-sha1".to_owned()])
+        );
         assert!(closing_reason(&mut session).contains("Connection failed"));
     }
     environment.exceptions = vec![exception("tag:vrp", "2999-01-01")];
@@ -406,6 +422,7 @@ fn a_short_host_key_says_why() {
     let mut environment = home(&server, &config);
     known(&environment, &[&server]);
     let mut session = start("box", &environment);
+    assert_eq!(offered(&mut session).1, ["ssh-rsa"]);
     assert!(closing_reason(&mut session).contains("RSA host key has 2048 bits"));
 
     environment.exceptions = vec![Exception {
