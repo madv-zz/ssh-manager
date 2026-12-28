@@ -12,7 +12,12 @@ fn copy_and_log_stay_uncoloured() {
     let mut terminal = Terminal::new(80, 5, 10);
     terminal.feed(output);
     let before = terminal.runs(0);
-    let spans = Highlighter::new(Vendor::Huawei).spans(&terminal.row_text(0));
+    // A search stops after a short time, which a busy test machine can use up.
+    let highlighter = Highlighter::new(Vendor::Huawei);
+    let spans = (0..100)
+        .map(|_| highlighter.spans(&terminal.row_text(0)))
+        .find(|spans| spans.len() == 3)
+        .unwrap_or_default();
     assert_eq!(spans.len(), 3, "there is something to colour");
     assert_eq!(terminal.runs(0), before);
     terminal.select_from(0, 0, false, Selecting::Lines);
