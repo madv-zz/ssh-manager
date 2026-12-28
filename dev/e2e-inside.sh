@@ -31,10 +31,14 @@ sleep 4
 # Without a window manager the window has to be given the keyboard.
 xdotool windowfocus "$(xdotool search --name ssh-manager | head -1)"
 sleep 1
-xdotool key Escape # the first screen: go on without a vault
+shot 0-setup
+xdotool key Escape # skip the setup
+sleep 1
+shot 0-vault
+xdotool key Escape # the vault screen: go on without one
 sleep 3
 shot 1-host-key
-xdotool mousemove 533 371 click 1 # "Trust this once"
+xdotool mousemove 557 386 click 1 # "Trust this once"
 sleep 3
 xdotool windowfocus "$(xdotool search --name ssh-manager | head -1)"
 type_line 'printf "\e[32mgreen\e[0m \e[7minverse\e[0m\n"; stty size'
@@ -44,7 +48,7 @@ type_line 'echo after-interrupt'
 shot 2-shell
 
 # Triple click the output line, then read the clipboard from outside.
-xdotool mousemove 248 245 click --repeat 3 --delay 80 1
+xdotool mousemove 270 276 click --repeat 3 --delay 80 1
 sleep 1
 echo "clipboard after triple click: $(timeout 5 xclip -o -selection clipboard | head -1)"
 # Right click pastes what another program put there; one line runs at once.

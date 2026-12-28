@@ -48,21 +48,31 @@ schrijft ze nooit.
 
 De taal volgt je systeem (Nederlands of Engels).
 
-1. **Kluis aanmaken.** Typ een **Hoofdwachtwoord** van minstens 15 tekens, typ
-   het **Nogmaals** en klik **Aanmaken**. In de kluis staan sleutels,
-   wachtwoorden, onthouden hostsleutels, geïmporteerde hosts en instellingen,
-   versleuteld. Raak je het wachtwoord kwijt en heb je geen herstelcode, dan is
-   de inhoud verloren.
-   **Doorgaan zonder opslaan** (of Esc) kan ook, maar dan wordt niets bewaard en
-   zijn de vensters voor kluis, import, lijst, NetBox, commando's en logs er niet.
-2. **Welk programma ben je gewend?** Kies **Xshell**, **MobaXterm**, **PuTTY** of
+De eerste start is een instelling in vijf stappen. Met **Instellen overslaan**
+(of Esc) ga je eruit; er wordt dan niets gelezen.
+
+1. **Weergave:** taal, thema en **Tekstgrootte** (Klein, Normaal, Groot).
+2. **Kluis aanmaken.** Typ een **Hoofdwachtwoord** van minstens 15 tekens (dat
+   vraagt NIST SP 800-63B van een wachtwoord dat alleen gebruikt wordt), typ het
+   **Nogmaals** en klik **Aanmaken**. In de kluis staan sleutels, wachtwoorden,
+   onthouden hostsleutels, geïmporteerde hosts en instellingen, versleuteld.
+   Raak je het wachtwoord kwijt en heb je geen herstelcode, dan is de inhoud
+   verloren. **Doorgaan zonder opslaan** (of Esc) kan ook, maar dan wordt niets
+   bewaard en zijn de vensters voor kluis, import, lijst, NetBox, commando's en
+   logs er niet.
+3. **Welk programma ben je gewend?** **Xshell**, **MobaXterm**, **PuTTY** of
    **Linux**. Dit bepaalt wat selecteren en de muisknoppen doen (zie
    [Toetsen en muis](#toetsen-en-muis)).
+4. **Waar komen je hosts vandaan?** Niets staat aangevinkt: je SSH-configuratie,
+   een import uit een ander programma, NetBox of een gedeelde lijst. Voor de
+   laatste drie is een kluis nodig.
+5. **Klaar:** wat er gaat gebeuren. Vóór **Voltooien** wordt niets gelezen.
 
 Latere starts tonen **Kluis openen**: typ het wachtwoord en klik **Openen**.
 
 **Instellingen** linksonder heeft **Taal**, **Thema** (Systeem, Licht, Donker),
-**Toetsen en muis**, **Updates**, **Alles wissen** en, met een kluis, **Sessielogs**,
+**Tekstgrootte**, **Mijn SSH-configuratie gebruiken**, **Kies waar hosts vandaan
+komen…**, **Toetsen en muis**, **Updates**, **Alles wissen** en, met een kluis, **Sessielogs**,
 **Commando's**, **Kluis**, **Hosts importeren**, **Gedeelde lijst…** en
 **NetBox**.
 
@@ -81,6 +91,9 @@ Drie manieren:
 De lijst toont de hosts uit `~/.ssh/config`, geïmporteerde hosts, en hosts die je
 uit een gedeelde lijst of NetBox hebt geaccepteerd. Het programma heeft geen
 formulier om één host toe te voegen: zet hem in je SSH-configuratie en herstart.
+
+De SSH-configuratie wordt alleen gelezen als je daarvoor koos, bij het
+instellen of bij Instellingen. Zonder die keuze geldt het onderstaande niet.
 
 ```
 Host switch1

@@ -45,20 +45,30 @@ program, never in your user profile. It does read your SSH files in `~/.ssh`
 
 The language follows your system (Dutch or English).
 
-1. **Make a vault.** Type a **Master password** of at least 15 characters,
-   type it **Again** and click **Create**. The vault holds keys, passwords, host
-   keys you remember, imported hosts and settings, encrypted. If you lose the
-   password and have no recovery code, the content is lost.
-   **Continue without storing** (or Esc) works too, but then nothing is kept and
-   the Vault, import, list, NetBox, command and log windows are not there.
-2. **Which program are you used to?** Choose **Xshell**, **MobaXterm**, **PuTTY**
-   or **Linux**. This decides what selecting and the mouse buttons do (see
+The first start is a setup of five steps. **Skip setup** (or Esc) leaves it;
+nothing is read then.
+
+1. **Appearance:** language, theme and **Text size** (Small, Normal, Large).
+2. **Make a vault.** Type a **Master password** of at least 15 characters
+   (NIST SP 800-63B asks that of a password used on its own), type it **Again**
+   and click **Create**. The vault holds keys, passwords, host keys you
+   remember, imported hosts and settings, encrypted. If you lose the password
+   and have no recovery code, the content is lost. **Continue without storing**
+   (or Esc) works too, but then nothing is kept and the Vault, import, list,
+   NetBox, command and log windows are not there.
+3. **Which program are you used to?** **Xshell**, **MobaXterm**, **PuTTY** or
+   **Linux**. This decides what selecting and the mouse buttons do (see
    [Keys and mouse](#keys-and-mouse)).
+4. **Where do your hosts come from?** Nothing is ticked: your SSH configuration,
+   an import from another program, NetBox or a shared list. The last three need
+   a vault.
+5. **Ready:** what will happen. Nothing is read before **Finish**.
 
 Later starts show **Open the vault**: type the password and click **Open**.
 
 **Settings** at the bottom left has **Language**, **Theme** (System, Light,
-Dark), **Keys and mouse**, **Updates**, **Wipe all** and, with a vault, **Session logs**,
+Dark), **Text size**, **Use my SSH configuration**, **Choose where hosts come
+from…**, **Keys and mouse**, **Updates**, **Wipe all** and, with a vault, **Session logs**,
 **Commands**, **Vault**, **Import hosts**, **Shared list…** and **NetBox**.
 
 ## Connecting
@@ -76,6 +86,9 @@ Three ways:
 The list shows the hosts named in `~/.ssh/config`, imported hosts, and hosts you
 accepted from a shared list or NetBox. The program has no form to add a single
 host: add it to your SSH configuration and restart.
+
+The SSH configuration is only read when you chose that, in the setup or under
+Settings. Without it, nothing below applies.
 
 ```
 Host switch1

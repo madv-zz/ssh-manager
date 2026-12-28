@@ -369,6 +369,7 @@ fn a_block_goes_line_by_line_over_a_serial_line() {
         vnc_exceptions: Vec::new(),
         profiles: Vec::new(),
         shown: Default::default(),
+        read_ssh_config: true,
     };
     let target = cli::Target {
         host: format!("serial:{}", name.display()),

@@ -4,14 +4,21 @@ use egui::{Align2, Color32, FontId, Pos2, Rect, Stroke, StrokeKind, Ui, Vec2};
 use highlight::{Colour, Highlighter};
 use termscreen::{Rgb, Terminal};
 
+use crate::prefs::terminal_style;
+
 const FONT_SIZE: f32 = 14.0;
+
+fn font(ui: &Ui) -> FontId {
+    let chosen = ui.style().text_styles.get(&terminal_style()).cloned();
+    chosen.unwrap_or_else(|| FontId::monospace(FONT_SIZE))
+}
 pub fn color(rgb: Rgb) -> Color32 {
     Color32::from_rgb(rgb.0, rgb.1, rgb.2)
 }
 
 /// The size of one character cell.
 pub fn cell(ui: &Ui) -> Vec2 {
-    let font = FontId::monospace(FONT_SIZE);
+    let font = font(ui);
     ui.ctx()
         .fonts_mut(|fonts| Vec2::new(fonts.glyph_width(&font, 'M'), fonts.row_height(&font)))
 }
@@ -31,7 +38,7 @@ pub fn fitting(ui: &Ui) -> (usize, usize) {
 pub fn draw(ui: &Ui, terminal: &Terminal, highlighter: Option<&Highlighter>) {
     let size = cell(ui);
     let origin = ui.min_rect().min;
-    let font = FontId::monospace(FONT_SIZE);
+    let font = font(ui);
     let painter = ui.painter();
     #[allow(clippy::cast_precision_loss, reason = "a column or row number")]
     let at = |column: usize, row: usize| -> Pos2 {

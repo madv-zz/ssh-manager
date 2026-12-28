@@ -572,4 +572,25 @@ texts! {
     profile_down: "Move down", "Omlaag";
     profile_change: "Change", "Wijzigen";
     profile_save: "Save profile", "Profiel opslaan";
+    wizard_step: "Step {} of {}", "Stap {} van {}";
+    wizard_look: "Appearance", "Weergave";
+    wizard_back: "Back", "Terug";
+    wizard_next: "Next", "Volgende";
+    wizard_finish: "Finish", "Voltooien";
+    wizard_skip: "Skip setup", "Instellen overslaan";
+    wizard_again: "Choose where hosts come from…", "Kies waar hosts vandaan komen…";
+    wizard_hosts: "Where do your hosts come from?", "Waar komen je hosts vandaan?";
+    wizard_hosts_explain: "Nothing is read or imported unless you tick it here.", "Er wordt niets gelezen of geïmporteerd tenzij je het hier aanvinkt.";
+    wizard_ssh_config: "Use my SSH configuration (~/.ssh/config)", "Mijn SSH-configuratie gebruiken (~/.ssh/config)";
+    wizard_needs_vault: "The others are kept in a vault, and you have none open.", "De andere worden in een kluis bewaard, en er is er geen open.";
+    wizard_summary: "Ready", "Klaar";
+    wizard_stored: "These choices are kept.", "Deze keuzes worden bewaard.";
+    wizard_not_stored: "Without a vault nothing is kept: these choices are asked again next time.", "Zonder kluis wordt niets bewaard: deze keuzes worden de volgende keer opnieuw gevraagd.";
+    wizard_config_read: "Your SSH configuration is read.", "Je SSH-configuratie wordt gelezen.";
+    wizard_config_not_read: "Your SSH configuration is not read.", "Je SSH-configuratie wordt niet gelezen.";
+    wizard_opens: "Opens after this: {}", "Opent hierna: {}";
+    text_size: "Text size", "Tekstgrootte";
+    size_small: "Small", "Klein";
+    size_normal: "Normal", "Normaal";
+    size_large: "Large", "Groot";
 }

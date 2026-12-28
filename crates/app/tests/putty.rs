@@ -41,6 +41,7 @@ impl Dir {
 
     fn environment(&self) -> Environment {
         let mut environment = Environment::of_this_user();
+        environment.read_ssh_config = true;
         environment.home = self.0.clone();
         environment.known_hosts = String::new();
         environment

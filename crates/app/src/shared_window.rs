@@ -250,6 +250,7 @@ impl SharedWindow {
                 known_hosts: data.known_hosts.clone(),
                 keys: data.keys.clone(),
                 exceptions: data.exceptions.clone(),
+                read_ssh_config: true,
                 ..Environment::of_this_user()
             },
             scratch: self.scratch.clone().unwrap_or_else(std::env::temp_dir),

@@ -97,6 +97,7 @@ fn connected(tag: &str) -> Setup {
         vnc_exceptions: Vec::new(),
         profiles: Vec::new(),
         shown: Default::default(),
+        read_ssh_config: true,
     };
     let mut workspace = Workspace::new(Box::new(move |target, _| {
         Session::start(target.clone(), environment.clone(), (80, 24), || {})

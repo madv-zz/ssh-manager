@@ -14,7 +14,7 @@ use crate::date;
 use crate::imported::SavedHost;
 use crate::netbox_source::NetboxData;
 use crate::panes::SavedLayout;
-use crate::prefs::{Language, Prefs, Profile, theme_from_name, theme_name};
+use crate::prefs::{Language, Prefs, Profile, TextSize, theme_from_name, theme_name};
 use crate::profiles::HostProfile;
 use crate::shared_commands::SharedCommands;
 
@@ -32,6 +32,9 @@ pub fn data_directory() -> Option<PathBuf> {
 pub struct Appearance {
     pub language: Option<String>,
     pub theme: Option<String>,
+    pub text_size: Option<String>,
+    /// Unset means the user was never asked.
+    pub ssh_config: Option<bool>,
 }
 
 impl Appearance {
@@ -39,6 +42,8 @@ impl Appearance {
         Self {
             language: Some(prefs.language.code().to_owned()),
             theme: Some(theme_name(prefs.theme).to_owned()),
+            text_size: Some(prefs.text_size.code().to_owned()),
+            ssh_config: prefs.set_up.then_some(prefs.ssh_config),
         }
     }
 
@@ -48,6 +53,13 @@ impl Appearance {
         }
         if let Some(theme) = &self.theme {
             prefs.theme = theme_from_name(theme);
+        }
+        if let Some(size) = &self.text_size {
+            prefs.text_size = TextSize::from_code(size);
+        }
+        if let Some(read) = self.ssh_config {
+            prefs.ssh_config = read;
+            prefs.set_up = true;
         }
     }
 

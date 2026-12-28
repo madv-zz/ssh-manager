@@ -51,7 +51,7 @@ pub fn is_production(tag: &str) -> bool {
 /// The hosts named in the user's SSH configuration. No command in it is run.
 pub fn from_ssh_config(environment: &Environment) -> Vec<HostEntry> {
     let config = Config {
-        file: environment.home.join(".ssh").join("config"),
+        file: environment.ssh_config_file(),
         context: Context {
             home: environment.home.clone(),
             local_user: environment.local_user.clone(),
@@ -161,6 +161,12 @@ impl Sidebar {
     pub fn configured(&self) -> &[HostEntry] {
         let outside = self.imported.len() + self.netbox.len() + self.shared.len();
         &self.hosts[..self.hosts.len().saturating_sub(outside)]
+    }
+
+    /// The hosts of the SSH configuration, instead of the earlier ones.
+    pub fn set_configured(&mut self, hosts: Vec<HostEntry>) {
+        let count = self.configured().len();
+        self.hosts.splice(..count, hosts);
     }
 
     /// Put the imported hosts after the others, instead of the earlier ones.

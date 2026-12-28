@@ -1,0 +1,119 @@
+//! The first start: nothing is read before the user chooses it.
+
+use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
+use ssh_manager::prefs::{Language, TextSize};
+use ssh_manager::resolve::Environment;
+use ssh_manager::session::Session;
+use ssh_manager::sidebar;
+use ssh_manager::storage::Appearance;
+use ssh_manager::wizard::Step;
+use ssh_manager::workspace::Workspace;
+
+/// A home with one host in its SSH configuration, and an empty data directory.
+fn started(name: &str) -> (std::path::PathBuf, Harness<'static, Workspace>) {
+    let dir = std::env::temp_dir().join(format!("wizard-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join(".ssh")).unwrap();
+    std::fs::create_dir_all(dir.join("data")).unwrap();
+    std::fs::write(dir.join(".ssh/config"), "Host from-config\n").unwrap();
+    let environment = Environment {
+        home: dir.clone(),
+        read_ssh_config: false,
+        ..Environment::of_this_user()
+    };
+    let mut workspace = Workspace::new(Box::new(|_, _| -> Session { unreachable!() }));
+    workspace.use_data(dir.join("data"));
+    workspace.start_setup();
+    workspace.sidebar.hosts = sidebar::from_ssh_config(&environment);
+    workspace.sidebar.environment = Some(environment);
+    workspace.prefs.language = Language::English;
+    let harness = Harness::builder()
+        .with_size(egui::vec2(900.0, 600.0))
+        .build_ui_state(|ui, w: &mut Workspace| w.ui(ui), workspace);
+    (dir, harness)
+}
+
+fn click(harness: &mut Harness<'static, Workspace>, label: &str) {
+    harness.get_by_label(label).click();
+    harness.run();
+}
+
+fn names(harness: &Harness<'static, Workspace>) -> Vec<String> {
+    let hosts = &harness.state().sidebar.hosts;
+    hosts.iter().map(|host| host.name.clone()).collect()
+}
+
+/// Up to the question where hosts come from, without a vault.
+fn to_hosts(harness: &mut Harness<'static, Workspace>) {
+    click(harness, "Next");
+    click(harness, "Continue without storing");
+    click(harness, "Next");
+    assert_eq!(harness.state().wizard.as_ref().unwrap().step, Step::Hosts);
+}
+
+#[test]
+fn reads_the_ssh_configuration_only_when_ticked() {
+    let (dir, mut harness) = started("ticked");
+    assert!(names(&harness).is_empty());
+    to_hosts(&mut harness);
+    click(&mut harness, "Use my SSH configuration (~/.ssh/config)");
+    click(&mut harness, "Next");
+    assert!(names(&harness).is_empty(), "not before Finish");
+    click(&mut harness, "Finish");
+    assert!(harness.state().wizard.is_none());
+    assert_eq!(names(&harness), ["from-config"]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn finishing_without_a_tick_reads_nothing() {
+    let (dir, mut harness) = started("unticked");
+    to_hosts(&mut harness);
+    click(&mut harness, "Next");
+    click(&mut harness, "Finish");
+    assert!(!harness.state().prefs.ssh_config);
+    assert!(names(&harness).is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn skipping_reads_nothing() {
+    let (dir, mut harness) = started("skipped");
+    click(&mut harness, "Skip setup");
+    assert!(harness.state().wizard.is_none());
+    assert!(harness.state().gate.is_some(), "the vault is still offered");
+    assert!(names(&harness).is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn the_choice_is_kept_and_not_asked_again() {
+    let mut prefs = ssh_manager::prefs::Prefs::default();
+    assert_eq!(Appearance::of(prefs).ssh_config, None);
+    prefs.set_up = true;
+    prefs.ssh_config = true;
+    prefs.text_size = TextSize::Large;
+    let mut read = ssh_manager::prefs::Prefs::default();
+    Appearance::of(prefs).apply(&mut read);
+    assert!(read.set_up && read.ssh_config);
+    assert_eq!(read.text_size, TextSize::Large);
+}
+
+#[test]
+fn wipe_all_still_knows_the_settings_file() {
+    let dir = std::env::temp_dir().join(format!("wizard-wipe-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let prefs = ssh_manager::prefs::Prefs {
+        set_up: true,
+        ..ssh_manager::prefs::Prefs::default()
+    };
+    let written = toml::to_string(&Appearance::of(prefs)).unwrap();
+    std::fs::write(dir.join("appearance.toml"), written).unwrap();
+    let listing = ssh_manager::wipe::listing(&dir);
+    assert!(listing.damaged.is_empty(), "{:?}", listing.damaged);
+    assert!(listing.unknown.is_empty(), "{:?}", listing.unknown);
+    assert_eq!(listing.own.len(), 1);
+    std::fs::remove_dir_all(dir).unwrap();
+}

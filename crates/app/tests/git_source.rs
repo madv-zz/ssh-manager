@@ -73,6 +73,7 @@ impl Setup {
             dir.join("lists").display()
         );
         let mut environment = Environment::of_this_user();
+        environment.read_ssh_config = true;
         environment.home = dir.join("home");
         environment.agent = None;
         environment.language = Language::English;

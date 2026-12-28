@@ -60,4 +60,5 @@ pub mod vnc_window;
 pub mod window;
 pub mod wipe;
 pub mod wipe_window;
+pub mod wizard;
 pub mod workspace;

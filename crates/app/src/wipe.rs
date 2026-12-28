@@ -245,6 +245,9 @@ fn name_of(path: &Path) -> &str {
         .unwrap_or_default()
 }
 
+/// Every setting `storage::Appearance` writes.
+const APPEARANCE_KEYS: [&str; 4] = ["language", "theme", "text_size", "ssh_config"];
+
 /// Whether the file holds what its name says. All zeros counts: that is what
 /// an interrupted run leaves, and there is nothing to lose.
 fn content(path: &Path, kind: Kind) -> Result<(), Why> {
@@ -273,8 +276,12 @@ fn content(path: &Path, kind: Kind) -> Result<(), Why> {
         // Recognised by its directory, see `scratch`.
         Kind::GitScratch => true,
         Kind::Appearance => std::str::from_utf8(&start).is_ok_and(|text| {
-            text.lines()
-                .all(|line| line.starts_with("language = ") || line.starts_with("theme = "))
+            text.lines().all(|line| {
+                APPEARANCE_KEYS.iter().any(|key| {
+                    line.strip_prefix(key)
+                        .is_some_and(|rest| rest.starts_with(" = "))
+                })
+            })
         }),
     };
     if ours || (start.iter().all(|&b| b == 0) && zeros(file)) {

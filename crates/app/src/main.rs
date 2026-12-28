@@ -102,7 +102,7 @@ fn run(start: Start) -> ExitCode {
         .inner_size(Some(egui::vec2(1100.0, 640.0)))
         .title(Some("ssh-manager".to_owned()));
     let result = egui_software_backend::run_app_with_software_backend(config, move |context| {
-        let environment = Environment::of_this_user();
+        let mut environment = Environment::of_this_user();
         let (wake, surroundings) = (context.clone(), environment.clone());
         let mut workspace = Workspace::new(Box::new(move |target, extras| {
             let wake = wake.clone();
@@ -115,6 +115,7 @@ fn run(start: Start) -> ExitCode {
                 vnc_exceptions: extras.vnc_exceptions,
                 profiles: extras.profiles,
                 shown: extras.shown,
+                read_ssh_config: extras.read_ssh_config,
                 ..surroundings.clone()
             };
             let x11 = X11::asked(extras.x11);
@@ -136,6 +137,8 @@ fn run(start: Start) -> ExitCode {
                 .program
                 .clone_from(&workspace.wipe.program);
         }
+        workspace.start_setup();
+        environment.read_ssh_config = workspace.prefs.ssh_config;
         workspace.sidebar.hosts = sidebar::from_ssh_config(&environment);
         workspace.sidebar.environment = Some(environment.clone());
         match start.clone() {

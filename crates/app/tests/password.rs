@@ -136,6 +136,7 @@ fn environment(passwords: Vec<StoredPassword>) -> Environment {
         vnc_exceptions: Vec::new(),
         profiles: Vec::new(),
         shown: Default::default(),
+        read_ssh_config: true,
     }
 }
 

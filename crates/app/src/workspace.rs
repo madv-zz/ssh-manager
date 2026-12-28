@@ -17,7 +17,7 @@ use crate::logging::{self, LogsWindow, SessionLog};
 use crate::multi::{self, Multi};
 use crate::netbox_window::NetboxWindow;
 use crate::panes::Panes;
-use crate::prefs::{Language, Prefs, Profile};
+use crate::prefs::{Language, Prefs, Profile, TextSize};
 use crate::profiles::{self, HostProfile, Shown};
 use crate::profiles_window::ProfilesWindow;
 use crate::remote;
@@ -31,6 +31,7 @@ use crate::storage::{Appearance, Exception, Storage, StoredKey, StoredPassword, 
 use crate::updates::Updates;
 use crate::window::{View, dialog};
 use crate::wipe_window::WipeWindow;
+use crate::wizard::{self, Outcome, Sources, Step, Wizard};
 
 const LOCK_AFTER: Duration = Duration::from_secs(15 * 60);
 /// The wall clock running this far ahead of the steady one means the computer
@@ -57,6 +58,7 @@ pub struct Extras {
     pub profiles: Vec<HostProfile>,
     /// How the host of this session was picked.
     pub shown: Shown,
+    pub read_ssh_config: bool,
     /// Only for a tab the user connected again with X11 forwarding.
     pub x11: bool,
 }
@@ -71,6 +73,10 @@ pub struct Workspace {
     pub prefs: Prefs,
     /// Ask once which program the user is used to.
     pub ask_profile: bool,
+    /// The text size the style was last set to.
+    sized: Option<TextSize>,
+    /// The setup of the first start, while it is busy.
+    pub wizard: Option<Wizard>,
     /// Shown before anything else when there is a data directory.
     pub gate: Option<Gate>,
     pub storage: Option<Storage>,
@@ -109,6 +115,8 @@ impl Workspace {
             sidebar: Sidebar::default(),
             prefs: Prefs::default(),
             ask_profile: false,
+            wizard: None,
+            sized: None,
             gate: None,
             storage: None,
             notice: None,
@@ -255,12 +263,27 @@ impl Workspace {
 
     pub fn ui(&mut self, ui: &mut Ui) {
         ui.ctx().set_theme(self.prefs.theme);
+        if self.sized != Some(self.prefs.text_size) {
+            self.sized = Some(self.prefs.text_size);
+            self.prefs.text_size.apply(ui.ctx());
+            ui.ctx().request_repaint();
+        }
         if self.wipe.report.is_some() {
             let texts = self.prefs.texts();
             CentralPanel::default().show_inside(ui, |ui| self.wipe.done(ui, texts));
             return;
         }
         self.watch_idle(ui);
+        // Before the vault is made, and after it is open.
+        let setting_up = match &self.wizard {
+            Some(wizard) if wizard.step == Step::Look => true,
+            Some(wizard) => wizard.step != Step::Vault && self.gate.is_none(),
+            None => false,
+        };
+        if setting_up {
+            self.set_up(ui);
+            return;
+        }
         if self.gate.is_some() {
             // Sessions go on while the vault is locked.
             for tab in &mut self.tabs {
@@ -589,6 +612,7 @@ impl Workspace {
                 .map(|s| s.data.profiles.clone())
                 .unwrap_or_default(),
             language: self.prefs.language,
+            read_ssh_config: self.prefs.ssh_config,
             keys: self
                 .storage
                 .as_ref()
@@ -653,10 +677,79 @@ impl Workspace {
         ui.ctx().request_repaint();
     }
 
+    /// Call after `use_data`: ask what was not asked before.
+    pub fn start_setup(&mut self) {
+        let Some(directory) = &self.wipe.directory else {
+            return;
+        };
+        if self.prefs.set_up {
+            return;
+        }
+        self.wizard = Some(if Storage::exists(directory) {
+            Wizard::only_hosts()
+        } else {
+            Wizard::new()
+        });
+    }
+
+    /// Read the hosts of the SSH configuration, or take them out of the list.
+    pub fn set_ssh_config(&mut self, read: bool) {
+        self.prefs.ssh_config = read;
+        self.prefs.set_up = true;
+        if let Some(environment) = &mut self.sidebar.environment {
+            environment.read_ssh_config = read;
+            let hosts = sidebar::from_ssh_config(environment);
+            self.sidebar.set_configured(hosts);
+        }
+    }
+
+    fn set_up(&mut self, ui: &mut Ui) {
+        let stored = self.storage.is_some();
+        let Some(wizard) = &mut self.wizard else {
+            return;
+        };
+        let prefs = &mut self.prefs;
+        let outcome = CentralPanel::default()
+            .show_inside(ui, |ui| {
+                let width = 560.0_f32.min(ui.available_width());
+                let side = (ui.available_width() - width) / 2.0;
+                ui.add_space(48.0);
+                ui.horizontal_top(|ui| {
+                    ui.add_space(side);
+                    ui.vertical(|ui| {
+                        ui.set_width(width);
+                        wizard.ui(ui, prefs, stored)
+                    })
+                    .inner
+                })
+                .inner
+            })
+            .inner;
+        let sources = match outcome {
+            Outcome::Busy => return,
+            Outcome::Finish => wizard.sources,
+            Outcome::Skipped => Sources::default(),
+        };
+        self.wizard = None;
+        self.ask_profile = false;
+        self.set_ssh_config(sources.ssh_config);
+        if self.storage.is_some() {
+            self.import.open |= sources.import;
+            self.netbox.open |= sources.netbox;
+            self.shared.open |= sources.shared;
+            self.dirty = true;
+        }
+        self.store();
+        ui.ctx().request_repaint();
+    }
+
     fn unlock(&mut self, ui: &mut Ui) {
         let texts = self.prefs.texts();
         let choice = CentralPanel::default()
             .show_inside(ui, |ui| {
+                if self.wizard.as_ref().is_some_and(|w| w.step == Step::Vault) {
+                    wizard::heading(ui, texts, Step::Vault);
+                }
                 let choice = self.gate.as_mut().and_then(|gate| gate.ui(ui, texts));
                 ui.separator();
                 // These work without the password.
@@ -667,6 +760,11 @@ impl Workspace {
             .inner;
         let Some(choice) = choice else { return };
         self.gate = None;
+        if let Some(wizard) = &mut self.wizard
+            && wizard.step == Step::Vault
+        {
+            wizard.step = Step::Program;
+        }
         if let Choice::Opened(storage) = choice {
             match storage.data.profile() {
                 Some(profile) => {
@@ -810,6 +908,24 @@ impl Workspace {
             if ui.button(texts.updates).clicked() {
                 self.updates.open = true;
             }
+            if self.wipe.directory.is_some() && ui.button(texts.wizard_again).clicked() {
+                // With the vault there already, its step is passed.
+                let mut wizard = Wizard::only_hosts();
+                wizard.sources.ssh_config = self.prefs.ssh_config;
+                self.wizard = Some(wizard);
+            }
+            let mut read = self.prefs.ssh_config;
+            if ui.checkbox(&mut read, texts.wizard_ssh_config).changed() {
+                self.set_ssh_config(read);
+                self.dirty = true;
+            }
+            ComboBox::from_label(texts.text_size)
+                .selected_text(self.prefs.text_size.name(texts))
+                .show_ui(ui, |ui| {
+                    for size in TextSize::ALL {
+                        ui.selectable_value(&mut self.prefs.text_size, size, size.name(texts));
+                    }
+                });
             if self.wipe.directory.is_some() && ui.button(texts.wipe_all).clicked() {
                 self.wipe.open = true;
             }
@@ -985,7 +1101,7 @@ pub fn tag_of(environment: &Environment, target: &Target) -> String {
 
 fn settings_of(environment: &Environment, target: &Target) -> Settings {
     let config = Config {
-        file: environment.home.join(".ssh").join("config"),
+        file: environment.ssh_config_file(),
         context: Context {
             home: environment.home.clone(),
             local_user: environment.local_user.clone(),

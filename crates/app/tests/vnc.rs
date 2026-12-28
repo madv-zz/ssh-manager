@@ -184,6 +184,7 @@ fn environment(exceptions: Vec<Exception>) -> Environment {
         vnc_exceptions: exceptions,
         profiles: Vec::new(),
         shown: Default::default(),
+        read_ssh_config: true,
     }
 }
 

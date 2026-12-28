@@ -38,9 +38,21 @@ pub struct Environment {
     pub profiles: Vec<HostProfile>,
     /// How the destination was picked.
     pub shown: Shown,
+    /// The user chose to have `~/.ssh/config` used.
+    pub read_ssh_config: bool,
 }
 
 impl Environment {
+    /// The SSH configuration to read; a file that does not exist when the
+    /// user did not choose it.
+    pub fn ssh_config_file(&self) -> PathBuf {
+        if self.read_ssh_config {
+            self.home.join(".ssh").join("config")
+        } else {
+            PathBuf::new()
+        }
+    }
+
     pub fn of_this_user() -> Self {
         let variable = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
         let (home, user) = if cfg!(windows) {
@@ -60,6 +72,7 @@ impl Environment {
             vnc_exceptions: Vec::new(),
             profiles: Vec::new(),
             shown: Shown::default(),
+            read_ssh_config: false,
         }
     }
 }
@@ -128,7 +141,7 @@ pub fn plan(
         }
     };
     let config = Config {
-        file: environment.home.join(".ssh").join("config"),
+        file: environment.ssh_config_file(),
         context: Context {
             home: environment.home.clone(),
             local_user: environment.local_user.clone(),
@@ -420,7 +433,7 @@ fn known_hosts_files(
 pub fn every_known_hosts_file(environment: &Environment, hosts: &[&str]) -> Vec<PathBuf> {
     let exec = |_: &str| None;
     let config = Config {
-        file: environment.home.join(".ssh").join("config"),
+        file: environment.ssh_config_file(),
         context: Context {
             home: environment.home.clone(),
             local_user: environment.local_user.clone(),

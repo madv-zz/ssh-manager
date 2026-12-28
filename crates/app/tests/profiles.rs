@@ -37,6 +37,7 @@ impl Dir {
         Environment {
             home: self.0.join("home"),
             local_user: "me".to_owned(),
+            read_ssh_config: true,
             ..Environment::of_this_user()
         }
     }
@@ -216,6 +217,7 @@ fn window(dir: &Path, password: &str) -> (Harness<'static, Workspace>, Seen) {
     workspace.use_data(dir.join("data"));
     let environment = Environment {
         home: dir.join("home"),
+        read_ssh_config: true,
         ..Environment::of_this_user()
     };
     workspace.sidebar.hosts = from_ssh_config(&environment);

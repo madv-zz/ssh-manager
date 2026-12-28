@@ -63,6 +63,7 @@ fn window(dir: &Path, password: &str) -> Harness<'static, Workspace> {
     workspace.use_data(dir.join("data"));
     workspace.sidebar.environment = Some(Environment {
         home: dir.join("home"),
+        read_ssh_config: true,
         ..Environment::of_this_user()
     });
     let mut harness = Harness::builder()

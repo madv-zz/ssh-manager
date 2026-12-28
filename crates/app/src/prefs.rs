@@ -88,8 +88,96 @@ impl Profile {
     }
 }
 
+/// How large the interface and the terminal are drawn.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum TextSize {
+    Small,
+    #[default]
+    Normal,
+    Large,
+}
+
+impl TextSize {
+    pub const ALL: [Self; 3] = [Self::Small, Self::Normal, Self::Large];
+
+    /// Times the size of the text of the interface library.
+    pub fn scale(self) -> f32 {
+        match self {
+            Self::Small => 1.0,
+            Self::Normal => 1.15,
+            Self::Large => 1.35,
+        }
+    }
+
+    pub fn terminal(self) -> f32 {
+        match self {
+            Self::Small => 14.0,
+            Self::Normal => 16.0,
+            Self::Large => 19.0,
+        }
+    }
+
+    /// Set the text and the room around it. Unlike zooming, this leaves the
+    /// picture of a remote screen as it is.
+    pub fn apply(self, ctx: &egui::Context) {
+        let plain = egui::Style::default();
+        ctx.all_styles_mut(|style| {
+            style.text_styles = plain.text_styles.clone();
+            for font in style.text_styles.values_mut() {
+                font.size *= self.scale();
+            }
+            style
+                .text_styles
+                .insert(terminal_style(), egui::FontId::monospace(self.terminal()));
+            let text = if style.visuals.dark_mode {
+                egui::Color32::from_gray(215)
+            } else {
+                egui::Color32::from_gray(25)
+            };
+            style.visuals.widgets.noninteractive.fg_stroke.color = text;
+            style.visuals.widgets.inactive.fg_stroke.color = text;
+            style.spacing.item_spacing = plain.spacing.item_spacing * self.scale();
+            style.spacing.button_padding = plain.spacing.button_padding * self.scale();
+            style.spacing.interact_size = plain.spacing.interact_size * self.scale();
+        });
+    }
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Small => "small",
+            Self::Normal => "normal",
+            Self::Large => "large",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Self {
+        Self::ALL
+            .into_iter()
+            .find(|size| size.code() == code)
+            .unwrap_or_default()
+    }
+
+    pub fn name(self, texts: &Texts) -> &'static str {
+        match self {
+            Self::Small => texts.size_small,
+            Self::Normal => texts.size_normal,
+            Self::Large => texts.size_large,
+        }
+    }
+}
+
+/// The name under which the size of the terminal is kept in the style.
+pub fn terminal_style() -> egui::TextStyle {
+    egui::TextStyle::Name("terminal".into())
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Prefs {
+    pub text_size: TextSize,
+    /// Hosts and settings of `~/.ssh/config` are used. Only when asked for.
+    pub ssh_config: bool,
+    /// The user was asked where hosts come from.
+    pub set_up: bool,
     pub language: Language,
     pub theme: ThemePreference,
     pub profile: Profile,
@@ -98,6 +186,9 @@ pub struct Prefs {
 impl Default for Prefs {
     fn default() -> Self {
         Self {
+            text_size: TextSize::default(),
+            ssh_config: false,
+            set_up: false,
             language: Language::default(),
             theme: ThemePreference::System,
             profile: Profile::default(),
