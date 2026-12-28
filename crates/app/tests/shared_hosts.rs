@@ -65,6 +65,8 @@ fn workspace(data: &Path, password: &str) -> (Harness<'static, Workspace>, Opene
     workspace.use_data(data.to_owned());
     let mut harness = Harness::builder()
         .with_size(egui::vec2(1100.0, 800.0))
+        // A scroll animation can need more than the four frames of the default.
+        .with_max_steps(32)
         .build_ui_state(|ui, w: &mut Workspace| w.ui(ui), workspace);
     harness.run();
     harness.event(egui::Event::Text(password.to_owned()));
