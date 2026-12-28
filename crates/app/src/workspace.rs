@@ -616,7 +616,9 @@ impl Workspace {
         let known = [&shown.name, &host, address.as_deref().unwrap_or_default()];
         profiles::defaults(&storage.data.profiles, &known, &tag)
             .device
-            // Last, what NetBox says about who made it.
+            // Then the tag of the list, and last what NetBox says about who
+            // made it.
+            .or(Some(vendor).filter(|vendor| *vendor != Vendor::Other))
             .unwrap_or_else(|| self.sidebar.made_by(&host, &shown.name))
     }
 
