@@ -20,7 +20,15 @@ dev/release.sh sh -ec 'scripts/build-release.sh; mkdir -p target/dist
 ```
 
 The program is then `target/dist/ssh-manager`, built for Ubuntu 22.04, Debian 12
-and newer (x86-64). Windows builds are made by the release workflow; building by
+and newer (x86-64). For [shared lists from git](#from-a-git-repository) build
+with that feature instead:
+
+```sh
+dev/release.sh sh -ec 'cargo build --release --locked -p ssh-manager --features git
+    mkdir -p target/dist; cp "$CARGO_TARGET_DIR"/release/ssh-manager target/dist/'
+```
+
+Windows builds are made by the release workflow; building by
 hand on Windows is not described here. On Windows the `.exe` and the `.dll` files
 beside it have to stay together.
 
@@ -46,7 +54,7 @@ The language follows your system (Dutch or English).
 Later starts show **Open the vault**: type the password and click **Open**.
 
 **Settings** at the bottom left has **Language**, **Theme** (System, Light,
-Dark), **Keys and mouse**, **Wipe all** and, with a vault, **Session logs**,
+Dark), **Keys and mouse**, **Updates**, **Wipe all** and, with a vault, **Session logs**,
 **Commands**, **Vault**, **Import hosts**, **Shared list…** and **NetBox**.
 
 ## Connecting
@@ -80,7 +88,7 @@ Applied from the configuration: `HostName`, `User`, `Port`, `IdentityFile`,
 `Host`, `Match` and `Include`; old algorithms only with an
 [exception](#old-algorithms-and-telnet). Most other options are named in the
 terminal as not used. `LocalForward`, `RemoteForward` and `DynamicForward` are
-ignored **without** that notice: this version forwards no ports.
+listed under [Tunnels](#tunnels-and-x11).
 
 A `ProxyCommand` or `Match exec` command is only run after you click **Run** in
 the question **Run a command on this computer?**.
@@ -112,7 +120,8 @@ Tried in this order: vault keys whose host patterns name the host; the key files
 of the configuration (or `id_ed25519`, `id_ecdsa`, `id_rsa`), through the SSH
 agent when it holds them; the other vault keys without patterns; other agent
 keys (not with `IdentitiesOnly`); a password. The agent is the one in
-`SSH_AUTH_SOCK` or `IdentityAgent`.
+`SSH_AUTH_SOCK` or `IdentityAgent`; on Windows, when neither names one, PuTTY's
+Pageant.
 
 An encrypted key file asks for its passphrase. For a password, tick **Remember
 in the vault** if you want, and click **Log in**. Logins that ask a second
@@ -186,6 +195,30 @@ onto the program. Give full paths. **Rename** and **Delete** work on the server;
 deleting asks first and only removes empty folders. Folders are not transferred.
 Replacing an existing file is asked first.
 
+## Tunnels and X11
+
+With an SSH session open, click **Tunnels**. It lists the `LocalForward`,
+`RemoteForward` and `DynamicForward` lines your SSH configuration has for this
+host; the program has no form to add one.
+
+```
+Host switch1
+    LocalForward 8443 web.example.com:443
+    DynamicForward 1080
+```
+
+None starts by itself: click **Start tunnel**, and **Stop tunnel** to end it. A
+forward that others than this computer (or the server) can reach is marked and
+asks first (**Open to others**). A SOCKS proxy only listens on this computer. A
+running tunnel shows as `[tunnel]` or `[open tunnel]` behind the tab title.
+Tunnels end with the session.
+
+X11 forwarding is off. **Connect again with X11...** and **Connect with X11** end
+the running shell of the tab and start a new one with it; the tab shows `[X11]`.
+It is trusted forwarding, like `ssh -Y`: programs on the server can read your
+screen, keyboard and clipboard. The program brings no X server; it uses the one
+named by `DISPLAY` (on Linux, that of your desktop).
+
 ## Telnet and serial
 
 Type in the `user@host` field:
@@ -228,7 +261,9 @@ when you click them.
 - **Lock now**, and **Audit log**, **Export** (readable text, not encrypted).
 
 The vault locks itself after 15 minutes without keys or mouse, and after the
-computer slept. Open sessions go on.
+computer slept. On Linux only, it also locks within a few seconds after you lock
+the screen; that needs `loginctl` and a desktop that reports the lock to it. On
+Windows locking the screen is not noticed. Open sessions go on.
 
 Host patterns are separated by spaces or commas; `*` and `?` match, `!` excludes,
 `tag:pattern` matches the tag. They are compared with the host as connected to:
@@ -252,7 +287,21 @@ you set it.
 **Settings, Shared list…**: give the path of the list file or its folder and click
 **Fetch**. Nothing is taken over until you **Accept** or **Reject** each change (or
 **Accept all without warnings**) and click **Apply**. The program only reads the
-file; edit it with a text editor. Format: [shared host lists](shared-lists.md).
+file; there is no screen for publishing, so edit it with a text editor. Format:
+[shared host lists](shared-lists.md).
+
+### From a git repository
+
+Only in a build with the feature `git`, which is off by default; other builds say
+**This build has no git.** It uses the git installed on your computer, over SSH
+only. In the same field give `user@example.com:team/lists.git` or
+`ssh://user@example.com:2222/srv/lists.git`, with `#branch` behind it for another
+branch. The list is `hosts.toml` at the top of the repository.
+
+Nothing is asked during a fetch, so first connect to the server once in a tab and
+click **Trust and remember** (a git server then refuses the shell; that is fine),
+unless its key is in `known_hosts` already. You also need a key that works without
+typing: from the vault, the SSH agent, or a key file without a passphrase.
 
 ## NetBox
 
@@ -261,6 +310,15 @@ token** (read only is enough) and, if needed, **Extra CA file**; click **Save**,
 then **Fetch**, and accept the changes as for a shared list. Devices and virtual
 machines with a primary IP address are offered. NetBox is only read, only when you
 ask. Accepted hosts also work without a network.
+
+## Updates
+
+**Updates** (under Settings and on the start screen) is meant to look for a newer
+release (**Check for updates**) or read a downloaded one (**Update from this
+folder**), and to install it only after you click **Install version**.
+**It does not work yet:** there is no release key, so every build says it has
+none and can neither check nor install anything. To get a newer version, build
+it again. See [releases](releasing.md) for how it is meant to work.
 
 ## Wipe all
 
@@ -272,9 +330,10 @@ From a terminal: `ssh-manager --destroy`. Read the limits shown on that screen.
 
 - **Remote Desktop** (`rdp://host`). It has to be asked for when building
   (`--features rdp`); without it the tab says it has no Remote Desktop.
+- **Git** as the source of a shared list (`--features git`).
 
-Not in this version at all: port forwarding, X11 forwarding, updating the
-program, and writing to shared lists.
+Not in this version: publishing to shared lists, and an X server. Updating waits
+for the release key.
 
 ## What is untested
 
@@ -282,8 +341,12 @@ program, and writing to shared lists.
   serial and the Break button have not been verified against real equipment.
 - **VNC and Remote Desktop** have not been tried against real servers, only
   against test servers. Remote Desktop not against a real Windows server.
+- **Tunnels, X11, git and updates** have only been tried in automated tests, not
+  in daily use: X11 not with a range of desktops, git not against hosting
+  services, updates never with a real release. Locking with the screen was not
+  tried with the lock screens of real desktops.
 - **Windows.** The automated tests run on Windows; the program has not been tried
   by hand on a Windows computer as a user would, including serial ports, the SSH
-  agent and wiping the program itself.
+  agent, Pageant, reading PuTTY from the registry and wiping the program itself.
 - Imports from other programs and NetBox are tested with sample data, not with
   every version of those products.

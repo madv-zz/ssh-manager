@@ -11,8 +11,9 @@ Also in [Dutch](migration.nl.md). Read the [manual](manual.en.md) for the rest.
 | Serial sessions | yes | no | no |
 | Folders | - | yes | yes |
 
-Not taken over: **passwords**, **host keys**, key files, proxy, jump host, port
-forwarding, commands run after login, and all appearance settings. RDP, VNC and
+PuTTY's **host keys** can be taken over too (see below).
+
+Not taken over: **passwords**, key files, proxy, jump host, port forwarding, commands run after login, and all appearance settings. RDP, VNC and
 other kinds of session are skipped. The preview names what each host loses.
 
 ## Importing
@@ -23,15 +24,30 @@ Nothing is stored before that last click.
 
 ### PuTTY
 
-- Windows: export the sessions and give the path of the `.reg` file:
+On the computer where PuTTY is, click **Read PuTTY on this computer**. It reads
+the sessions and accepted host keys from the registry (Windows) or from
+`~/.putty` or `~/.config/putty` (Linux). Nothing is changed there.
+
+From another computer:
+
+- Windows: export and give the path of the `.reg` file:
 
   ```
-  reg export HKCU\Software\SimonTatham\PuTTY\Sessions putty.reg
+  reg export HKCU\Software\SimonTatham\PuTTY putty.reg
   ```
 
-- Linux: give the folder `~/.putty/sessions` (the full path).
+- Linux: copy `~/.putty` and give the path of that folder, or of its
+  `sessions` folder or `sshhostkeys` file.
 
 "Default Settings" is not a session and is left out.
+
+**Host keys** are decided apart from the hosts, with **Trust N host keys**. Each
+is shown with its fingerprint. Only new ones are added; one that differs from a
+key already known, or is revoked, is never taken over. A trusted key means the
+program connects without asking, so only trust keys from a source you trust.
+
+**Pageant:** on Windows the keys loaded in Pageant are used when `SSH_AUTH_SOCK`
+and `IdentityAgent` name no other agent.
 
 ### MobaXterm
 
@@ -65,8 +81,8 @@ archive: unpack it first and give the folder.
   files of the old version 2 are not tested. Or point `IdentityFile` to an
   OpenSSH key.
 - **Passwords:** type them at the first login and tick **Remember in the vault**.
-- **Host keys:** unless the key is in `~/.ssh/known_hosts`, the first connection
-  asks. Compare the fingerprint; do not just accept it.
+- **Host keys:** unless the key is in `~/.ssh/known_hosts` or taken over from
+  PuTTY, the first connection asks. Compare the fingerprint; do not just accept it.
 - **Old equipment** needs an exception, see the
   [manual](manual.en.md#old-algorithms-and-telnet). So does every telnet host.
 
@@ -89,4 +105,4 @@ always asks first.
 | Compose bar | the line panel, Ctrl+Shift+L |
 | Send to all sessions | tick boxes beside the tabs ([multi-send](manual.en.md#multi-send)) |
 | SFTP window | **Files** |
-| Tunnelling, X11 | not in this version |
+| Tunnelling, X11 | **Tunnels**, with forwards from `~/.ssh/config` ([tunnels](manual.en.md#tunnels-and-x11)) |

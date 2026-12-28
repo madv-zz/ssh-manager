@@ -21,7 +21,15 @@ dev/release.sh sh -ec 'scripts/build-release.sh; mkdir -p target/dist
 ```
 
 Het programma is daarna `target/dist/ssh-manager`, gebouwd voor Ubuntu 22.04,
-Debian 12 en nieuwer (x86-64). Windows-versies maakt de releaseworkflow; zelf
+Debian 12 en nieuwer (x86-64). Voor [gedeelde lijsten uit git](#uit-een-git-repository)
+bouw je in plaats daarvan met die functie:
+
+```sh
+dev/release.sh sh -ec 'cargo build --release --locked -p ssh-manager --features git
+    mkdir -p target/dist; cp "$CARGO_TARGET_DIR"/release/ssh-manager target/dist/'
+```
+
+Windows-versies maakt de releaseworkflow; zelf
 bouwen op Windows wordt hier niet beschreven. Op Windows moeten de `.exe` en de
 `.dll`-bestanden ernaast bij elkaar blijven.
 
@@ -49,7 +57,7 @@ De taal volgt je systeem (Nederlands of Engels).
 Latere starts tonen **Kluis openen**: typ het wachtwoord en klik **Openen**.
 
 **Instellingen** linksonder heeft **Taal**, **Thema** (Systeem, Licht, Donker),
-**Toetsen en muis**, **Alles wissen** en, met een kluis, **Sessielogs**,
+**Toetsen en muis**, **Updates**, **Alles wissen** en, met een kluis, **Sessielogs**,
 **Commando's**, **Kluis**, **Hosts importeren**, **Gedeelde lijst…** en
 **NetBox**.
 
@@ -84,8 +92,7 @@ Uit de configuratie worden toegepast: `HostName`, `User`, `Port`, `IdentityFile`
 `Host`, `Match` en `Include`; oude algoritmes alleen met een
 [uitzondering](#oude-algoritmes-en-telnet). De meeste andere opties worden in de
 terminal genoemd als niet gebruikt. `LocalForward`, `RemoteForward` en
-`DynamicForward` worden **zonder** die melding genegeerd: deze versie stuurt geen
-poorten door.
+`DynamicForward` staan bij [Tunnels](#tunnels-en-x11).
 
 Een commando uit `ProxyCommand` of `Match exec` draait pas nadat je bij **Een
 commando op deze computer uitvoeren?** op **Uitvoeren** klikt.
@@ -119,7 +126,8 @@ In deze volgorde: kluissleutels waarvan de hostpatronen de host noemen; de
 sleutelbestanden uit de configuratie (of `id_ed25519`, `id_ecdsa`, `id_rsa`), via
 de SSH-agent als die ze heeft; de andere kluissleutels zonder patronen; andere
 sleutels uit de agent (niet bij `IdentitiesOnly`); een wachtwoord. De agent is die
-uit `SSH_AUTH_SOCK` of `IdentityAgent`.
+uit `SSH_AUTH_SOCK` of `IdentityAgent`; op Windows, als geen van beide er een
+noemt, Pageant van PuTTY.
 
 Een versleuteld sleutelbestand vraagt om de wachtwoordzin. Bij een wachtwoord kun
 je **Onthouden in de kluis** aanvinken; klik **Inloggen**. Inloggen met een tweede
@@ -197,6 +205,32 @@ bestand**, of sleep bestanden op het programma. Geef volledige paden.
 kan alleen bij lege mappen. Mappen worden niet overgezet. Vervangen van een
 bestaand bestand wordt eerst gevraagd.
 
+## Tunnels en X11
+
+Klik bij een open SSH-sessie op **Tunnels**. Daar staan de regels `LocalForward`,
+`RemoteForward` en `DynamicForward` die je SSH-configuratie voor deze host heeft;
+het programma heeft geen formulier om er een toe te voegen.
+
+```
+Host switch1
+    LocalForward 8443 web.example.com:443
+    DynamicForward 1080
+```
+
+Geen ervan start vanzelf: klik **Tunnel starten**, en **Tunnel stoppen** om te
+stoppen. Een doorsturing die anderen dan deze computer (of de server) kunnen
+bereiken is gemarkeerd en vraagt eerst (**Voor anderen openzetten**). Een
+SOCKS-proxy luistert alleen op deze computer. Een lopende tunnel staat als
+`[tunnel]` of `[open tunnel]` achter de titel van het tabblad. Tunnels eindigen
+met de sessie.
+
+X11-doorsturing staat uit. **Opnieuw verbinden met X11...** en **Verbinden met
+X11** beëindigen de lopende shell van het tabblad en starten een nieuwe met
+X11; het tabblad toont `[X11]`. Het is vertrouwde doorsturing, zoals `ssh -Y`:
+programma's op de server kunnen je scherm, toetsenbord en klembord lezen. Het
+programma levert geen X-server; het gebruikt die uit `DISPLAY` (op Linux die van
+je bureaublad).
+
 ## Telnet en serieel
 
 Typ in het veld `gebruiker@host`:
@@ -241,7 +275,10 @@ tekst, alleen als je erop klikt.
   versleuteld).
 
 De kluis vergrendelt zichzelf na 15 minuten zonder toetsen of muis, en nadat de
-computer heeft geslapen. Open sessies lopen door.
+computer heeft geslapen. Alleen op Linux vergrendelt hij ook binnen enkele
+seconden nadat je het scherm vergrendelt; daarvoor zijn `loginctl` en een
+bureaublad nodig dat de vergrendeling daar meldt. Op Windows wordt het
+vergrendelen van het scherm niet opgemerkt. Open sessies lopen door.
 
 Hostpatronen scheid je met spaties of komma's; `*` en `?` passen, `!` sluit uit,
 `tag:patroon` kijkt naar de tag. Ze worden vergeleken met de host waarmee
@@ -267,8 +304,24 @@ sessies die je na het instellen opent.
 **Instellingen, Gedeelde lijst…**: geef het pad van het lijstbestand of de map en
 klik **Ophalen**. Niets wordt overgenomen tot je per wijziging **Accepteren** of
 **Weigeren** kiest (of **Alles zonder waarschuwing accepteren**) en op
-**Toepassen** klikt. Het programma leest het bestand alleen; wijzig het met een
-teksteditor. Formaat: [shared host lists](shared-lists.md) (Engels).
+**Toepassen** klikt. Het programma leest het bestand alleen; er is geen scherm
+om te publiceren, dus wijzig het met een teksteditor. Formaat:
+[shared host lists](shared-lists.md) (Engels).
+
+### Uit een git-repository
+
+Alleen in een bouw met de functie `git`, die standaard uit staat; andere bouwen
+melden **Deze uitvoering heeft geen git.** Het gebruikt de git die op je computer
+staat, alleen over SSH. Geef in hetzelfde veld
+`gebruiker@example.com:team/lists.git` of
+`ssh://gebruiker@example.com:2222/srv/lists.git`, met `#branch` erachter voor een
+andere branch. De lijst is `hosts.toml` bovenin de repository.
+
+Tijdens het ophalen wordt niets gevraagd. Verbind daarom eerst één keer in een
+tabblad met de server en klik **Vertrouwen en onthouden** (een git-server
+weigert daarna de shell; dat hoort zo), tenzij de sleutel al in `known_hosts`
+staat. Je hebt ook een sleutel nodig die zonder typen werkt: uit de kluis, de
+SSH-agent, of een sleutelbestand zonder wachtwoordzin.
 
 ## NetBox
 
@@ -278,6 +331,16 @@ teksteditor. Formaat: [shared host lists](shared-lists.md) (Engels).
 lijst. Devices en virtuele machines met een primair IP-adres worden aangeboden.
 NetBox wordt alleen gelezen, alleen als je erom vraagt. Geaccepteerde hosts werken
 ook zonder netwerk.
+
+## Updates
+
+**Updates** (onder Instellingen en op het startscherm) is bedoeld om naar een
+nieuwere uitgave te zoeken (**Controleer op updates**) of een gedownloade te
+lezen (**Bijwerken uit deze map**), en die pas te installeren nadat je op
+**Versie installeren** klikt. **Het werkt nog niet:** er is geen releasesleutel,
+dus elke bouw meldt dat hij er geen heeft en kan niets controleren of
+installeren. Voor een nieuwere versie bouw je opnieuw. Zie
+[releases](releasing.md) (Engels) voor hoe het bedoeld is.
 
 ## Alles wissen
 
@@ -290,9 +353,10 @@ Lees de grenzen die dat scherm noemt.
 
 - **Extern bureaublad** (`rdp://host`). Dat moet je bij het bouwen aanzetten
   (`--features rdp`); zonder meldt het tabblad dat het er niet in zit.
+- **Git** als bron van een gedeelde lijst (`--features git`).
 
-Helemaal niet in deze versie: poortdoorsturing, X11-doorsturing, het programma
-bijwerken, en schrijven naar gedeelde lijsten.
+Niet in deze versie: publiceren naar gedeelde lijsten, en een X-server. Bijwerken
+wacht op de releasesleutel.
 
 ## Wat niet getest is
 
@@ -301,8 +365,14 @@ bijwerken, en schrijven naar gedeelde lijsten.
   gecontroleerd.
 - **VNC en extern bureaublad** zijn niet tegen echte servers geprobeerd, alleen
   tegen testservers. Extern bureaublad niet tegen een echte Windows-server.
+- **Tunnels, X11, git en updates** zijn alleen in automatische tests geprobeerd,
+  niet in dagelijks gebruik: X11 niet met verschillende bureaubladen, git niet
+  tegen hostingdiensten, updates nooit met een echte uitgave. Vergrendelen met
+  het scherm is niet met de schermvergrendeling van echte bureaubladen
+  geprobeerd.
 - **Windows.** De automatische tests draaien op Windows; het programma is niet met
   de hand op een Windows-computer geprobeerd zoals een gebruiker dat doet,
-  waaronder seriële poorten, de SSH-agent en het wissen van het programma zelf.
+  waaronder seriële poorten, de SSH-agent, Pageant, PuTTY uit het register lezen
+  en het wissen van het programma zelf.
 - Importeren uit andere programma's en NetBox is met voorbeeldgegevens getest,
   niet met elke versie van die producten.

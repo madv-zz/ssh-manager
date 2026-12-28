@@ -12,8 +12,9 @@ Ook in het [Engels](migration.en.md). De rest staat in de
 | Seriële sessies | ja | nee | nee |
 | Mappen | - | ja | ja |
 
-Niet overgenomen: **wachtwoorden**, **hostsleutels**, sleutelbestanden, proxy,
-tussenstation, poortdoorsturing, commando's na het inloggen en alle instellingen
+De **hostsleutels** van PuTTY kunnen ook worden overgenomen (zie hieronder).
+
+Niet overgenomen: **wachtwoorden**, sleutelbestanden, proxy, tussenstation, poortdoorsturing, commando's na het inloggen en alle instellingen
 voor het uiterlijk. RDP, VNC en andere soorten sessies worden overgeslagen. Het
 voorbeeld noemt wat elke host verliest.
 
@@ -25,15 +26,31 @@ klik dan **N hosts importeren**. Vóór die laatste klik wordt niets opgeslagen.
 
 ### PuTTY
 
-- Windows: exporteer de sessies en geef het pad van het `.reg`-bestand:
+Op de computer waar PuTTY staat klik je **PuTTY op deze computer lezen**. Dat
+leest de sessies en geaccepteerde hostsleutels uit het register (Windows) of uit
+`~/.putty` of `~/.config/putty` (Linux). Daar wordt niets gewijzigd.
+
+Vanaf een andere computer:
+
+- Windows: exporteer en geef het pad van het `.reg`-bestand:
 
   ```
-  reg export HKCU\Software\SimonTatham\PuTTY\Sessions putty.reg
+  reg export HKCU\Software\SimonTatham\PuTTY putty.reg
   ```
 
-- Linux: geef de map `~/.putty/sessions` (het volledige pad).
+- Linux: kopieer `~/.putty` en geef het pad van die map, of van de map
+  `sessions` of het bestand `sshhostkeys` daarin.
 
 "Default Settings" is geen sessie en blijft weg.
+
+Over **hostsleutels** beslis je los van de hosts, met **N hostsleutels
+vertrouwen**. Elke sleutel staat er met zijn vingerafdruk. Alleen nieuwe worden
+toegevoegd; een sleutel die afwijkt van een al bekende, of ingetrokken is, wordt
+nooit overgenomen. Bij een vertrouwde sleutel verbindt het programma zonder te
+vragen, dus vertrouw alleen sleutels uit een bron die je vertrouwt.
+
+**Pageant:** op Windows worden de sleutels in Pageant gebruikt als
+`SSH_AUTH_SOCK` en `IdentityAgent` geen andere agent noemen.
 
 ### MobaXterm
 
@@ -69,8 +86,8 @@ zip-archief: pak het eerst uit en geef de map.
   `IdentityFile` naar een OpenSSH-sleutel.
 - **Wachtwoorden:** typ ze bij de eerste keer inloggen en vink **Onthouden in de
   kluis** aan.
-- **Hostsleutels:** staat de sleutel niet in `~/.ssh/known_hosts`, dan vraagt de
-  eerste verbinding erom. Vergelijk de vingerafdruk; accepteer niet blind.
+- **Hostsleutels:** staat de sleutel niet in `~/.ssh/known_hosts` en is hij niet
+  uit PuTTY overgenomen, dan vraagt de eerste verbinding erom. Vergelijk de vingerafdruk; accepteer niet blind.
 - **Oude apparatuur** vraagt een uitzondering, zie de
   [handleiding](manual.nl.md#oude-algoritmes-en-telnet). Elke telnethost ook.
 
@@ -93,4 +110,4 @@ plakken vraagt altijd eerst.
 | Invoerbalk voor meerdere regels | het regelpaneel, Ctrl+Shift+L |
 | Naar alle sessies sturen | de vinkjes naast de tabbladen ([multi-send](manual.nl.md#multi-send)) |
 | SFTP-venster | **Bestanden** |
-| Tunnels, X11 | niet in deze versie |
+| Tunnels, X11 | **Tunnels**, met doorsturingen uit `~/.ssh/config` ([tunnels](manual.nl.md#tunnels-en-x11)) |
