@@ -106,8 +106,12 @@ commando op deze computer uitvoeren?** op **Uitvoeren** klikt.
   regel **PRODUCTIE: …** boven de terminal.
 - Een tag met `vrp`/`huawei`, `comware`/`h3c`, `cisco`/`ios`, `junos`/`juniper` of
   `linux`/`debian`/`ubuntu` bepaalt het soort apparaat voor kleuren en
-  [regel voor regel](#regel-voor-regel-versturen). De tag telt als je de host uit
-  de lijst of met `connect` opent, niet via het veld `gebruiker@host`.
+  [regel voor regel](#regel-voor-regel-versturen).
+- Deze markeringen gelden hoe je de host ook opent, ook voor geïmporteerde hosts
+  en via het veld `gebruiker@host`. Een vermelding in je SSH-configuratie met
+  `HostName` markeert en logt ook sessies naar dat adres; `tag:`-patronen voor
+  sleutels, wachtwoorden en uitzonderingen nemen de tag zo niet over. Productie
+  gaat voor.
 
 ### Hostsleutels
 
@@ -117,8 +121,9 @@ vingerafdruk. Vergelijk die met een vertrouwde bron en kies **Niet verbinden**,
 **Deze keer vertrouwen** of **Vertrouwen en onthouden**. Een gewijzigde of
 ingetrokken sleutel wordt geweigerd; er is geen knop om dat te omzeilen. Staat de
 sleutel in `known_hosts`, haal daar dan de oude regel weg nadat je dit hebt
-gecontroleerd. Een in de kluis onthouden sleutel is in deze versie niet te
-verwijderen.
+gecontroleerd. Een in de kluis onthouden sleutel verwijder je in **Instellingen,
+Kluis**, onder **Onthouden hostsleutels**: **Verwijderen**, daarna **Deze
+hostsleutel verwijderen**.
 
 ### Inloggen
 
@@ -315,7 +320,9 @@ melden **Deze uitvoering heeft geen git.** Het gebruikt de git die op je compute
 staat, alleen over SSH. Geef in hetzelfde veld
 `gebruiker@example.com:team/lists.git` of
 `ssh://gebruiker@example.com:2222/srv/lists.git`, met `#branch` erachter voor een
-andere branch. De lijst is `hosts.toml` bovenin de repository.
+andere branch. De lijst is `hosts.toml` bovenin de repository. De kluis
+vergrendelen, **Alles wissen** of het venster sluiten stopt een ophaalactie die
+nog loopt.
 
 Tijdens het ophalen wordt niets gevraagd. Verbind daarom eerst één keer in een
 tabblad met de server en klik **Vertrouwen en onthouden** (een git-server

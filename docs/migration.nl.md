@@ -66,8 +66,8 @@ zip-archief: pak het eerst uit en geef de map.
 
 - Een host waarvan de naam al bestaat wordt overgeslagen, of krijgt de map voor
   de naam.
-- Geïmporteerde hosts staan onder hun map, of onder `import`. Ze hebben geen tag,
-  dus geen productiemarkering en geen soort apparaat.
+- Geïmporteerde hosts staan onder hun map, of onder `import`. Ze hebben geen eigen
+  tag; geef ze er een in `~/.ssh/config`, zoals hieronder.
 - **Tussenstations en extra instellingen:** zet die in `~/.ssh/config` onder het
   **adres** van de geïmporteerde host:
 
@@ -77,9 +77,9 @@ zip-archief: pak het eerst uit en geef de map.
       Tag vrp-prod
   ```
 
-  Bij een geïmporteerde host telt zo'n `Tag` alleen voor `tag:`-patronen
-  (sleutels, wachtwoorden, uitzonderingen); hij geeft geen productiemarkering,
-  soort apparaat of sessielog.
+  Bij een geïmporteerde host telt zo'n `Tag` voor de productiemarkering, het
+  soort apparaat, de sessielog en `tag:`-patronen (sleutels, wachtwoorden,
+  uitzonderingen).
 - **Sleutels:** geef in **Instellingen, Kluis** het pad van je sleutelbestand
   (`.ppk` of OpenSSH), klik **Importeren** en noem de hosts waarvoor hij is.
   Versleutelde `.ppk`-bestanden van de oude versie 2 zijn niet getest. Of wijs met

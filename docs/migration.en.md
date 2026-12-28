@@ -64,7 +64,7 @@ archive: unpack it first and give the folder.
 - A host whose name exists already is skipped, or gets its folder in front of the
   name.
 - Imported hosts are grouped under their folder, or under `import`. They have no
-  tag, so no production mark and no device type.
+  tag of their own; give them one in `~/.ssh/config` as below.
 - **Jump hosts and extra settings:** put them in `~/.ssh/config` under the
   **address** of the imported host:
 
@@ -74,8 +74,8 @@ archive: unpack it first and give the folder.
       Tag vrp-prod
   ```
 
-  For an imported host such a `Tag` only counts for `tag:` patterns (keys,
-  passwords, exceptions); it gives no production mark, device type or session log.
+  For an imported host such a `Tag` counts for the production mark, the device
+  type, the session log and `tag:` patterns (keys, passwords, exceptions).
 - **Keys:** in **Settings, Vault** give the path of your key file (`.ppk` or
   OpenSSH) and click **Import**, then name the hosts it is for. Encrypted `.ppk`
   files of the old version 2 are not tested. Or point `IdentityFile` to an

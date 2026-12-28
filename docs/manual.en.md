@@ -102,8 +102,11 @@ the question **Run a command on this computer?**.
   line **PRODUCTION: …** above the terminal.
 - A tag containing `vrp`/`huawei`, `comware`/`h3c`, `cisco`/`ios`,
   `junos`/`juniper` or `linux`/`debian`/`ubuntu` sets the device type for
-  colouring and [line by line](#sending-line-by-line). The tag counts when you
-  open the host from the list or with `connect`, not from the `user@host` field.
+  colouring and [line by line](#sending-line-by-line).
+- These marks count however you open the host, also for imported hosts and from
+  the `user@host` field. An entry of your SSH configuration with `HostName` also
+  marks and logs sessions to that address; `tag:` patterns for keys, passwords
+  and exceptions do not take its tag that way. Production wins.
 
 ### Host keys
 
@@ -112,7 +115,8 @@ An unknown one shows **Unknown host key** with the fingerprint. Compare it with 
 trusted source, then **Do not connect**, **Trust this once** or **Trust and
 remember**. A changed or revoked key is refused; there is no button to override
 it. For a key in `known_hosts`, remove the old line there after you have checked.
-A key remembered in the vault cannot be removed in this version.
+A key remembered in the vault is removed in **Settings, Vault**, under
+**Remembered host keys**: **Remove**, then **Remove this host key**.
 
 ### Logging in
 
@@ -296,7 +300,8 @@ Only in a build with the feature `git`, which is off by default; other builds sa
 **This build has no git.** It uses the git installed on your computer, over SSH
 only. In the same field give `user@example.com:team/lists.git` or
 `ssh://user@example.com:2222/srv/lists.git`, with `#branch` behind it for another
-branch. The list is `hosts.toml` at the top of the repository.
+branch. The list is `hosts.toml` at the top of the repository. Locking the vault,
+**Wipe all** or closing the window stops a fetch that is still running.
 
 Nothing is asked during a fetch, so first connect to the server once in a tab and
 click **Trust and remember** (a git server then refuses the shell; that is fine),
