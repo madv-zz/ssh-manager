@@ -98,7 +98,8 @@ Three ways:
 
 The list shows the hosts named in `~/.ssh/config`, imported hosts, and hosts you
 accepted from a shared list or NetBox. The program has no form to add a single
-host: add it to your SSH configuration and restart.
+host: add it to your SSH configuration and restart. Right-click an imported host
+to **Edit** its name, address, user or port, or to **Delete** it from the list.
 
 The SSH configuration is only read when you chose that, in the setup or under
 Tools. Without it, nothing below applies.

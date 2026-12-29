@@ -318,3 +318,49 @@ fn reading_is_bounded() {
         );
     }
 }
+
+/// #283: right-click in the list, and nothing changes before the yes.
+#[test]
+fn an_imported_host_is_removed_after_a_yes() {
+    let dir = std::env::temp_dir().join(format!("host-edit-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    // Made for this run, so that no password is written in the source.
+    let password = format!("{:?}", &vault::new_key_file().expect("random")[..16]);
+    let mut storage = Storage::create(&dir, &password).expect("vault");
+    storage.data.imported.push(SavedHost {
+        name: "old-box".to_owned(),
+        address: "192.0.2.7".to_owned(),
+        ..SavedHost::default()
+    });
+    let mut workspace =
+        ssh_manager::workspace::Workspace::new(Box::new(|_, _| unreachable!("no session")));
+    workspace.sidebar.set_imported(&storage.data.imported);
+    workspace.storage = Some(storage);
+    let mut harness = egui_kittest::Harness::builder()
+        .with_size(egui::vec2(1100.0, 700.0))
+        .build_ui_state(
+            |ui, w: &mut ssh_manager::workspace::Workspace| w.ui(ui),
+            workspace,
+        );
+    let imported = |h: &egui_kittest::Harness<'_, ssh_manager::workspace::Workspace>| {
+        h.state()
+            .storage
+            .as_ref()
+            .expect("vault")
+            .data
+            .imported
+            .len()
+    };
+    for (answer, left) in [("Cancel", 1), ("Remove from the list", 0)] {
+        harness.run_steps(3);
+        harness.get_by_label("old-box").click_secondary();
+        harness.run_steps(3);
+        harness.get_by_label("Delete").click();
+        harness.run_steps(3);
+        harness.get_by_label(answer).click();
+        harness.run_steps(3);
+        assert_eq!(imported(&harness), left);
+    }
+    assert!(harness.query_by_label("old-box").is_none());
+    let _ = std::fs::remove_dir_all(dir);
+}

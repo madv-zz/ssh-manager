@@ -11,6 +11,7 @@ use crate::aliases_window::AliasesWindow;
 use crate::cli::Target;
 use crate::detach::Desk;
 use crate::gate::{Choice, Gate, describe};
+use crate::host_edit::HostEdit;
 use crate::icons;
 use crate::import_window::ImportWindow;
 use crate::keys_window::KeysWindow;
@@ -108,6 +109,7 @@ pub struct Workspace {
     pub netbox: NetboxWindow,
     pub profiles: ProfilesWindow,
     pub aliases: AliasesWindow,
+    pub host_edit: HostEdit,
     pub panes: Panes,
     multi: Multi,
     /// The layout of the last time is back, or there was none.
@@ -150,6 +152,7 @@ impl Workspace {
             netbox: NetboxWindow::default(),
             profiles: ProfilesWindow::default(),
             aliases: AliasesWindow::default(),
+            host_edit: HostEdit::default(),
             panes: Panes::default(),
             multi: Multi::default(),
             restored: false,
@@ -330,6 +333,7 @@ impl Workspace {
             || self.netbox.open
             || self.profiles.open
             || self.aliases.open
+            || self.host_edit.is_open()
             || self.updates.open
             || self.wipe.open;
         for tab in &mut self.tabs {
@@ -372,6 +376,12 @@ impl Workspace {
                 self.dirty = true;
             }
             self.open_as(target, shown, &tag);
+        }
+        if let Some((name, remove)) = self.sidebar.edit.take()
+            && let Some(storage) = &self.storage
+            && let Some(host) = storage.data.imported.iter().find(|h| h.name == name)
+        {
+            self.host_edit.open(host, remove);
         }
         if let Some(name) = self.sidebar.toggled.take() {
             let favourites = &mut self.sidebar.favourites;
@@ -465,6 +475,7 @@ impl Workspace {
             }
         }
         self.show_netbox(ui);
+        self.show_host_edit(ui);
         self.show_profiles(ui);
         self.show_aliases(ui);
         self.updates.show(ui, self.prefs.texts());
@@ -568,6 +579,7 @@ impl Workspace {
         self.netbox = NetboxWindow::default();
         self.profiles = ProfilesWindow::default();
         self.aliases = AliasesWindow::default();
+        self.host_edit = HostEdit::default();
         self.wipe.forget();
         self.sidebar.set_imported(&[]);
         self.sidebar.set_netbox(&[]);
@@ -627,6 +639,21 @@ impl Workspace {
         let known = self.sidebar.configured();
         if self.import.open && self.import.show(ui, &mut storage.data, known, texts) {
             self.sidebar.set_imported(&storage.data.imported);
+            self.dirty = true;
+        }
+    }
+
+    fn show_host_edit(&mut self, ui: &Ui) {
+        let texts = self.prefs.texts();
+        let Some(storage) = &mut self.storage else {
+            return;
+        };
+        let known = self.sidebar.configured();
+        let taken: Vec<&str> = known.iter().map(|h| h.name.as_str()).collect();
+        if self.host_edit.show(ui, &mut storage.data, &taken, texts) {
+            self.sidebar.set_imported(&storage.data.imported);
+            self.sidebar.favourites.clone_from(&storage.data.favourites);
+            self.sidebar.recent.clone_from(&storage.data.recent);
             self.dirty = true;
         }
     }
