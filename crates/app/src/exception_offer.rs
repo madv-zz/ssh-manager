@@ -1,7 +1,7 @@
 //! The button under a terminal that adds the exception a connection asked for.
 //! An exception always has a reason and an end date.
 
-use egui::{Button, TextEdit, Ui};
+use egui::{Button, Key, Modifiers, TextEdit, Ui};
 
 use crate::date;
 use crate::lang::{Texts, fill};
@@ -73,11 +73,16 @@ impl Offer {
             if ui.memory(|m| m.focused().is_none()) {
                 reason.request_focus();
             }
-            ui.add(
+            let until = ui.add(
                 TextEdit::singleline(&mut self.until)
                     .hint_text(texts.exception_until)
                     .desired_width(140.0),
             );
+            // Enter leaves a field and the terminal takes the keys again in the
+            // same frame: it must not get this one.
+            if reason.lost_focus() || until.lost_focus() {
+                ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter));
+            }
             let complete = !self.reason.trim().is_empty()
                 && date::is_date(&self.until)
                 && self.until >= date::date(date::now());

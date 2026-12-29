@@ -464,3 +464,20 @@ fn an_offer_goes_when_the_connection_stands() {
     harness.run();
     assert!(harness.state().offers.is_empty());
 }
+
+#[test]
+fn enter_in_the_date_of_an_offer_does_not_reach_the_terminal() {
+    let (mut harness, _events, mut typed) = offering();
+    harness.get_by_label("Allow with an exception…").click();
+    harness.run();
+    // The date is the second field.
+    let date = harness
+        .get_all_by_role(egui::accesskit::Role::TextInput)
+        .nth(1)
+        .expect("date");
+    date.click();
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(drain(&mut typed), "");
+}
