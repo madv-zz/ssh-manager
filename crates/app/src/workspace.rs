@@ -648,8 +648,7 @@ impl Workspace {
         let Some(storage) = &mut self.storage else {
             return;
         };
-        let known = self.sidebar.configured();
-        let taken: Vec<&str> = known.iter().map(|h| h.name.as_str()).collect();
+        let taken: Vec<&str> = self.sidebar.hosts.iter().map(|h| h.name.as_str()).collect();
         if self.host_edit.show(ui, &mut storage.data, &taken, texts) {
             self.sidebar.set_imported(&storage.data.imported);
             self.sidebar.favourites.clone_from(&storage.data.favourites);

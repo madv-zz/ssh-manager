@@ -249,3 +249,25 @@ fn a_star_puts_a_host_on_top() {
     // Once above the list and once in its folder.
     assert_eq!(harness.get_all_by_label("★").count(), 2);
 }
+
+/// What is typed while a window of the program is open stays in the program.
+#[test]
+fn a_program_window_keeps_the_keys_from_the_server() {
+    let (mut harness, remotes) = workspace();
+    harness.state_mut().open(target("a"), "");
+    harness.run_steps(3);
+    harness.event(egui::Event::Text("ls".to_owned()));
+    harness.run_steps(3);
+    assert!(
+        remotes.borrow_mut()[0].typed.try_recv().is_ok(),
+        "typing works"
+    );
+    harness
+        .state_mut()
+        .host_edit
+        .open(&ssh_manager::imported::SavedHost::default(), true);
+    harness.event(egui::Event::Text("reboot".to_owned()));
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    assert!(remotes.borrow_mut()[0].typed.try_recv().is_err());
+}

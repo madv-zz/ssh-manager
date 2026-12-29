@@ -104,10 +104,14 @@ fn apply(data: &mut Data, form: &Form, taken: &[&str]) -> bool {
     let Some(at) = data.imported.iter().position(|h| h.name == form.original) else {
         return false;
     };
+    // A NetBox or shared host of the same name keeps its star.
+    let shared = taken.iter().filter(|n| **n == form.original).count() > 1;
     if form.remove {
         data.imported.remove(at);
-        data.favourites.retain(|n| *n != form.original);
-        data.recent.retain(|n| *n != form.original);
+        if !shared {
+            data.favourites.retain(|n| *n != form.original);
+            data.recent.retain(|n| *n != form.original);
+        }
         data.note(format!("imported host removed: {}", form.original));
         return true;
     }
@@ -125,17 +129,31 @@ fn apply(data: &mut Data, form: &Form, taken: &[&str]) -> bool {
         return false;
     }
     let host = &mut data.imported[at];
+    let before = place(host);
     name.clone_into(&mut host.name);
     address.clone_into(&mut host.address);
     host.user = (!user.is_empty()).then(|| user.to_owned());
     host.port = port;
-    for list in [&mut data.favourites, &mut data.recent] {
-        for entry in list.iter_mut().filter(|n| **n == form.original) {
-            name.clone_into(entry);
+    // Where it went and goes now, so that a redirection can be traced.
+    let change = format!("imported host changed: {before} -> {}", place(host));
+    if !shared {
+        for list in [&mut data.favourites, &mut data.recent] {
+            for entry in list.iter_mut().filter(|n| **n == form.original) {
+                name.clone_into(entry);
+            }
         }
     }
-    data.note(format!("imported host changed: {}", form.original));
+    data.note(change);
     true
+}
+
+fn place(host: &SavedHost) -> String {
+    let user = host
+        .user
+        .as_ref()
+        .map_or_else(String::new, |u| format!("{u}@"));
+    let port = host.port.map_or_else(String::new, |p| format!(" port {p}"));
+    format!("{} ({user}{}{port})", host.name, host.address)
 }
 
 /// The same limits as for an import: nothing that would be read as an option,
@@ -145,13 +163,21 @@ fn usable(address: &str, user: &str, port: Option<u16>) -> bool {
     if address.is_empty() || address.starts_with('-') || odd(address) || odd(user) {
         return false;
     }
+    if address.contains('@') {
+        return false;
+    }
     if address.starts_with("telnet://") || address.starts_with("serial:") {
         // They carry their own port and have no user.
         return user.is_empty() && port.is_none() && console_session::address(address).is_some();
     }
     let lower = address.to_ascii_lowercase();
-    let special = lower.starts_with("telnet:") || lower.contains("://") || address.contains('@');
-    !special && !user.starts_with('-') && !user.contains([':', '@'])
+    // One colon is a port, which has its own field; more are IPv6.
+    let special = lower.starts_with("telnet:")
+        || lower.starts_with("serial:")
+        || lower.contains("://")
+        || address.contains(['[', ']'])
+        || address.matches(':').count() == 1;
+    !special && !user.starts_with('-') && !user.contains(':')
 }
 
 #[cfg(test)]
@@ -196,6 +222,10 @@ mod tests {
             form("a", "h", "u:secret", ""),
             form("a", "h", "", "0"),
             form("a", "telnet://h", "u", ""),
+            form("a", "telnet://secret@h", "", ""),
+            form("a", "h:2222", "", ""),
+            form("a", "[2001:db8::1]", "", ""),
+            form("a", "Serial:COM3", "", ""),
         ] {
             assert!(!apply(&mut data, &wrong, &["c"]));
         }
@@ -205,6 +235,22 @@ mod tests {
         assert_eq!((host.name.as_str(), host.address.as_str()), ("new", "h"));
         assert_eq!((host.user.as_deref(), host.port), (Some("me"), Some(2222)));
         assert_eq!(data.favourites, ["new"]);
+        assert!(
+            data.log[0]
+                .what
+                .contains("192.0.2.1) -> new (me@h port 2222)")
+        );
+    }
+
+    #[test]
+    fn a_name_used_elsewhere_keeps_its_star() {
+        let mut data = data();
+        assert!(apply(
+            &mut data,
+            &form("new", "h", "a@example", ""),
+            &["a", "a"]
+        ));
+        assert_eq!(data.favourites, ["a"]);
     }
 
     #[test]
