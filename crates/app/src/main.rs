@@ -15,6 +15,10 @@ use ssh_manager::window::View;
 use ssh_manager::wipe::{self, Places};
 use ssh_manager::workspace::{Tab, Workspace, tag_of};
 
+/// Threads that draw the window. More did not draw sooner than four, and took
+/// more processor time and memory (docs/measurements.md).
+const DRAWING_THREADS: usize = 4;
+
 /// What to show when the window opens.
 #[derive(Clone)]
 enum Start {
@@ -92,6 +96,15 @@ fn main() -> ExitCode {
 
 fn run(start: Start) -> ExitCode {
     let size = egui::vec2(1100.0, 640.0);
+    let processors = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    // Without this the renderer starts a thread for every processor.
+    if let Err(error) = rayon::ThreadPoolBuilder::new()
+        .num_threads(processors.min(DRAWING_THREADS))
+        .build_global()
+    {
+        eprintln!("cannot start the drawing threads: {error}");
+        return ExitCode::FAILURE;
+    }
     let result = host::run("ssh-manager", size, move |context| {
         let mut environment = Environment::of_this_user();
         let (wake, surroundings) = (context.clone(), environment.clone());

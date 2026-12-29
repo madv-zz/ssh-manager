@@ -101,6 +101,25 @@ second above the typed line, load 4 to 8: key to glyph median 20.1 ms, 95%
 29.5 ms (limit 20 ms), 53 ms of processor time per key, which includes drawing
 the scrolling output. Without the output, in the same run: 17.0 and 21.8 ms.
 
+## Drawing with several threads
+
+The renderer draws the rows that changed one after another; with its `rayon`
+feature it spreads them over threads. `dev/speed.sh`, 29-12-2026, 1920x1080, 28
+processors. Key to glyph, median and 95%:
+
+| Threads | 1 (before) | 2 | 4 | 28 |
+|---|---|---|---|---|
+| Output scrolling | 25.7 / 32.1 ms | 19.9 / 26.9 ms | 12.1 / 16.2 ms | 10.4 / 15.1 ms |
+| Full screen of text | 10.4 / 13.5 ms | 10.2 / 13.7 ms | 8.4 / 10.8 ms | 8.6 / 10.6 ms |
+| Processor time per key, scrolling | 58 ms | 76 ms | 77 ms | 211 ms |
+| Memory, 5 sessions, little output | 76 MB | 80 MB | 93 MB | 97 MB |
+
+The program uses at most 4. The 4 thread column was measured with
+`RAYON_NUM_THREADS`. The final build against the one before, three runs each in
+turn, output scrolling: 9.4 to 11.6 ms median and 13.5 to 16.6 ms at 95%,
+before 17.6 to 18.4 and 25.4 to 28.3 ms. One other run of the final build gave
+19.5 and 25.0 ms; the load at that moment was not recorded.
+
 ## Open
 
 - Speed on a real old processor. A 1920x1080 window is very likely to miss
