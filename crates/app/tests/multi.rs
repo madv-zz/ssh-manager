@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use egui::{Event, Key, Modifiers};
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use ssh_manager::cli::Target;
 use ssh_manager::session::{Event as FromSession, Session};
 use ssh_manager::workspace::Workspace;
@@ -276,4 +276,24 @@ fn the_send_bar_pauses_a_running_block() {
     assert_eq!(typed(&remotes, 0), b"");
     let state = harness.state().tabs[0].view.lines.state();
     assert_eq!(state, Some(&linesender::State::Paused));
+}
+
+/// With an empty pane in front nothing on screen says where a line would go.
+#[test]
+fn an_empty_pane_takes_nothing_from_the_bars() {
+    let (mut harness, remotes) = workspace(&[("core", "production")]);
+    let hint = |harness: &Harness<'static, Workspace>| {
+        let field = harness.get_by_label(BAR);
+        field.accesskit_node().placeholder().map(str::to_owned)
+    };
+    let named = format!("PRODUCTION: core. {BAR}");
+    assert_eq!(hint(&harness), Some(named));
+    click(&mut harness, "Split right");
+    assert!(harness.state().panes.focused_empty());
+    assert_eq!(hint(&harness), Some("No session".to_owned()));
+    click(&mut harness, BAR);
+    type_text(&mut harness, "reload");
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert!(typed(&remotes, 0).is_empty());
 }

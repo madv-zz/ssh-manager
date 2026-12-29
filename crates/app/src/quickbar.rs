@@ -1,12 +1,12 @@
 //! Below the terminals: the stored commands as buttons, and a bar that sends
 //! one line to the session in front, and so to the ticked ones with it.
 
-use egui::{Panel, TextEdit, Ui, WidgetInfo, WidgetType};
+use egui::{Panel, RichText, TextEdit, Ui, WidgetInfo, WidgetType};
 
 use crate::lang::{Texts, fill};
 use crate::multi::Sent;
 use crate::storage::Snippet;
-use crate::workspace::Workspace;
+use crate::workspace::{PRODUCTION, Workspace};
 
 impl Workspace {
     pub(crate) fn quick_bars(&mut self, ui: &mut Ui, texts: &Texts) {
@@ -28,6 +28,10 @@ impl Workspace {
     /// A button fills the line panel; nothing reaches a host before the user
     /// sends it from there.
     fn command_bar(&mut self, ui: &mut Ui, commands: &[Snippet], texts: &Texts) {
+        // With an empty pane in front there is no tab to fill.
+        if self.panes.focused_empty() {
+            ui.disable();
+        }
         ui.horizontal_wrapped(|ui| {
             for command in commands {
                 let button = ui.small_button(&command.name);
@@ -49,9 +53,23 @@ impl Workspace {
     }
 
     fn send_bar(&mut self, ui: &mut Ui, texts: &Texts) {
-        let field = ui.add(
+        // With an empty pane in front nothing says where a line would go.
+        let target = self
+            .tabs
+            .get(self.active)
+            .filter(|_| !self.panes.focused_empty());
+        let hint = match target {
+            Some(tab) if tab.production => {
+                let named = fill(texts.production, &[&tab.title]);
+                RichText::new(format!("{named}. {}", texts.send_bar)).color(PRODUCTION)
+            }
+            Some(tab) => RichText::new(format!("{}. {}", tab.title, texts.send_bar)),
+            None => RichText::new(texts.no_session),
+        };
+        let field = ui.add_enabled(
+            target.is_some(),
             TextEdit::singleline(&mut self.sending)
-                .hint_text(texts.send_bar)
+                .hint_text(hint)
                 .desired_width(f32::INFINITY),
         );
         field.widget_info(|| WidgetInfo::labeled(WidgetType::TextEdit, true, texts.send_bar));
