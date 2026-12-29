@@ -367,9 +367,11 @@ when you click them.
 - **Lock now**, and **Audit log**, **Export** (readable text, not encrypted).
 
 The vault locks itself after 15 minutes without keys or mouse, and after the
-computer slept. On Linux only, it also locks within a few seconds after you lock
-the screen; that needs `loginctl` and a desktop that reports the lock to it. On
-Windows locking the screen is not noticed. Open sessions go on.
+computer slept: after a suspend it locks within a few seconds of waking up, not
+before going to sleep. It also locks within a few seconds after you lock the
+screen. On Linux that needs `loginctl` and a desktop that reports the lock to
+it; on Windows the program asks `tasklist` whether the lock screen is up, so
+where that is not allowed the lock is not noticed. Open sessions go on.
 
 Host patterns are separated by spaces or commas; `*` and `?` match, `!` excludes,
 `tag:pattern` matches the tag. They are compared with the host as connected to:

@@ -116,7 +116,7 @@ fn run(start: Start) -> ExitCode {
         }));
         workspace.prefs.language = environment.language;
         let wake = context.clone();
-        workspace.screen_lock = screen_lock::system(move || wake.request_repaint());
+        workspace.screen_lock = Some(screen_lock::system(move || wake.request_repaint()));
         // Until the choice can be stored it is asked at every start.
         workspace.ask_profile = true;
         // Without a data directory nothing is kept.
