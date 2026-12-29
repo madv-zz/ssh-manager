@@ -297,7 +297,8 @@ turns that off for the session.
 
 With an SSH session open, click **Files**. **Up**, **Home**, **Refresh** and
 **Open folder** move around. **Download** saves the selected file in the folder of
-**Download to folder**; **Upload** sends the **File to upload**, or drag files
+**Download to folder**; **Choose...** fills the **File to upload**, **Upload** sends it, or drag files
+(not on Wayland)
 onto the program (on a production host that is asked first). With the vault
 open, uploads, downloads, deletes and renames that were asked for are in the
 audit log, by name. Give full paths. **Rename** and **Delete** work on the server;

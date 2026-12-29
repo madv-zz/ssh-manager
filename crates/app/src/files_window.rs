@@ -14,6 +14,7 @@ use transfer::{Entry, Error, Existing, Kind, Removal, printable};
 
 use crate::date::date;
 use crate::detach::Desk;
+use crate::file_picker::{Picked, Picker};
 use crate::files::{Command, Job, Link, Opener, Reply, Transfer};
 use crate::lang::{Texts, fill};
 use crate::window::dialog;
@@ -72,6 +73,8 @@ pub struct FilesWindow {
     pub folder: String,
     /// A local file to send.
     pub source: String,
+    /// The question which file that is.
+    picker: Option<Picker>,
     renaming: Option<Renaming>,
     questions: VecDeque<Question>,
     running: Vec<Running>,
@@ -114,6 +117,7 @@ impl FilesWindow {
             selected: None,
             folder: String::new(),
             source: String::new(),
+            picker: None,
             renaming: None,
             questions: VecDeque::new(),
             running: Vec::new(),
@@ -126,7 +130,7 @@ impl FilesWindow {
 
     /// A dialog of this window is open; the keyboard is not the session's.
     pub fn asking(&self) -> bool {
-        self.renaming.is_some() || !self.questions.is_empty()
+        self.renaming.is_some() || self.picker.is_some() || !self.questions.is_empty()
     }
 
     fn send(&mut self, command: Command) {
@@ -467,12 +471,25 @@ impl FilesWindow {
             let label = ui.label(texts.files_source);
             ui.add(TextEdit::singleline(&mut self.source).desired_width(300.0))
                 .labelled_by(label.id);
+            if ui.button(texts.files_choose).clicked() {
+                self.picker = Some(Picker::home());
+            }
             if ui.button(texts.files_upload).clicked() && !self.source.is_empty() {
                 let source = PathBuf::from(self.source.trim());
                 self.upload(source, self.directory.clone(), texts);
             }
         });
-        ui.label(texts.files_drop_hint);
+        // The window library takes no dropped files on Wayland.
+        if std::env::var_os("WAYLAND_DISPLAY").is_none() {
+            ui.label(texts.files_drop_hint);
+        }
+        if let Some(picker) = self.picker.take() {
+            match picker.show(ui, texts) {
+                Picked::Open(picker) => self.picker = Some(picker),
+                Picked::Chosen(path) => self.source = path.display().to_string(),
+                Picked::Nothing => {}
+            }
+        }
     }
 
     fn progress(&mut self, ui: &mut Ui, texts: &Texts) {

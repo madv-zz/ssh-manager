@@ -21,6 +21,7 @@ mod desktop_keys;
 mod desktop_link;
 pub mod detach;
 pub mod exception_offer;
+pub mod file_picker;
 pub mod files;
 pub mod files_window;
 pub mod gate;

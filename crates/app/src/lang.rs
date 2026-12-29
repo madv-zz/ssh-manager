@@ -271,6 +271,8 @@ texts! {
     files_new_name: "New name", "Nieuwe naam";
     files_folder: "Download to folder", "Downloaden naar map";
     files_source: "File to upload", "Te uploaden bestand";
+    files_choose: "Choose...", "Kiezen...";
+    files_choose_title: "Choose a file to upload", "Kies een bestand om te uploaden";
     files_drop_title: "Upload to production?", "Naar productie uploaden?";
     files_drop_production: "These files will be uploaded to {}, into {}:", "Deze bestanden worden naar {} geüpload, in {}:";
     files_drop_hint: "Or drag files onto this program to upload them here.", "Of sleep bestanden op dit programma om ze hierheen te uploaden.";
