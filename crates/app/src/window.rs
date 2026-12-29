@@ -363,7 +363,9 @@ impl View {
             || self.tunnels.asking()
             || self.files.as_ref().is_some_and(|files| files.asking())
         {
-        } else if self.pointer.has_keys || self.search.is_some() {
+        } else if !self.blocked && (self.pointer.has_keys || self.search.is_some()) {
+            // Not while a window of the program is in front: what is typed
+            // there must not reach the server.
             self.keyboard(ui);
         }
     }
