@@ -94,6 +94,13 @@ Run by hand in QEMU/KVM, 29-12-2026.
   the program (a build of 28-12-2026) draws its window. An older processor
   model was not tried: Windows 11 asks for more than it has.
 
+## Typing while output scrolls (step 5C.4)
+
+`dev/speed.sh`, 29-12-2026, 1920x1080, five sessions, about 100 full lines per
+second above the typed line, load 4 to 8: key to glyph median 20.1 ms, 95%
+29.5 ms (limit 20 ms), 53 ms of processor time per key, which includes drawing
+the scrolling output. Without the output, in the same run: 17.0 and 21.8 ms.
+
 ## Open
 
 - Speed on a real old processor. A 1920x1080 window is very likely to miss

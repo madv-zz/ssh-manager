@@ -140,10 +140,41 @@ def type_line(text):
     pause(1)
 
 
-def latency(label, count=200):
+# Runs on the server: text scrolls above the last line, and every key shows
+# on that line, so that the echo can be seen while the rest moves.
+SCROLL = """
+import os, select, termios, tty
+rows, columns = os.get_terminal_size().lines, os.get_terminal_size().columns
+old = termios.tcgetattr(0)
+tty.setraw(0)
+os.write(1, f"\\033[2J\\033[1;{rows - 2}r\\033[?25l".encode())
+typed, moving, number = 0, False, 0
+try:
+    while True:
+        if select.select([0], [], [], 0.01 if moving else None)[0]:
+            key = os.read(0, 1)
+            if key == b"q":
+                break
+            if key == b"s":
+                moving = True
+                continue
+            typed = typed % 40 + 1
+            os.write(1, f"\\033[{rows};1H\\033[2K{'x' * typed}".encode())
+        if moving:
+            number += 1
+            line = f"{number} " + "abcdefghij " * (columns // 11 - 1)
+            os.write(1, f"\\033[{rows - 2};1H\\n{line}".encode())
+finally:
+    os.write(1, b"\\033[r\\033[?25h\\033[2J")
+    termios.tcsetattr(0, termios.TCSADRAIN, old)
+"""
+
+
+def latency(label, count=200, clear=True):
     """Key press until the echoed character is on the screen, through ssh."""
-    xdo("key", "ctrl+u")
-    pause(1)
+    if clear:
+        xdo("key", "ctrl+u")
+        pause(1)
     before = grab(0, 0, WIDTH, HEIGHT)
     key(ord("x"))
     pause(1)
@@ -155,10 +186,20 @@ def latency(label, count=200):
         shot("latency-failed")
         raise RuntimeError("a key press changed nothing")
     top, height = rows[0], rows[-1] - rows[0] + 1
+    if not clear:
+        # Start the output, and check that only the rest of the window moves.
+        key(ord("s"))
+        pause(1)
+        still = grab(0, top, WIDTH, height)
+        whole = grab(0, 0, WIDTH, HEIGHT)
+        pause(0.5)
+        if grab(0, top, WIDTH, height) != still or grab(0, 0, WIDTH, HEIGHT) == whole:
+            shot("latency-failed")
+            raise RuntimeError("the output does not scroll above the typed line")
     times = []
     used = ticks(APP)
     for number in range(count):
-        if number % 40 == 0:
+        if clear and number % 40 == 0:
             xdo("key", "ctrl+u")
             pause(0.5)
         old = grab(0, top, WIDTH, height)
@@ -172,7 +213,8 @@ def latency(label, count=200):
         time.sleep(0.03 * PACE + (number % 7) * 0.003)
     # Includes the few ctrl+u presses in between.
     used = (ticks(APP) - used) * 1000 / os.sysconf("SC_CLK_TCK") / count
-    xdo("key", "ctrl+u")
+    if clear:
+        xdo("key", "ctrl+u")
     times.sort()
     print(f"key to glyph, {label}: median {statistics.median(times):.1f} ms, "
           f"95% {times[int(count * 0.95) - 1]:.1f} ms, max {times[-1]:.1f} ms "
@@ -272,6 +314,13 @@ def main():
         shot("3-scrollback")
         print(f"memory, 5 sessions with {LINES} lines each, scrollback {SCROLLBACK or 'default'}: {memory(app.pid)}")
         latency("5 sessions, full screen of text")
+        with open(f"{temp}/scroll.py", "w") as script:
+            script.write(SCROLL)
+        type_line(f"clear; python3 -I {temp}/scroll.py")
+        pause(2)
+        latency("5 sessions, output scrolling", clear=False)
+        shot("4-scrolling")
+        key(ord("q"))
         print(f"load of the whole machine at the end {os.getloadavg()[0]:.1f}")
     finally:
         for process in [app, *servers]:
