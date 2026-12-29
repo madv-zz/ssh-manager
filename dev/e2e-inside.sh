@@ -28,6 +28,9 @@ shot() { xwd -root -silent | convert xwd:- -crop 1100x640+0+0 "target/e2e/$1.png
 type_line() { xdotool type --delay 30 "$1"; xdotool key Return; sleep 1; }
 
 sleep 4
+# The desktop groups the windows by this name.
+[ -n "$(xdotool search --class '^ssh-manager$')" ] || { echo 'no window class' >&2; exit 1; }
+echo 'window class: ssh-manager'
 # Without a window manager the window has to be given the keyboard.
 xdotool windowfocus "$(xdotool search --name ssh-manager | head -1)"
 sleep 1
@@ -72,6 +75,15 @@ xdotool mousemove 175 38 click 1
 sleep 3
 echo "windows: $(xdotool search --onlyvisible --name 'ssh-manager|updates' | wc -l)"
 shot 5-tool-window
+# Ctrl+Q in a tool window closes that window, not the program.
+xdotool windowfocus "$(xdotool search --onlyvisible --name updates | head -1)"
+sleep 1
+xdotool key ctrl+q
+sleep 2
+[ -z "$(xdotool search --onlyvisible --name updates)" ] || { echo 'the tool window stayed' >&2; exit 1; }
+kill -0 "$app" || { echo 'the program closed' >&2; exit 1; }
+echo 'tool window closed by its own command: yes'
+xdotool windowfocus "$(xdotool search --name ssh-manager | head -1)"
 sleep 1
 ticks() { awk '{print $14+$15}' "/proc/$app/stat"; }
 before=$(ticks); sleep 10
