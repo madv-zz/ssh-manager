@@ -271,3 +271,48 @@ fn a_program_window_keeps_the_keys_from_the_server() {
     harness.run_steps(3);
     assert!(remotes.borrow_mut()[0].typed.try_recv().is_err());
 }
+
+/// Names, and the buttons that close them, stay on one row when the row wraps.
+#[test]
+fn a_wrapped_tab_stays_in_one_piece() {
+    let (mut harness, _remotes) = workspace();
+    let names: Vec<String> = (0..9).map(|n| format!("router-number-{n}")).collect();
+    for name in &names {
+        harness.state_mut().open(target(name), "");
+    }
+    harness.run_steps(5);
+    harness.get_by_label("Split right").click();
+    harness.run_steps(5);
+    let closes: Vec<_> = harness.query_all_by_label("x").map(|n| n.rect()).collect();
+    for name in &names {
+        // The active name is shown elsewhere too: one of them has its x
+        // right beside it.
+        let beside = harness
+            .query_all_by_label(name)
+            .map(|n| n.rect())
+            .any(|tab| {
+                closes.iter().any(|close| {
+                    (tab.center().y - close.center().y).abs() < 4.0
+                        && (0.0..30.0).contains(&(close.left() - tab.right()))
+                })
+            });
+        assert!(beside, "{name} is apart from its close button");
+    }
+    let ticks: Vec<_> = harness
+        .query_all_by_role(egui::accesskit::Role::CheckBox)
+        .map(|n| n.rect())
+        .collect();
+    for name in &names {
+        let ticked = harness
+            .query_all_by_label(name)
+            .map(|n| n.rect())
+            .any(|tab| {
+                ticks.iter().any(|tick| {
+                    (tab.center().y - tick.center().y).abs() < 4.0
+                        && (0.0..45.0).contains(&(tab.left() - tick.right()))
+                })
+            });
+        assert!(ticked, "{name} is apart from its tick box");
+    }
+    assert_eq!(closes.len(), names.len());
+}

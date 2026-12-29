@@ -1195,6 +1195,24 @@ pub(crate) fn tab_row(
         if tab.production {
             title = title.color(Color32::WHITE).background_color(PRODUCTION);
         }
+        // A tab stays in one piece: a row that is too full ends before it.
+        let font = egui::TextStyle::Button.resolve(ui.style());
+        let name = ui
+            .painter()
+            .layout_no_wrap(title.text().to_owned(), font, Color32::PLACEHOLDER);
+        let spacing = ui.spacing();
+        let boxed = if several {
+            spacing.icon_width + spacing.item_spacing.x
+        } else {
+            0.0
+        };
+        // The dot, the close button, the line after it and the room between.
+        let rest = 9.0 + 4.0 * spacing.button_padding.x + 24.0 + 3.0 * spacing.item_spacing.x;
+        let width = boxed + name.size().x + rest;
+        let started = ui.cursor().left() > ui.max_rect().left() + 1.0;
+        if started && ui.available_size_before_wrap().x < width {
+            ui.end_row();
+        }
         if several {
             multi::tick_box(ui, tab, texts);
         }
