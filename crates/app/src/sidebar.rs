@@ -449,8 +449,11 @@ impl Sidebar {
             let pick = |title: &str, names: &[String]| -> Vec<Line> {
                 let found: Vec<Line> = names
                     .iter()
-                    .filter_map(|name| self.hosts.iter().position(|h| &h.name == name))
-                    .map(Line::Host)
+                    // Every host of that name: the first could be another machine.
+                    .flat_map(|name| {
+                        let hosts = self.hosts.iter().enumerate();
+                        hosts.filter_map(move |(at, h)| (&h.name == name).then_some(Line::Host(at)))
+                    })
                     .collect();
                 let title = (!found.is_empty()).then(|| Line::Group(title.to_owned()));
                 title.into_iter().chain(found).collect()
@@ -522,7 +525,17 @@ impl Sidebar {
                                     self.toggled = Some(host.name.clone());
                                 }
                                 icons::show(ui, device(&host.tag, &host.address));
-                                let mut name = egui::RichText::new(&host.name);
+                                // With the address when the name alone does not
+                                // say which machine.
+                                let twice = self
+                                    .hosts
+                                    .iter()
+                                    .any(|h| h.name == host.name && h.address != host.address);
+                                let mut name = egui::RichText::new(if twice {
+                                    format!("{} ({})", host.name, host.address)
+                                } else {
+                                    host.name.clone()
+                                });
                                 if host.is_production() {
                                     name = name
                                         .color(egui::Color32::WHITE)
