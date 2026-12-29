@@ -73,6 +73,8 @@ impl Workspace {
             .collect::<String>()
             .into_bytes();
         bytes.push(b'\r');
+        // Typing by hand and sending lines do not mix.
+        view.lines.pause();
         view.repeat(Sent::Typed(bytes.clone()));
         view.send(bytes);
     }

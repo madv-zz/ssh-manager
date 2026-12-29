@@ -253,3 +253,27 @@ fn a_new_session_has_been_sent_nothing() {
     assert_eq!(lines.rest(), "system-view\nquit\n");
     assert_eq!(lines.next, 0);
 }
+
+const BAR: &str = "Type a line and press Enter: sent to this tab and the ticked ones";
+
+/// Typing by hand and sending lines do not mix, also from the send bar.
+#[test]
+fn the_send_bar_pauses_a_running_block() {
+    let (mut harness, remotes) = workspace(&[("alpha", "vrp")]);
+    let lines = &mut harness.state_mut().tabs[0].view.lines;
+    lines.load("display one\ndisplay two\n");
+    harness.run();
+    harness.run();
+    click(&mut harness, "Send all");
+    assert_eq!(typed(&remotes, 0), b"display one\r");
+    click(&mut harness, BAR);
+    type_text(&mut harness, "quit");
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(typed(&remotes, 0), b"quit\r");
+    says(&remotes, 0, "display one\r\nok\r\n<sw1>");
+    harness.run_steps(3);
+    assert_eq!(typed(&remotes, 0), b"");
+    let state = harness.state().tabs[0].view.lines.state();
+    assert_eq!(state, Some(&linesender::State::Paused));
+}
