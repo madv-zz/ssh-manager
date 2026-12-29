@@ -36,6 +36,10 @@ pub struct LinePanel {
     pub skipped: Vec<bool>,
     /// The text field of the panel, as last drawn.
     editor: Option<Id>,
+    /// Where its cursor was last seen, in characters.
+    cursor: usize,
+    /// Put the cursor at the start of line `next` before the next frame.
+    place: bool,
     /// This terminal has the keyboard.
     pub focused: bool,
     /// Other sessions follow this panel; sending all has to be confirmed.
@@ -64,6 +68,8 @@ impl Default for LinePanel {
             next: 0,
             skipped: Vec::new(),
             editor: None,
+            cursor: 0,
+            place: false,
             focused: true,
             group: false,
             asked: Vec::new(),
@@ -82,6 +88,7 @@ impl LinePanel {
         self.open = true;
         self.text = block.replace("\r\n", "\n");
         self.next = 0;
+        self.place = true;
         self.skipped.clear();
         self.run = None;
         self.ids = self.text.lines().map(|_| fresh()).collect();
@@ -299,6 +306,7 @@ impl LinePanel {
         }
         self.ids.remove(number);
         self.next = number;
+        self.place = true;
         self.run = None;
         Some(single)
     }
@@ -394,6 +402,22 @@ impl LinePanel {
                 let paste = |event: &Event| matches!(event, Event::Paste(_));
                 i.events.iter().any(paste)
             });
+            if self.place
+                && let Some(id) = self.editor
+                && let Some(mut state) = TextEdit::load_state(ui.ctx(), id)
+            {
+                let at = self
+                    .text
+                    .split_inclusive('\n')
+                    .take(self.next)
+                    .map(|line| line.chars().count())
+                    .sum();
+                let cursor = egui::text::CCursorRange::one(egui::text::CCursor::new(at));
+                state.cursor.set_char_range(Some(cursor));
+                state.store(ui.ctx(), id);
+                self.cursor = at;
+                self.place = false;
+            }
             let output = TextEdit::multiline(&mut self.text)
                 .code_editor()
                 .desired_width(f32::INFINITY)
@@ -405,18 +429,21 @@ impl LinePanel {
             if output.response.changed() {
                 self.edited(&before, pasted);
             }
-            // A click or an arrow key chooses the line to send next.
-            if (output.response.clicked() || output.response.changed())
-                && let Some(range) = output.cursor_range
-            {
+            // A click, typing or an arrow key chooses the line to send next: the
+            // one the cursor is on.
+            if let Some(range) = output.cursor_range {
                 let at = range.primary.index;
-                // A pasted block is sent from its first line.
-                self.next = if pasted {
-                    0
-                } else {
-                    self.text.chars().take(at).filter(|&c| c == '\n').count()
-                };
-                self.run = None;
+                if pasted && output.response.changed() {
+                    // A pasted block is sent from its first line.
+                    self.next = 0;
+                    self.place = true;
+                    self.run = None;
+                    ui.ctx().request_repaint();
+                } else if at != self.cursor || output.response.clicked() {
+                    self.next = self.text.chars().take(at).filter(|&c| c == '\n').count();
+                    self.cursor = at;
+                    self.run = None;
+                }
             }
             // A wrapped line has one box, at its first row.
             let count = self.text.lines().count();

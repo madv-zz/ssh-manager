@@ -294,6 +294,36 @@ fn enter_sends_a_line_and_takes_it_out() {
     assert_eq!(harness.state().lines.text, "\n");
 }
 
+/// Also when the lines were typed and the arrows went back to the top.
+#[test]
+fn enter_sends_the_line_the_cursor_is_on() {
+    let (mut view, _events, mut typed) = view();
+    view.lines.load("");
+    let mut harness = harness(view);
+    harness.run();
+    harness
+        .get_by_role(egui::accesskit::Role::MultilineTextInput)
+        .focus();
+    harness.run();
+    for (number, line) in ["one", "two", "three"].into_iter().enumerate() {
+        if number > 0 {
+            harness.key_press_modifiers(Modifiers::SHIFT, Key::Enter);
+        }
+        harness.event(egui::Event::Text(line.to_owned()));
+        harness.run();
+    }
+    harness.key_press(Key::ArrowUp);
+    harness.run();
+    harness.key_press(Key::ArrowUp);
+    harness.run();
+    for (sent, left) in [("one\r", "two\nthree"), ("two\r", "three")] {
+        harness.key_press(Key::Enter);
+        harness.run();
+        assert_eq!(drain(&mut typed), sent);
+        assert_eq!(harness.state().lines.text, left);
+    }
+}
+
 /// Typing by hand pauses, and a lost connection stops for good.
 #[test]
 fn typing_or_losing_the_connection_holds_the_lines() {
