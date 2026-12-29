@@ -22,6 +22,11 @@ struct Remote {
 type Remotes = Rc<RefCell<Vec<Remote>>>;
 
 fn workspace() -> (Harness<'static, Workspace>, Remotes) {
+    stepping(0.25)
+}
+
+/// With this many seconds between two frames.
+fn stepping(seconds: f32) -> (Harness<'static, Workspace>, Remotes) {
     let remotes = Remotes::default();
     let made = remotes.clone();
     let workspace = Workspace::new(Box::new(move |target: &Target, _| {
@@ -43,6 +48,7 @@ fn workspace() -> (Harness<'static, Workspace>, Remotes) {
     }));
     let harness = Harness::builder()
         .with_size(egui::vec2(900.0, 500.0))
+        .with_step_dt(seconds)
         .build_ui_state(|ui, w: &mut Workspace| w.ui(ui), workspace);
     (harness, remotes)
 }
@@ -339,4 +345,37 @@ fn a_password_question_can_be_cancelled() {
         given.try_recv(),
         Err(tokio::sync::oneshot::error::TryRecvError::Closed)
     );
+}
+
+/// One click on a host only marks it; the second one connects.
+#[test]
+fn a_host_opens_on_a_double_click() {
+    let (mut harness, remotes) = stepping(0.05);
+    harness.state_mut().sidebar.hosts = vec![host("box", "config", "", "")];
+    harness.run_steps(3);
+    let pos = harness.get_by_label("box").rect().center();
+    let press = |harness: &mut Harness<'_, Workspace>| {
+        for pressed in [true, false] {
+            harness.event(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+        }
+    };
+    harness.event(egui::Event::PointerMoved(pos));
+    press(&mut harness);
+    harness.step();
+    assert!(remotes.borrow().is_empty(), "one click connected");
+    // Long after: two clicks of their own, not a double one.
+    harness.run_steps(12);
+    press(&mut harness);
+    harness.step();
+    assert!(remotes.borrow().is_empty(), "a slow second click connected");
+    harness.run_steps(12);
+    press(&mut harness);
+    press(&mut harness);
+    harness.step();
+    assert_eq!(remotes.borrow().len(), 1);
 }

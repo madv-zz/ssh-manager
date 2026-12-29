@@ -56,7 +56,9 @@ fn click(harness: &mut Harness<'_, Workspace>, label: &str, nth: usize) {
         .get_all_by_label(label)
         .nth(nth)
         .expect("such a row")
-        .click();
+        .focus();
+    harness.run();
+    harness.key_press(egui::Key::Enter);
     harness.run();
 }
 

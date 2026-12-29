@@ -129,6 +129,15 @@ fn click(harness: &mut Harness<'_, Workspace>, label: &str) {
     harness.run();
 }
 
+/// Open a host from the list.
+fn connect(harness: &mut Harness<'_, Workspace>, label: &str) {
+    harness.run();
+    harness.get_by_label(label).focus();
+    harness.run();
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+}
+
 fn click_nth(harness: &mut Harness<'_, Workspace>, label: &str, nth: usize) {
     harness
         .get_all_by_label(label)
@@ -266,7 +275,7 @@ fn shows_every_change_first_and_keeps_the_accepted_list_offline() {
     assert_eq!(fake.requests.lock().expect("requests").len(), asked);
 
     // A click connects to the address, and the tag marks production.
-    click(&mut harness, "sw1");
+    connect(&mut harness, "sw1");
     assert_eq!(opened.borrow()[0].host, "192.0.2.1");
     assert_eq!(opened.borrow()[0].port, None);
     assert!(harness.state().tabs[0].production);
@@ -398,7 +407,7 @@ fn a_selection_needs_no_new_fetch_and_is_kept() {
     assert!(kept.include.site_group.contains("Cabinet"));
 
     // The manufacturer gives the device type.
-    click(&mut harness, "ex.abc.er1");
+    connect(&mut harness, "ex.abc.er1");
     assert_eq!(opened.borrow()[0].host, "192.0.2.1");
     assert_eq!(harness.state().tabs[0].view.lines.vendor, Vendor::Huawei);
 }

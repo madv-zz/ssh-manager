@@ -181,7 +181,9 @@ fn shows_first_stores_on_request_and_connects() {
 
     harness.state_mut().import.open = false;
     harness.run();
-    harness.get_by_label("lab switch").click();
+    harness.get_by_label("lab switch").focus();
+    harness.run();
+    harness.key_press(egui::Key::Enter);
     harness.run();
     let target = opened.borrow()[0].clone();
     assert_eq!(target.host, "switch.example.com");

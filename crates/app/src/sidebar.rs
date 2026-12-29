@@ -566,7 +566,11 @@ impl Sidebar {
                                         }
                                     });
                                 }
-                                if button.clicked() || screen {
+                                // One click only marks the line, so that nothing connects by
+                                // accident; the keyboard opens with Enter.
+                                let entered = button.has_focus()
+                                    && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                                if button.double_clicked() || entered || screen {
                                     let outside = index.checked_sub(first).and_then(|at| {
                                         let outside = self.imported.iter().chain(&self.netbox);
                                         outside.chain(&self.shared).nth(at)

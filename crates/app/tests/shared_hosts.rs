@@ -152,7 +152,10 @@ fn accepted_hosts_are_listed_and_connected_to() {
     fs::remove_file(&file).expect("remove");
     let (mut harness, opened) = workspace(&data, &password);
     assert_eq!(names(&harness), expected);
-    click(&mut harness, "beta");
+    harness.get_by_label("beta").focus();
+    harness.run();
+    harness.key_press(egui::Key::Enter);
+    harness.run();
     let target = opened.borrow().last().expect("opened").clone();
     assert_eq!(target.host, "beta.example.com");
     assert_eq!(target.user.as_deref(), Some("admin"));

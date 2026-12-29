@@ -95,7 +95,8 @@ Drie manieren:
 - Typ `gebruiker@host` in het veld linksboven en druk op Enter. Dit veld kent
   geen poort: `host:22` wordt als hostnaam gelezen. Zet de poort in je
   SSH-configuratie.
-- Klik op een host in de lijst.
+- Dubbelklik op een host in de lijst, of ga er met het toetsenbord heen en druk
+  op Enter.
 - Vanaf de opdrachtregel: `ssh-manager connect [GEBRUIKER@]HOST [-p POORT] [-i SLEUTELBESTAND]`.
 
 ### Waar hosts vandaan komen

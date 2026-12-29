@@ -243,6 +243,15 @@ fn click(harness: &mut Harness<'_, Workspace>, label: &str) {
     harness.run();
 }
 
+/// Open a host from the list, with the keyboard.
+fn connect(harness: &mut Harness<'_, Workspace>, label: &str) {
+    harness.run();
+    harness.get_by_label(label).focus();
+    harness.run();
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+}
+
 fn enter(harness: &mut Harness<'_, Workspace>, field: &str, text: &str) {
     harness
         .get_by_role_and_label(Role::TextInput, field)
@@ -335,7 +344,7 @@ fn an_imported_host_gets_its_profile_by_name_also_when_restored() {
     };
 
     let (mut harness, seen) = window(&dir.0, &password);
-    click(&mut harness, "old core");
+    connect(&mut harness, "old core");
     assert_eq!(harness.state().tabs[0].view.lines.vendor, Vendor::Juniper);
     assert_eq!(seen.borrow()[0].1, shown);
     assert_eq!(seen.borrow()[0].0.len(), 1);
@@ -422,9 +431,11 @@ fn a_shared_list_says_which_profile_it_picks_and_does_not_outdo_its_device() {
     harness.run();
 
     for (name, vendor) in [("sw-1", Vendor::Cisco), ("router", Vendor::Huawei)] {
-        click(&mut harness, name);
+        connect(&mut harness, name);
         let state = harness.state();
         assert_eq!(state.tabs[state.active].view.lines.vendor, vendor, "{name}");
+        // Closed again, so that no terminal holds the keyboard.
+        click(&mut harness, "x");
     }
 }
 

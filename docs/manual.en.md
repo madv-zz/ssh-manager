@@ -91,7 +91,8 @@ Three ways:
 - Type `user@host` in the field at the top left and press Enter. This field takes
   no port: `host:22` would be read as a host name. Set the port in your SSH
   configuration.
-- Click a host in the list.
+- Double-click a host in the list, or move to it with the keyboard and press
+  Enter.
 - From a terminal: `ssh-manager connect [USER@]HOST [-p PORT] [-i KEYFILE]`.
 
 ### Where hosts come from

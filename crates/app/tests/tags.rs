@@ -141,7 +141,9 @@ fn an_imported_host_takes_the_tag_also_when_restored() {
     let dir = Dir::new("imported");
     let password = vault(&dir.0);
     let mut harness = window(&dir.0, &password);
-    harness.get_by_label("old core").click();
+    harness.get_by_label("old core").focus();
+    harness.run();
+    harness.key_press(egui::Key::Enter);
     harness.run();
     check(&harness, 0);
     assert_eq!(logs(&dir.0), 1, "session log");
