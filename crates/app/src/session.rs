@@ -331,33 +331,9 @@ async fn connect_with_forwards(
 ) -> Result<(Vec<Connection>, Vec<Configured>), String> {
     let texts = environment.language.texts();
     let plan = approved_plan(target, environment, report).await?;
-    if !plan.unused.is_empty() {
-        let names: String = plan
-            .unused
-            .join(", ")
-            .chars()
-            .filter(|c| !c.is_control())
-            .collect();
-        let text = format!("\x1b[2m{}\x1b[0m\r\n", fill(texts.not_used, &[&names]));
-        report.send(Event::Output(text.into_bytes())).await;
-    }
     // The earlier connections carry the later ones and have to stay.
     let mut chain: Vec<Connection> = Vec::new();
     for (index, hop) in plan.hops.iter().enumerate() {
-        if !hop.needs_exception.is_empty() {
-            let name: String = hop.name.chars().filter(|c| !c.is_control()).collect();
-            let text = fill(
-                texts.needs_exception,
-                &[&name, &hop.needs_exception.join(", ")],
-            );
-            let text = format!("\x1b[33m{text}\x1b[0m\r\n");
-            report.send(Event::Output(text.into_bytes())).await;
-            let offer = Event::NeedsException {
-                host: hop.name.clone(),
-                algorithms: hop.needs_exception.clone(),
-            };
-            report.send(offer).await;
-        }
         let (check, refusal) = host_check(hop, report, texts);
         let mut security = ssh::Options::from(hop.security.clone());
         security.keepalive = hop.keepalive;
@@ -376,11 +352,44 @@ async fn connect_with_forwards(
             };
             report.send(offer).await;
         }
-        let mut connection = opened.map_err(|error| explain(&hop.name, error, &refusal, texts))?;
-        login(&mut connection, hop, report, texts).await?;
-        chain.push(connection);
+        let connected = match opened {
+            Ok(mut connection) => login(&mut connection, hop, report, texts)
+                .await
+                .map(|()| connection),
+            Err(error) => Err(explain(&hop.name, error, &refusal, texts)),
+        };
+        match connected {
+            Ok(connection) => chain.push(connection),
+            Err(why) => {
+                // What was left out only matters when it did not work.
+                left_out(&plan.unused, hop, report, texts).await;
+                return Err(why);
+            }
+        }
     }
     Ok((chain, plan.forwards))
+}
+
+/// Say what of the configuration was not used, and offer the exception.
+async fn left_out(unused: &[String], hop: &Hop, report: &Report, texts: &Texts) {
+    let show = |text: String| {
+        let text: String = text.chars().filter(|c| !c.is_control()).collect();
+        Event::Output(format!("\x1b[33m{text}\x1b[0m\r\n").into_bytes())
+    };
+    if !unused.is_empty() {
+        let text = fill(texts.not_used, &[&unused.join(", ")]);
+        report.send(show(text)).await;
+    }
+    if !hop.needs_exception.is_empty() {
+        let algorithms = hop.needs_exception.join(", ");
+        let text = fill(texts.needs_exception, &[&hop.name, &algorithms]);
+        report.send(show(text)).await;
+        let offer = Event::NeedsException {
+            host: hop.name.clone(),
+            algorithms: hop.needs_exception.clone(),
+        };
+        report.send(offer).await;
+    }
 }
 
 /// Ask about every command the configuration wants to run, one by one.

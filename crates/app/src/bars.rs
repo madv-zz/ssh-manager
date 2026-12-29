@@ -1,12 +1,18 @@
 //! The bars around the sessions: menu, toolbar and status.
 
-use egui::{MenuBar, Panel, ThemePreference, Ui, ViewportCommand};
+use egui::{MenuBar, Panel, Popup, ThemePreference, Ui, ViewportCommand};
 
 use crate::files_window::FilesWindow;
 use crate::icons::{self, Icon};
 use crate::lang::{Texts, fill};
 use crate::prefs::{Language, Profile, Scrollback, TextSize};
 use crate::workspace::Workspace;
+
+/// A menu that opens from an icon with its name under it.
+fn menu(ui: &mut Ui, icon: Icon, label: &str, contents: impl FnOnce(&mut Ui)) {
+    let response = icons::button(ui, icon, label, false);
+    Popup::menu(&response).show(contents);
+}
 
 impl Workspace {
     /// The menu and the toolbar at the top, the status at the bottom.
@@ -20,7 +26,7 @@ impl Workspace {
 
     fn menu(&mut self, ui: &mut Ui, texts: &Texts) {
         MenuBar::new().ui(ui, |ui| {
-            ui.menu_button(texts.menu_file, |ui| {
+            menu(ui, Icon::Files, texts.menu_file, |ui| {
                 if ui.button(texts.new_connection).clicked() {
                     self.sidebar.focus_quick = true;
                 }
@@ -31,9 +37,11 @@ impl Workspace {
                     ui.ctx().send_viewport_cmd(ViewportCommand::Close);
                 }
             });
-            ui.menu_button(texts.menu_view, |ui| self.view_menu(ui, texts));
-            ui.menu_button(texts.menu_tools, |ui| self.settings(ui));
-            ui.menu_button(texts.menu_help, |ui| {
+            menu(ui, Icon::Screen, texts.menu_view, |ui| {
+                self.view_menu(ui, texts)
+            });
+            menu(ui, Icon::Tools, texts.menu_tools, |ui| self.settings(ui));
+            menu(ui, Icon::Help, texts.menu_help, |ui| {
                 if ui.button(texts.updates).clicked() {
                     self.updates.open = true;
                 }

@@ -340,10 +340,11 @@ fn dropping_a_session_disconnects() {
     }
 }
 
-/// 1C.8: what is not applied is said, by name.
+/// 1C.8: what is not applied is said, by name, when connecting fails: here the
+/// server has nothing the program offers.
 #[test]
 fn says_which_options_are_not_used() {
-    let server = Server::start("", ("ed25519", 0));
+    let server = Server::start("KexAlgorithms diffie-hellman-group14-sha1", ("ed25519", 0));
     let environment = home(&server, &(block("box", &server) + " ForwardAgent yes\n"));
     known(&environment, &[&server]);
     let mut session = start("box", &environment);
