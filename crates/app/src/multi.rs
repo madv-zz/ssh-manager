@@ -117,7 +117,12 @@ impl Multi {
         let ask = group.iter().any(|&i| tabs[i].production)
             && !group.iter().all(|&i| tabs[i].view.multi.confirmed);
         if ask || self.lines_asked {
-            tabs.iter_mut().for_each(|t| t.view.multi.blocked = true);
+            // What the send bar just sent went before this question: it does
+            // not go on to the others.
+            for tab in tabs.iter_mut() {
+                tab.view.multi.blocked = true;
+                tab.view.multi.sent.clear();
+            }
         }
         if group.contains(&active) {
             let hosts = names(tabs, &group);

@@ -320,3 +320,34 @@ fn ctrl_enter_in_the_send_bar_sends_no_panel_line() {
     harness.run();
     assert_eq!(typed(&remotes, 0), b"reload\r");
 }
+
+/// A host ticked in the same frame as the Enter is not yet confirmed.
+#[test]
+fn a_line_from_the_bar_waits_for_the_confirmation() {
+    let (mut harness, remotes) = workspace(&[("alpha", ""), ("beta", ""), ("core", "production")]);
+    click(&mut harness, "alpha");
+    click(&mut harness, "Send to alpha too");
+    click(&mut harness, "Send to beta too");
+    click(&mut harness, BAR);
+    type_text(&mut harness, "reload");
+    let at = harness.get_by_label("Send to core too").rect().center();
+    let button = |pressed| Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    let enter = Event::Key {
+        key: Key::Enter,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    };
+    let events = [enter, Event::PointerMoved(at), button(true), button(false)];
+    harness.input_mut().events.extend(events);
+    harness.run();
+    harness.get_by_label("Send to several hosts?");
+    assert_eq!(typed(&remotes, 0), b"reload\r");
+    assert!(typed(&remotes, 1).is_empty() && typed(&remotes, 2).is_empty());
+}
