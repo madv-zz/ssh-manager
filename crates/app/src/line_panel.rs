@@ -1,5 +1,7 @@
 //! The panel for sending lines one at a time.
 
+use std::collections::HashSet;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use egui::{
@@ -38,6 +40,13 @@ pub struct LinePanel {
     pub group: bool,
     pub asked: Vec<Asked>,
     run: Option<LineSender>,
+    /// A number for every line, new when its text changes, unique among all
+    /// panels.
+    ids: Vec<u64>,
+    /// The numbers of the lines this session has been sent.
+    sent: HashSet<u64>,
+    /// Lines that were removed, to know them again after an undo.
+    gone: Vec<(String, u64)>,
 }
 
 impl Default for LinePanel {
@@ -54,6 +63,9 @@ impl Default for LinePanel {
             group: false,
             asked: Vec::new(),
             run: None,
+            ids: Vec::new(),
+            sent: HashSet::new(),
+            gone: Vec::new(),
         }
     }
 }
@@ -66,6 +78,28 @@ impl LinePanel {
         self.next = 0;
         self.skipped.clear();
         self.run = None;
+        self.ids = self.text.lines().map(|_| fresh()).collect();
+        self.sent.clear();
+        self.gone.clear();
+    }
+
+    /// Keep ticks and what was sent with their lines after an edit.
+    fn edited(&mut self, before: &str) {
+        self.skipped = realign(before, &self.text, &self.skipped);
+        let old: Vec<&str> = before.lines().collect();
+        let new: Vec<&str> = self.text.lines().collect();
+        let (head, tail) = unchanged(&old, &new);
+        self.ids.resize_with(old.len(), fresh);
+        for number in head..old.len() - tail {
+            self.gone.push((old[number].to_owned(), self.ids[number]));
+        }
+        let mut ids = self.ids[..head].to_vec();
+        for line in &new[head..new.len() - tail] {
+            let known = self.gone.iter().rposition(|(gone, _)| gone == line);
+            ids.push(known.map_or_else(fresh, |at| self.gone.swap_remove(at).1));
+        }
+        ids.extend_from_slice(&self.ids[old.len() - tail..]);
+        self.ids = ids;
     }
 
     /// A run that can still send something.
@@ -79,14 +113,19 @@ impl LinePanel {
 
     /// The lines that sending all would send.
     pub fn rest(&self) -> String {
-        // Lines already sent one by one are not sent again.
+        // Lines already sent are not sent again; the cursor plays no part.
         self.text
             .lines()
             .enumerate()
-            .skip(self.next)
-            .filter(|&(number, _)| self.sends(number))
+            .filter(|&(number, _)| self.sends(number) && !self.was_sent(number))
             .map(|(_, line)| format!("{line}\n"))
             .collect()
+    }
+
+    fn was_sent(&self, number: usize) -> bool {
+        self.ids
+            .get(number)
+            .is_some_and(|id| self.sent.contains(id))
     }
 
     fn sends(&self, number: usize) -> bool {
@@ -179,6 +218,7 @@ impl LinePanel {
             .into_bytes();
         bytes.push(b'\r');
         self.next = number + 1;
+        self.sent.extend(self.ids.get(number));
         Some(bytes)
     }
 
@@ -223,7 +263,7 @@ impl LinePanel {
                     }
                 }
                 _ => {
-                    let left = self.upcoming().is_some();
+                    let left = !self.rest().is_empty();
                     if ui
                         .add_enabled(live && left, egui::Button::new(texts.send_all))
                         .clicked()
@@ -261,7 +301,7 @@ impl LinePanel {
                 .interactive(!running)
                 .show(ui);
             if output.response.changed() {
-                self.skipped = realign(&before, &self.text, &self.skipped);
+                self.edited(&before);
             }
             // A click or an arrow key chooses the line to send next.
             if (output.response.clicked() || output.response.changed())
@@ -337,13 +377,7 @@ fn realign(before: &str, after: &str, skipped: &[bool]) -> Vec<bool> {
     let old: Vec<&str> = before.lines().collect();
     let new: Vec<&str> = after.lines().collect();
     let flag = |number: usize| skipped.get(number).copied().unwrap_or(false);
-    let head = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
-    let tail = old[head..]
-        .iter()
-        .rev()
-        .zip(new[head..].iter().rev())
-        .take_while(|(a, b)| a == b)
-        .count();
+    let (head, tail) = unchanged(&old, &new);
     (0..new.len())
         .map(|number| {
             if number < head {
@@ -356,6 +390,23 @@ fn realign(before: &str, after: &str, skipped: &[bool]) -> Vec<bool> {
             }
         })
         .collect()
+}
+
+/// How many lines at the start and at the end an edit left as they were.
+fn unchanged(old: &[&str], new: &[&str]) -> (usize, usize) {
+    let head = old.iter().zip(new).take_while(|(a, b)| a == b).count();
+    let tail = old[head..]
+        .iter()
+        .rev()
+        .zip(new[head..].iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    (head, tail)
+}
+
+fn fresh() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
 fn vendor_name(vendor: Vendor, texts: &Texts) -> &'static str {
@@ -391,6 +442,18 @@ mod tests {
         assert_eq!(panel.rest(), "b\n");
         assert_eq!(panel.step(), Some(b"b\r".to_vec()));
         assert_eq!(panel.step(), None);
+    }
+
+    #[test]
+    fn the_cursor_does_not_cut_what_send_all_sends() {
+        let mut panel = LinePanel::default();
+        panel.load("a\nb\nc\n");
+        // Where editing or a click leaves it: on the last line.
+        panel.next = 2;
+        assert_eq!(panel.rest(), "a\nb\nc\n");
+        assert_eq!(panel.step(), Some(b"c\r".to_vec()));
+        // One sent by hand is not sent again.
+        assert_eq!(panel.rest(), "a\nb\n");
     }
 
     #[test]
