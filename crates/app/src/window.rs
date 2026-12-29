@@ -15,14 +15,13 @@ use crate::lang::{Texts, fill};
 use crate::line_panel::LinePanel;
 use crate::logging::SessionLog;
 use crate::multi::{Member, Sent};
-use crate::prefs::Prefs;
+use crate::prefs::{Prefs, Scrollback};
 use crate::session::{Event, Session};
 use crate::storage::Exception;
 use crate::storage::{Data, StoredPassword};
 use crate::tunnel_window::Tunnels;
 use crate::{mouse, view};
 
-pub const SCROLLBACK: usize = 10_000;
 /// Output handled per frame, so that the window keeps reacting during a flood.
 const PER_FRAME: usize = 256 * 1024;
 
@@ -140,7 +139,7 @@ impl Default for View {
         Self {
             highlighter: None,
             log: None,
-            terminal: Terminal::new(80, 24, SCROLLBACK),
+            terminal: Terminal::new(80, 24, Scrollback::default().lines()),
             session: None,
             question: None,
             status: String::new(),
@@ -184,6 +183,8 @@ impl View {
 
     /// Handle what the session sent. Also for tabs that are not shown.
     pub fn receive(&mut self, ui: &Ui) {
+        // Before the output, so that a longer scrollback loses nothing.
+        self.terminal.set_scrollback(self.prefs.scrollback.lines());
         self.receive_events(ui);
         #[cfg(feature = "rdp")]
         if let Some(desktop) = &mut self.desktop {

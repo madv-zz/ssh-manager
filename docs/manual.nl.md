@@ -77,8 +77,9 @@ Latere starts tonen **Kluis openen**: typ het wachtwoord en klik **Openen**.
 Het venster heeft een menubalk, een werkbalk, links de hostlijst, tabbladen
 boven de terminal en een statusregel met de sessie en de grootte van de terminal.
 
-- **Beeld:** **Thema** (Systeem, Licht, Donker), **Tekstgrootte**, **Taal**,
-  **Toetsen en muis**.
+- **Beeld:** **Thema** (Systeem, Licht, Donker), **Tekstgrootte**,
+  **Terugbladeren** (1000, 5000, 10000 of 50000 regels per sessie; minder gooit de
+  oudste regels weg, meer kost meer geheugen), **Taal**, **Toetsen en muis**.
 - **Extra:** **Mijn SSH-configuratie gebruiken**, **Kies waar hosts vandaan
   komen…** en, met een kluis, **Sessielogs**, **Commando's**, **Kluis**,
   **Profielen**, **Aliassen**, **Hosts importeren**, **Gedeelde lijst…** en **NetBox**.

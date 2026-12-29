@@ -7,7 +7,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use linesender::Vendor;
 use ssh_manager::cli::Target;
-use ssh_manager::prefs::{Language, TextSize};
+use ssh_manager::prefs::{Language, Scrollback, TextSize};
 use ssh_manager::resolve::Environment;
 use ssh_manager::session::Session;
 use ssh_manager::sidebar;
@@ -104,10 +104,12 @@ fn the_choice_is_kept_and_not_asked_again() {
     prefs.set_up = true;
     prefs.ssh_config = true;
     prefs.text_size = TextSize::Large;
+    prefs.scrollback = Scrollback::Longest;
     let mut read = ssh_manager::prefs::Prefs::default();
     Appearance::of(prefs).apply(&mut read);
     assert!(read.set_up && read.ssh_config);
     assert_eq!(read.text_size, TextSize::Large);
+    assert_eq!(read.scrollback, Scrollback::Longest);
 }
 
 #[test]

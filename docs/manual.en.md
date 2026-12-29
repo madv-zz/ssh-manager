@@ -73,8 +73,9 @@ Later starts show **Open the vault**: type the password and click **Open**.
 The window has a menu, a toolbar, the host list on the left, tabs above the
 terminal and a status line with the session and the size of the terminal.
 
-- **View:** **Theme** (System, Light, Dark), **Text size**, **Language**, **Keys
-  and mouse**.
+- **View:** **Theme** (System, Light, Dark), **Text size**, **Scrollback** (1000,
+  5000, 10000 or 50000 lines per session; fewer drops the oldest lines, more takes
+  more memory), **Language**, **Keys and mouse**.
 - **Tools:** **Use my SSH configuration**, **Choose where hosts come from…** and,
   with a vault, **Session logs**, **Commands**, **Vault**, **Profiles**, **Aliases**, **Import
   hosts**, **Shared list…** and **NetBox**.

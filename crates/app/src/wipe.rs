@@ -246,7 +246,7 @@ fn name_of(path: &Path) -> &str {
 }
 
 /// Every setting `storage::Appearance` writes.
-const APPEARANCE_KEYS: [&str; 4] = ["language", "theme", "text_size", "ssh_config"];
+const APPEARANCE_KEYS: [&str; 5] = ["language", "theme", "text_size", "scrollback", "ssh_config"];
 
 /// Whether the file holds what its name says. All zeros counts: that is what
 /// an interrupted run leaves, and there is nothing to lose.

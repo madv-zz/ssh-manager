@@ -16,10 +16,15 @@ import time
 # The size of the screen and the window.
 WIDTH, HEIGHT = (int(v) for v in os.environ.get("SPEED_SIZE", "1920x1080").split("x"))
 # Where the "user@host" box is, to open a session in another tab.
-NEW_HOST = ("100", "61")
+NEW_HOST = ("100", "84")
 PORT = 2222
 EMULATOR = sys.argv[1:]
-PROGRAM = os.environ["CARGO_TARGET_DIR"] + "/dist/ssh-manager"
+# SPEED_PROGRAM measures another build, to compare two on the same machine.
+PROGRAM = os.environ.get("SPEED_PROGRAM") or os.environ["CARGO_TARGET_DIR"] + "/dist/ssh-manager"
+# The scrollback setting to measure with; the program's own when unset.
+SCROLLBACK = os.environ.get("SPEED_SCROLLBACK", "")
+# Enough output to fill it.
+LINES = max(20000, int(SCROLLBACK or 0) + 1000)
 # Emulated runs are many times slower, so wait longer between steps.
 PACE = 6 if EMULATOR else 1
 OUT = "target/speed"
@@ -198,6 +203,12 @@ def main():
                subprocess.Popen(["Xvfb", ":9", "-screen", "0", f"{WIDTH}x{HEIGHT}x24"],
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)]
     app = None
+    # Where the program looks for its appearance settings.
+    data = os.path.join(os.path.dirname(PROGRAM), "data")
+    if SCROLLBACK:
+        os.makedirs(data, exist_ok=True)
+        with open(f"{data}/appearance.toml", "w") as settings:
+            settings.write(f'scrollback = "{SCROLLBACK}"\n')
     try:
         os.environ["DISPLAY"] = ":9"
         time.sleep(1)
@@ -247,7 +258,8 @@ def main():
             ends = {f"0100007F:{port:04X}" for port in (22, PORT)}
             sessions = sum(1 for line in table
                            if line.split()[1] in ends and line.split()[3] == "01")
-        print(f"sessions on the test server: {sessions}")
+        if sessions != 5:
+            raise RuntimeError(f"{sessions} sessions instead of 5, see 2-five-sessions.png")
         print(f"memory, 5 sessions: {memory(app.pid)}")
         idle(app.pid, "5 sessions")
         latency("5 sessions")
@@ -255,16 +267,18 @@ def main():
         for _ in range(5):
             xdo("key", "ctrl+Tab")
             pause(1)
-            type_line("seq -f '%g abcdefghij abcdefghij abcdefghij abcdefghij' 1 20000")
-            pause(3)
+            type_line(f"seq -f '%g abcdefghij abcdefghij abcdefghij abcdefghij' 1 {LINES}")
+            pause(3 + LINES // 10000)
         shot("3-scrollback")
-        print(f"memory, 5 sessions with 20000 lines each: {memory(app.pid)}")
+        print(f"memory, 5 sessions with {LINES} lines each, scrollback {SCROLLBACK or 'default'}: {memory(app.pid)}")
         latency("5 sessions, full screen of text")
         print(f"load of the whole machine at the end {os.getloadavg()[0]:.1f}")
     finally:
         for process in [app, *servers]:
             if process:
                 process.kill()
+        if SCROLLBACK:
+            shutil.rmtree(data, ignore_errors=True)
         shutil.rmtree(temp, ignore_errors=True)
 
 

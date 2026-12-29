@@ -5,7 +5,7 @@ use egui::{MenuBar, Panel, ThemePreference, Ui, ViewportCommand};
 use crate::files_window::FilesWindow;
 use crate::icons::{self, Icon};
 use crate::lang::{Texts, fill};
-use crate::prefs::{Language, Profile, TextSize};
+use crate::prefs::{Language, Profile, Scrollback, TextSize};
 use crate::workspace::Workspace;
 
 impl Workspace {
@@ -59,6 +59,12 @@ impl Workspace {
         ui.menu_button(texts.text_size, |ui| {
             for size in TextSize::ALL {
                 ui.radio_value(&mut self.prefs.text_size, size, size.name(texts));
+            }
+        });
+        ui.menu_button(texts.scrollback, |ui| {
+            for choice in Scrollback::ALL {
+                let name = fill(texts.scrollback_lines, &[choice.code()]);
+                ui.radio_value(&mut self.prefs.scrollback, choice, name);
             }
         });
         ui.menu_button(texts.language, |ui| {

@@ -60,6 +60,22 @@ fn keeps_no_more_scrollback_than_asked() {
 }
 
 #[test]
+fn the_scrollback_can_be_changed() {
+    let mut terminal = Terminal::new(20, 4, 50);
+    let lines = |terminal: &mut Terminal| {
+        for n in 0..500 {
+            terminal.feed(format!("{n}\r\n").as_bytes());
+        }
+        terminal.history()
+    };
+    terminal.set_scrollback(100);
+    assert_eq!(lines(&mut terminal), 100);
+    terminal.set_scrollback(10);
+    assert_eq!(terminal.history(), 10);
+    assert_eq!(terminal.row_text(0), "497");
+}
+
+#[test]
 fn held_output_is_released_after_a_deadline() {
     let mut terminal = Terminal::new(20, 2, 0);
     terminal.feed(b"\x1b[?2026hheld");

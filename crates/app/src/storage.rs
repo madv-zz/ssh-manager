@@ -15,7 +15,7 @@ use crate::date;
 use crate::imported::SavedHost;
 use crate::netbox_source::NetboxData;
 use crate::panes::SavedLayout;
-use crate::prefs::{Language, Prefs, Profile, TextSize, theme_from_name, theme_name};
+use crate::prefs::{Language, Prefs, Profile, Scrollback, TextSize, theme_from_name, theme_name};
 use crate::profiles::HostProfile;
 use crate::shared_commands::SharedCommands;
 
@@ -34,6 +34,7 @@ pub struct Appearance {
     pub language: Option<String>,
     pub theme: Option<String>,
     pub text_size: Option<String>,
+    pub scrollback: Option<String>,
     /// Unset means the user was never asked.
     pub ssh_config: Option<bool>,
 }
@@ -44,6 +45,7 @@ impl Appearance {
             language: Some(prefs.language.code().to_owned()),
             theme: Some(theme_name(prefs.theme).to_owned()),
             text_size: Some(prefs.text_size.code().to_owned()),
+            scrollback: Some(prefs.scrollback.code().to_owned()),
             ssh_config: prefs.set_up.then_some(prefs.ssh_config),
         }
     }
@@ -57,6 +59,9 @@ impl Appearance {
         }
         if let Some(size) = &self.text_size {
             prefs.text_size = TextSize::from_code(size);
+        }
+        if let Some(lines) = &self.scrollback {
+            prefs.scrollback = Scrollback::from_code(lines);
         }
         if let Some(read) = self.ssh_config {
             prefs.ssh_config = read;

@@ -70,6 +70,7 @@ pub struct Terminal {
     parser: Processor,
     replies: Replies,
     theme: &'static Theme,
+    scrollback: usize,
 }
 
 impl Terminal {
@@ -85,7 +86,20 @@ impl Terminal {
             parser: Processor::new(),
             replies,
             theme: &DARK,
+            scrollback,
         }
+    }
+
+    /// Keep this many lines to scroll back to. Fewer drops the oldest.
+    pub fn set_scrollback(&mut self, lines: usize) {
+        if lines == self.scrollback {
+            return;
+        }
+        self.scrollback = lines;
+        self.term.set_options(Config {
+            scrolling_history: lines,
+            ..Config::default()
+        });
     }
 
     pub fn theme(&self) -> &'static Theme {

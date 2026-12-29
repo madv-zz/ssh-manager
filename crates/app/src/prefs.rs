@@ -169,6 +169,45 @@ impl TextSize {
     }
 }
 
+/// How many lines each terminal keeps to scroll back to.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Scrollback {
+    Short,
+    Medium,
+    #[default]
+    Long,
+    Longest,
+}
+
+impl Scrollback {
+    pub const ALL: [Self; 4] = [Self::Short, Self::Medium, Self::Long, Self::Longest];
+
+    pub fn lines(self) -> usize {
+        match self {
+            Self::Short => 1_000,
+            Self::Medium => 5_000,
+            Self::Long => 10_000,
+            Self::Longest => 50_000,
+        }
+    }
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Short => "1000",
+            Self::Medium => "5000",
+            Self::Long => "10000",
+            Self::Longest => "50000",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Self {
+        Self::ALL
+            .into_iter()
+            .find(|choice| choice.code() == code)
+            .unwrap_or_default()
+    }
+}
+
 /// Colours that keep their contrast: the library draws no edge around a text
 /// field or a box to tick, and its warnings are pale on a light background.
 fn readable(visuals: &mut egui::Visuals) {
@@ -202,6 +241,7 @@ pub fn terminal_style() -> egui::TextStyle {
 #[derive(Clone, Copy, Debug)]
 pub struct Prefs {
     pub text_size: TextSize,
+    pub scrollback: Scrollback,
     /// Hosts and settings of `~/.ssh/config` are used. Only when asked for.
     pub ssh_config: bool,
     /// The user was asked where hosts come from.
@@ -215,6 +255,7 @@ impl Default for Prefs {
     fn default() -> Self {
         Self {
             text_size: TextSize::default(),
+            scrollback: Scrollback::default(),
             ssh_config: false,
             set_up: false,
             language: Language::default(),
