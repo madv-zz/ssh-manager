@@ -521,8 +521,10 @@ mod tests {
     #[test]
     fn after_an_error_what_was_sent_stays_sent() {
         let now = Instant::now();
-        let mut panel = LinePanel::default();
-        panel.vendor = Vendor::Huawei;
+        let mut panel = LinePanel {
+            vendor: Vendor::Huawei,
+            ..LinePanel::default()
+        };
         panel.load("a\nb\nc\n");
         panel.start(now);
         assert_eq!(panel.tick(now), Some(b"a\r".to_vec()));
