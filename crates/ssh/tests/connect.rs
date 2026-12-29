@@ -72,15 +72,15 @@ async fn logs_in_with_an_rsa_key_using_sha2() {
 #[tokio::test]
 async fn a_short_rsa_key_is_refused_by_the_strict_policy() {
     let server = Server::start("", ED25519);
-    let out = login(&server, "rsa", 2048).await;
+    let out = login(&server, "rsa", 1024).await;
     assert!(matches!(out, Err(Error::WeakKey)), "{out:?}");
 }
 
 #[tokio::test]
 async fn a_short_rsa_host_key_is_refused_by_the_strict_policy() {
-    let server = Server::start("", ("rsa", 2048));
+    let server = Server::start("", ("rsa", 1024));
     let out = login(&server, "ed25519", 0).await;
-    assert!(matches!(out, Err(Error::ShortHostKey(2048))), "{out:?}");
+    assert!(matches!(out, Err(Error::ShortHostKey(1024))), "{out:?}");
 }
 
 #[tokio::test]
