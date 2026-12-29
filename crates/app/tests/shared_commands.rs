@@ -197,6 +197,13 @@ fn accepted_by_hand_and_never_run_by_themselves() {
     harness.run();
     let lines = &harness.state().tabs[0].view.lines;
     assert!(!lines.open);
+    // A block that was paused halfway goes with the text it came from.
+    let lines = &mut harness.state_mut().tabs[0].view.lines;
+    lines.load("one\ntwo\n");
+    lines.open = false;
+    lines.start(std::time::Instant::now());
+    lines.pause();
+    harness.run();
     click(&mut harness, "Put in the line panel");
     let lines = &harness.state().tabs[0].view.lines;
     assert!(lines.open && !lines.running());

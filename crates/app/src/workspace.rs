@@ -574,10 +574,7 @@ impl Workspace {
         if let Some(text) = outcome.chosen
             && let Some(tab) = self.tabs.get_mut(self.active)
         {
-            tab.view.lines.text = text;
-            tab.view.lines.next = 0;
-            tab.view.lines.skipped.clear();
-            tab.view.lines.open = true;
+            tab.view.lines.load(&text);
         }
     }
 
