@@ -11,7 +11,7 @@ use ssh::forward::{Failure, Forward, State, Status};
 use ssh::{Connection, Policy};
 use support::{Server, user};
 use tokio::io::AsyncWriteExt;
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::{TcpListener, TcpSocket, TcpStream};
 use tokio::sync::watch;
 use tunnel::{closed, echo, logged_in, ping, soon};
 
@@ -68,7 +68,13 @@ async fn each_kind_of_line_becomes_a_tunnel_with_status() {
 async fn says_why_a_connection_failed() {
     let server = Server::start("", ("ed25519", 0));
     let refusing = Server::start("AllowTcpForwarding no", ("ed25519", 0));
-    let closed_port = free_port().await;
+    // Bound and never listening: connecting is refused, and no test that runs
+    // at the same time can be given this port.
+    let reserved = TcpSocket::new_v4().expect("socket");
+    reserved
+        .bind("127.0.0.1:0".parse().expect("address"))
+        .expect("bind");
+    let closed_port = reserved.local_addr().expect("address").port();
     for (server, expected) in [
         (&server, Failure::Unreachable),
         (&refusing, Failure::Forbidden),
