@@ -208,9 +208,13 @@ dan **Echt verwijderen** haalt het weg.
 ### Tabbladen en vakken
 
 Elke sessie is een tabblad; **x** sluit het. **Naast elkaar** en **Onder elkaar**
-tonen tot zes terminals tegelijk; **Vak sluiten** haalt een vak weg, het tabblad
-blijft. Met een kluis komen tabbladen en vakken bij de volgende start terug
-**zonder** te verbinden: klik **Verbinden**.
+tonen tot zes terminals tegelijk. Is het venster gesplitst, dan heeft elk vak
+zijn eigen rij tabbladen, en `>` wijst het vak met het toetsenbord aan. Een nieuw
+tabblad opent in dat vak. Klik met rechts op een tabblad en kies **Naar vak** om
+het te verplaatsen; vakken tellen van links naar rechts en van boven naar beneden.
+Een vak verdwijnt met zijn laatste tabblad. **Vak sluiten** haalt een vak weg; de
+tabbladen blijven open en gaan naar het buurvak. Met een kluis komen tabbladen en
+vakken bij de volgende start terug **zonder** te verbinden: klik **Verbinden**.
 
 ### Toetsen en muis
 

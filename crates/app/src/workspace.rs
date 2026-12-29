@@ -14,7 +14,7 @@ use crate::gate::{Choice, Gate, describe};
 use crate::icons;
 use crate::import_window::ImportWindow;
 use crate::keys_window::KeysWindow;
-use crate::lang::fill;
+use crate::lang::{Texts, fill};
 use crate::logging::{self, LogsWindow, SessionLog};
 use crate::multi::{self, Multi};
 use crate::netbox_window::NetboxWindow;
@@ -399,6 +399,11 @@ impl Workspace {
         if !self.tabs.is_empty() {
             self.show_panes(ui);
             self.multi.apply(ui, &mut self.tabs, self.active, texts);
+        }
+        // Only now: what was typed this frame was for the tab in front then.
+        if let Some(action) = self.panes.action.take() {
+            self.tab_action(action);
+            ui.ctx().request_repaint();
         }
         // A window of its own stays when another tab comes in front.
         let detached = Desk::installed(ui.ctx());
@@ -1078,38 +1083,35 @@ impl Workspace {
         }
     }
 
+    pub(crate) fn tab_action(&mut self, action: TabAction) {
+        match action {
+            TabAction::Select(index) => {
+                self.active = index;
+                // Its pane gets the keyboard, also when it was in front already.
+                self.panes.seen = None;
+            }
+            TabAction::Close(index) => self.close(index),
+            TabAction::Move(index, pane) => {
+                self.panes.move_tab(index, pane, &mut self.active);
+            }
+        }
+    }
+
+    /// One row of all tabs; split panes each have their own instead.
     fn tab_bar(&mut self, ui: &mut Ui) {
-        let mut close = None;
         let texts = self.prefs.texts();
-        Panel::top("tabs").show_inside(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                let several = self.tabs.len() > 1;
-                for (index, tab) in self.tabs.iter_mut().enumerate() {
-                    // A mark shows that a background tab needs an answer.
-                    let files = tab.view.files.as_ref().is_some_and(|f| f.asking());
-                    let asking = tab.view.question.is_some() || tab.view.screen_asking();
-                    let mark = if asking || files { "? " } else { "" };
-                    let tunnels = tab.view.tunnels.mark(texts);
-                    let mut title = RichText::new(format!("{mark}{}{tunnels}", tab.title));
-                    if tab.production {
-                        title = title.color(Color32::WHITE).background_color(PRODUCTION);
-                    }
-                    if several {
-                        multi::tick_box(ui, tab, texts);
-                    }
-                    icons::dot(ui, tab.view.session.is_some() && !tab.view.ended);
-                    if ui.selectable_label(index == self.active, title).clicked() {
-                        self.active = index;
-                    }
-                    if ui.small_button("x").on_hover_text(texts.close).clicked() {
-                        close = Some(index);
-                    }
-                    ui.separator();
-                }
+        if self.panes.count() == 1 {
+            let mut action = None;
+            Panel::top("tabs").show_inside(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    let all: Vec<usize> = (0..self.tabs.len()).collect();
+                    let active = Some(self.active);
+                    action = tab_row(ui, &mut self.tabs, &all, active, None, texts);
+                });
             });
-        });
-        if let Some(index) = close {
-            self.close(index);
+            if let Some(action) = action {
+                self.tab_action(action);
+            }
         }
         let production = self.production_shown();
         if !production.is_empty() {
@@ -1123,6 +1125,66 @@ impl Workspace {
             });
         }
     }
+}
+
+/// What was clicked in a row of tabs.
+pub(crate) enum TabAction {
+    Select(usize),
+    Close(usize),
+    /// A tab to the pane with this number.
+    Move(usize, usize),
+}
+
+/// The tabs `members`, of which `selected` is in front. `pane` is the number of
+/// the pane the row is of, and how many there are.
+pub(crate) fn tab_row(
+    ui: &mut Ui,
+    tabs: &mut [Tab],
+    members: &[usize],
+    selected: Option<usize>,
+    pane: Option<(usize, usize)>,
+    texts: &Texts,
+) -> Option<TabAction> {
+    let mut action = None;
+    let several = tabs.len() > 1;
+    for &index in members {
+        let Some(tab) = tabs.get_mut(index) else {
+            continue;
+        };
+        // A mark shows that a background tab needs an answer.
+        let files = tab.view.files.as_ref().is_some_and(|f| f.asking());
+        let asking = tab.view.question.is_some() || tab.view.screen_asking();
+        let mark = if asking || files { "? " } else { "" };
+        let tunnels = tab.view.tunnels.mark(texts);
+        let mut title = RichText::new(format!("{mark}{}{tunnels}", tab.title));
+        if tab.production {
+            title = title.color(Color32::WHITE).background_color(PRODUCTION);
+        }
+        if several {
+            multi::tick_box(ui, tab, texts);
+        }
+        icons::dot(ui, tab.view.session.is_some() && !tab.view.ended);
+        let response = ui.selectable_label(selected == Some(index), title);
+        if response.clicked() {
+            action = Some(TabAction::Select(index));
+        }
+        if let Some((own, count)) = pane {
+            response.context_menu(|ui| {
+                for other in (0..count).filter(|&n| n != own) {
+                    let text = fill(texts.move_to_pane, &[&(other + 1).to_string()]);
+                    if ui.button(text).clicked() {
+                        action = Some(TabAction::Move(index, other));
+                        ui.close();
+                    }
+                }
+            });
+        }
+        if ui.small_button("x").on_hover_text(texts.close).clicked() {
+            action = Some(TabAction::Close(index));
+        }
+        ui.separator();
+    }
+    action
 }
 
 pub(crate) fn title_of(target: &Target) -> String {

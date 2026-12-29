@@ -4,9 +4,10 @@
 //! behaviour, which would replace the tabs of this program, for more code and
 //! dependencies than the two splits needed here.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 
-use egui::{CursorIcon, Pos2, Rect, RichText, Sense, Ui, UiBuilder, Vec2};
+use egui::{CursorIcon, Pos2, Rect, Sense, Ui, UiBuilder, Vec2};
 use serde::{Deserialize, Serialize};
 
 use crate::cli::{Listed, Target};
@@ -16,7 +17,7 @@ use crate::profiles::Shown;
 use crate::remote;
 use crate::storage::Data;
 use crate::window::View;
-use crate::workspace::{PRODUCTION, Tab, Workspace, title_of};
+use crate::workspace::{Tab, TabAction, Workspace, tab_row, title_of};
 
 /// More would leave no room for a terminal.
 pub const MAX_PANES: usize = 6;
@@ -24,10 +25,44 @@ pub const MAX_PANES: usize = 6;
 const MAX_SAVED_TABS: usize = 64;
 const GAP: f32 = 6.0;
 
+/// The tabs of one pane, by number, and the one it shows. With one pane it
+/// holds every tab.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct Leaf {
+    /// In the order of the tabs.
+    tabs: Vec<usize>,
+    shown: Option<usize>,
+}
+
+impl Leaf {
+    fn of(tab: Option<usize>) -> Self {
+        Self {
+            tabs: tab.into_iter().collect(),
+            shown: tab,
+        }
+    }
+
+    fn add(&mut self, tab: usize) {
+        if let Err(at) = self.tabs.binary_search(&tab) {
+            self.tabs.insert(at, tab);
+        }
+    }
+
+    /// Take a tab out; the one after it, or before it, comes in front.
+    fn take(&mut self, tab: usize) {
+        let Some(at) = self.tabs.iter().position(|&t| t == tab) else {
+            return;
+        };
+        self.tabs.remove(at);
+        if self.shown == Some(tab) {
+            self.shown = self.tabs.get(at).or(self.tabs.last()).copied();
+        }
+    }
+}
+
 #[derive(Debug, PartialEq)]
 enum Node {
-    /// A tab by number, or nothing yet.
-    Leaf(Option<usize>),
+    Leaf(Leaf),
     Split {
         stacked: bool,
         /// The share of the first part.
@@ -37,9 +72,9 @@ enum Node {
 }
 
 impl Node {
-    fn leaves<'a>(&'a self, out: &mut Vec<&'a Option<usize>>) {
+    fn leaves<'a>(&'a self, out: &mut Vec<&'a Leaf>) {
         match self {
-            Self::Leaf(tab) => out.push(tab),
+            Self::Leaf(leaf) => out.push(leaf),
             Self::Split { parts, .. } => parts.iter().for_each(|p| p.leaves(out)),
         }
     }
@@ -60,10 +95,10 @@ impl Node {
         }
     }
 
-    fn for_each_tab(&mut self, change: &mut impl FnMut(&mut Option<usize>)) {
+    fn for_each_leaf(&mut self, change: &mut impl FnMut(&mut Leaf)) {
         match self {
-            Self::Leaf(tab) => change(tab),
-            Self::Split { parts, .. } => parts.iter_mut().for_each(|p| p.for_each_tab(change)),
+            Self::Leaf(leaf) => change(leaf),
+            Self::Split { parts, .. } => parts.iter_mut().for_each(|p| p.for_each_leaf(change)),
         }
     }
 
@@ -75,7 +110,8 @@ impl Node {
         for side in 0..2 {
             if matches!(parts[side], Self::Leaf(_)) {
                 if *wanted == 0 {
-                    let other = std::mem::replace(&mut parts[1 - side], Self::Leaf(None));
+                    let other =
+                        std::mem::replace(&mut parts[1 - side], Self::Leaf(Leaf::default()));
                     *self = other;
                     return true;
                 }
@@ -96,7 +132,7 @@ impl Node {
         ratios: &mut Vec<f32>,
     ) {
         match self {
-            Self::Leaf(tab) => panes.push((area, *tab)),
+            Self::Leaf(leaf) => panes.push((area, leaf.shown)),
             Self::Split {
                 stacked,
                 ratio,
@@ -148,35 +184,53 @@ pub struct Panes {
     tree: Node,
     focused: usize,
     /// The active tab when the panes were last brought in line with it.
-    seen: Option<usize>,
+    pub(crate) seen: Option<usize>,
+    /// How high the tab row of each pane was in the last frame.
+    rows: Vec<f32>,
     /// The pane that had the keyboard in the last frame.
     drawn: usize,
     /// A line between panes is being dragged.
     pub(crate) dragging: bool,
+    /// What was clicked in the tab row of a pane, for after it is drawn.
+    pub(crate) action: Option<TabAction>,
 }
 
 impl Default for Panes {
     fn default() -> Self {
         Self {
-            tree: Node::Leaf(None),
+            tree: Node::Leaf(Leaf::default()),
             focused: 0,
             seen: None,
+            rows: Vec::new(),
             drawn: 0,
             dragging: false,
+            action: None,
         }
     }
 }
 
 impl Panes {
-    /// The tab of each pane, left to right and top to bottom.
-    pub fn shown(&self) -> Vec<Option<usize>> {
+    fn leaves(&self) -> Vec<&Leaf> {
         let mut leaves = Vec::new();
         self.tree.leaves(&mut leaves);
-        leaves.into_iter().copied().collect()
+        leaves
+    }
+
+    /// The tab each pane shows, left to right and top to bottom.
+    pub fn shown(&self) -> Vec<Option<usize>> {
+        self.leaves().into_iter().map(|leaf| leaf.shown).collect()
+    }
+
+    /// The tabs of each pane, in the same order.
+    pub fn groups(&self) -> Vec<Vec<usize>> {
+        self.leaves()
+            .into_iter()
+            .map(|leaf| leaf.tabs.clone())
+            .collect()
     }
 
     pub fn count(&self) -> usize {
-        self.shown().len()
+        self.leaves().len()
     }
 
     pub fn focused(&self) -> usize {
@@ -188,27 +242,50 @@ impl Panes {
         self.count() > 1 && self.shown().get(self.focused) == Some(&None)
     }
 
-    fn set(&mut self, pane: usize, tab: Option<usize>) {
-        if let Some(Node::Leaf(leaf)) = self.tree.leaf_mut(&mut { pane }) {
-            *leaf = tab;
+    fn leaf(&mut self, pane: usize) -> Option<&mut Leaf> {
+        match self.tree.leaf_mut(&mut { pane }) {
+            Some(Node::Leaf(leaf)) => Some(leaf),
+            _ => None,
         }
     }
 
-    /// A tab that became the active one gets the focus, or the focused pane.
+    /// The pane a tab belongs to.
+    fn owner(&self, tab: usize) -> Option<usize> {
+        self.leaves()
+            .iter()
+            .position(|leaf| leaf.tabs.contains(&tab))
+    }
+
+    /// Tabs that belong to no pane yet go to the focused one.
+    fn adopt(&mut self, tabs: usize) {
+        self.focused = self.focused.min(self.count() - 1);
+        let lost: Vec<usize> = (0..tabs).filter(|&t| self.owner(t).is_none()).collect();
+        if let Some(leaf) = self.leaf(self.focused) {
+            for tab in lost {
+                leaf.add(tab);
+            }
+        }
+        self.tree.for_each_leaf(&mut |leaf| {
+            leaf.shown = leaf.shown.or_else(|| leaf.tabs.first().copied());
+        });
+    }
+
+    /// A tab that became the active one comes in front in its pane, which
+    /// gets the focus. A new tab belongs to the focused pane.
     pub(crate) fn sync(&mut self, active: usize, tabs: usize) {
         if tabs == 0 {
-            self.tree.for_each_tab(&mut |tab| *tab = None);
+            self.tree.for_each_leaf(&mut |leaf| *leaf = Leaf::default());
             self.seen = None;
             return;
         }
-        let shown = self.shown();
-        self.focused = self.focused.min(shown.len() - 1);
-        if shown.len() == 1 {
-            self.set(0, Some(active));
-        } else if self.seen != Some(active) {
-            match shown.iter().position(|&t| t == Some(active)) {
-                Some(pane) => self.focused = pane,
-                None => self.set(self.focused, Some(active)),
+        self.adopt(tabs);
+        let single = self.count() == 1;
+        if (single || self.seen != Some(active))
+            && let Some(pane) = self.owner(active)
+        {
+            self.focused = pane;
+            if let Some(leaf) = self.leaf(pane) {
+                leaf.shown = Some(active);
             }
         }
         self.seen = Some(active);
@@ -223,58 +300,103 @@ impl Panes {
         self.seen = Some(*active);
     }
 
-    /// Split the focused pane. The new one shows the next tab not yet visible.
+    /// Split the focused pane. The new one takes over a tab that was not
+    /// visible, of this pane if it has one.
     pub fn split(&mut self, stacked: bool, active: &mut usize, tabs: usize) {
-        let shown = self.shown();
-        if tabs == 0 || shown.len() >= MAX_PANES {
+        if tabs == 0 || self.count() >= MAX_PANES {
             return;
         }
-        let next = (0..tabs).find(|&t| !shown.contains(&Some(t)));
+        self.adopt(tabs);
+        let shown = self.shown();
+        let hidden = |t: &usize| !shown.contains(&Some(*t));
         let focused = self.focused;
+        let next = self.leaves()[focused]
+            .tabs
+            .iter()
+            .copied()
+            .find(hidden)
+            .or_else(|| (0..tabs).find(hidden));
+        if let Some(next) = next {
+            self.tree.for_each_leaf(&mut |leaf| leaf.take(next));
+        }
         let Some(node) = self.tree.leaf_mut(&mut { focused }) else {
             return;
         };
-        let old = std::mem::replace(node, Node::Leaf(None));
+        let old = std::mem::replace(node, Node::Leaf(Leaf::default()));
         *node = Node::Split {
             stacked,
             ratio: 0.5,
-            parts: Box::new([old, Node::Leaf(next)]),
+            parts: Box::new([old, Node::Leaf(Leaf::of(next))]),
         };
         self.focus(focused + 1, active);
     }
 
-    /// Stop showing the focused pane; the tab stays open.
+    /// Stop showing the focused pane; its tabs stay open, in its neighbour.
     pub fn close_pane(&mut self, active: &mut usize) {
         if self.count() < 2 {
             return;
         }
+        let tabs = self.leaves()[self.focused].tabs.clone();
         self.tree.remove(&mut { self.focused });
         let pane = self.focused.saturating_sub(1);
+        if let Some(leaf) = self.leaf(pane) {
+            for tab in tabs {
+                leaf.add(tab);
+            }
+            leaf.shown = leaf.shown.or_else(|| leaf.tabs.first().copied());
+        }
         self.focus(pane, active);
     }
 
-    /// Tab `index` is gone; `active` was already renumbered.
-    pub(crate) fn closed(&mut self, index: usize, active: &mut usize) {
-        let shown = self.shown();
-        let pane = shown.iter().position(|&t| t == Some(index));
-        if let Some(pane) = pane
-            && shown.len() > 1
-        {
-            self.tree.remove(&mut { pane });
-            if pane < self.focused || self.focused >= shown.len() - 1 {
-                self.focused = self.focused.saturating_sub(1);
-            }
+    /// Put a tab in another pane; a pane left without tabs goes.
+    pub fn move_tab(&mut self, tab: usize, to: usize, active: &mut usize) {
+        let Some(from) = self.owner(tab) else {
+            return;
+        };
+        if from == to || to >= self.count() {
+            return;
         }
-        self.tree.for_each_tab(&mut |tab| {
-            *tab = match *tab {
-                Some(t) if t == index => None,
-                Some(t) if t > index => Some(t - 1),
-                other => other,
-            };
+        if let Some(leaf) = self.leaf(to) {
+            leaf.add(tab);
+            leaf.shown = Some(tab);
+        }
+        let mut to = to;
+        let mut empty = false;
+        if let Some(leaf) = self.leaf(from) {
+            leaf.take(tab);
+            empty = leaf.tabs.is_empty();
+        }
+        if empty {
+            self.tree.remove(&mut { from });
+            to -= usize::from(from < to);
+        }
+        self.focus(to, active);
+    }
+
+    /// Tab `index` is gone; `active` was already renumbered. A pane goes with
+    /// its last tab.
+    pub(crate) fn closed(&mut self, index: usize, active: &mut usize) {
+        let owner = self.owner(index);
+        let several = self.count() > 1;
+        self.tree.for_each_leaf(&mut |leaf| {
+            leaf.take(index);
+            let later = |t: usize| if t > index { t - 1 } else { t };
+            leaf.tabs.iter_mut().for_each(|t| *t = later(*t));
+            leaf.shown = leaf.shown.map(later);
         });
-        let focused = self.focused;
-        if pane.is_some() {
-            self.focus(focused, active);
+        if let Some(pane) = owner
+            && several
+        {
+            let had_keys = pane == self.focused;
+            if self.leaves()[pane].tabs.is_empty() {
+                self.tree.remove(&mut { pane });
+                if pane < self.focused || self.focused >= self.count() {
+                    self.focused = self.focused.saturating_sub(1);
+                }
+            }
+            if had_keys {
+                self.focus(self.focused, active);
+            }
         }
         self.seen = Some(*active);
     }
@@ -305,7 +427,10 @@ pub struct SavedPane {
     /// 0: a terminal, 1: side by side, 2: stacked.
     pub split: u8,
     pub ratio: f32,
+    /// The tab the pane shows.
     pub tab: Option<usize>,
+    /// Its tabs. Missing in layouts of before panes had their own.
+    pub tabs: Vec<usize>,
 }
 
 /// The tabs and panes of the last time.
@@ -319,10 +444,14 @@ pub struct SavedLayout {
 
 fn save_node(node: &Node, numbers: &[Option<usize>], out: &mut Vec<SavedPane>) {
     match node {
-        Node::Leaf(tab) => out.push(SavedPane {
-            tab: tab.and_then(|t| numbers.get(t).copied().flatten()),
-            ..SavedPane::default()
-        }),
+        Node::Leaf(leaf) => {
+            let number = |t: usize| numbers.get(t).copied().flatten();
+            out.push(SavedPane {
+                tab: leaf.shown.and_then(number),
+                tabs: leaf.tabs.iter().filter_map(|&t| number(t)).collect(),
+                ..SavedPane::default()
+            });
+        }
         Node::Split {
             stacked,
             ratio,
@@ -331,7 +460,7 @@ fn save_node(node: &Node, numbers: &[Option<usize>], out: &mut Vec<SavedPane>) {
             out.push(SavedPane {
                 split: if *stacked { 2 } else { 1 },
                 ratio: *ratio,
-                tab: None,
+                ..SavedPane::default()
             });
             parts.iter().for_each(|p| save_node(p, numbers, out));
         }
@@ -343,18 +472,29 @@ fn load_node(
     saved: &mut impl Iterator<Item = SavedPane>,
     tabs: usize,
     leaves: &mut usize,
+    taken: &mut HashSet<usize>,
     depth: usize,
 ) -> Option<Node> {
     let node = saved.next()?;
     if node.split == 0 {
         *leaves += 1;
-        return (*leaves <= MAX_PANES).then(|| Node::Leaf(node.tab.filter(|&t| t < tabs)));
+        // A tab belongs to one pane only, whatever a damaged file says.
+        let mut leaf = Leaf::default();
+        for tab in node.tab.into_iter().chain(node.tabs) {
+            if tab < tabs && taken.insert(tab) {
+                leaf.add(tab);
+                if node.tab == Some(tab) {
+                    leaf.shown = Some(tab);
+                }
+            }
+        }
+        return (*leaves <= MAX_PANES).then_some(Node::Leaf(leaf));
     }
     if depth >= MAX_PANES || node.split > 2 {
         return None;
     }
-    let first = load_node(saved, tabs, leaves, depth + 1)?;
-    let second = load_node(saved, tabs, leaves, depth + 1)?;
+    let first = load_node(saved, tabs, leaves, taken, depth + 1)?;
+    let second = load_node(saved, tabs, leaves, taken, depth + 1)?;
     let ratio = if node.ratio.is_finite() {
         node.ratio.clamp(0.1, 0.9)
     } else {
@@ -472,15 +612,10 @@ impl Workspace {
         self.tabs.extend(later);
         self.active = saved.active.min(restored - 1);
         let mut nodes = saved.panes.into_iter();
-        if let Some(tree) = load_node(&mut nodes, restored, &mut 0, 0) {
+        if let Some(tree) = load_node(&mut nodes, restored, &mut 0, &mut HashSet::new(), 0) {
             self.panes.tree = tree;
         }
-        let pane = self
-            .panes
-            .shown()
-            .iter()
-            .position(|&t| t == Some(self.active));
-        self.panes.focused = pane.unwrap_or(0);
+        self.panes.focused = self.panes.owner(self.active).unwrap_or(0);
         self.panes.seen = Some(self.active);
         if self.tabs.len() > restored {
             self.active = self.tabs.len() - 1;
@@ -498,7 +633,12 @@ impl Workspace {
             .place(area, &mut panes, &mut lines, &mut ratios);
         if !single {
             let pressed = ui.input(|i| i.pointer.any_pressed());
-            let hit = panes.iter().position(|(r, _)| ui.rect_contains_pointer(*r));
+            // Not the tab row: ticking or closing a tab there leaves the
+            // keyboard where it is. Choosing one moves it.
+            let hit = panes.iter().enumerate().position(|(number, (r, _))| {
+                let row = self.panes.rows.get(number).copied().unwrap_or_default();
+                ui.rect_contains_pointer(r.with_min_y(r.top() + row))
+            });
             if pressed && let Some(pane) = hit {
                 let mut active = self.active;
                 self.panes.focus(pane, &mut active);
@@ -517,13 +657,28 @@ impl Workspace {
             let data = self.storage.as_ref().map(|s| &s.data);
             tab.view.show(ui, data);
         } else {
-            for (number, (rect, tab)) in panes.iter().enumerate() {
+            let groups = self.panes.groups();
+            let count = panes.len();
+            self.panes.rows.resize(count, 0.0);
+            for (number, ((rect, shown), group)) in panes.iter().zip(&groups).enumerate() {
                 let focused = number == self.panes.focused;
-                let tab = tab.and_then(|t| self.tabs.get_mut(t));
                 let builder = UiBuilder::new().id_salt(("pane", number)).max_rect(*rect);
                 ui.scope_builder(builder, |ui| {
                     ui.set_clip_rect(rect.intersect(ui.clip_rect()));
+                    ui.horizontal_wrapped(|ui| {
+                        // The pane with the keyboard.
+                        if focused {
+                            ui.strong(">");
+                        }
+                        let at = Some((number, count));
+                        if let Some(action) = tab_row(ui, &mut self.tabs, group, *shown, at, texts)
+                        {
+                            self.panes.action = Some(action);
+                        }
+                    });
+                    self.panes.rows[number] = ui.cursor().top() - rect.top();
                     let data = self.storage.as_ref().map(|s| &s.data);
+                    let tab = shown.and_then(|t| self.tabs.get_mut(t));
                     pane(ui, number, focused, tab, data, texts);
                 });
             }
@@ -645,7 +800,7 @@ impl Workspace {
     }
 }
 
-/// One of several panes: its name, then the terminal.
+/// One of several panes: the terminal below its tab row.
 fn pane(
     ui: &mut Ui,
     number: usize,
@@ -658,20 +813,6 @@ fn pane(
         ui.label(texts.empty_pane);
         return;
     };
-    let files = tab.view.files.as_ref().is_some_and(|f| f.asking());
-    let mark = if tab.view.question.is_some() || tab.view.screen_asking() || files {
-        "? "
-    } else {
-        ""
-    };
-    let pointer = if focused { "> " } else { "" };
-    let mut title = RichText::new(format!("{pointer}{mark}[{}]", tab.title));
-    if tab.production {
-        title = title
-            .color(egui::Color32::WHITE)
-            .background_color(PRODUCTION);
-    }
-    ui.add(egui::Label::new(title).truncate());
     tab.view.pane = number;
     tab.view.focused = focused;
     tab.view.show(ui, data);

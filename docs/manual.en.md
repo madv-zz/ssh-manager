@@ -197,9 +197,13 @@ and/or a **Tag**, and as wanted a **User name**, a **Key from the vault** and a
 ### Tabs and panes
 
 Each session is a tab; **x** closes it. **Split right** and **Split down** show up
-to six terminals at once; **Close pane** removes a pane, the tab stays open. With
-a vault, tabs and panes come back at the next start **without** connecting: click
-**Connect**.
+to six terminals at once. While the window is split, each pane has its own row of
+tabs, and `>` marks the pane with the keyboard. A new tab opens in that pane.
+Right-click a tab and choose **Move to pane** to put it elsewhere; panes are
+numbered left to right and top to bottom. A pane goes when its last tab does.
+**Close pane** removes a pane; its tabs stay open and move to the neighbouring
+pane. With a vault, tabs and panes come back at the next start **without**
+connecting: click **Connect**.
 
 ### Keys and mouse
 
