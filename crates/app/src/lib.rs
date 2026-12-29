@@ -26,6 +26,7 @@ pub mod files_window;
 pub mod gate;
 #[cfg(feature = "git")]
 pub mod git_source;
+pub mod host_edit;
 pub mod host_keys;
 mod icons;
 pub mod import_window;

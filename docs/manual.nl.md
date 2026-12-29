@@ -103,6 +103,8 @@ Drie manieren:
 De lijst toont de hosts uit `~/.ssh/config`, geïmporteerde hosts, en hosts die je
 uit een gedeelde lijst of NetBox hebt geaccepteerd. Het programma heeft geen
 formulier om één host toe te voegen: zet hem in je SSH-configuratie en herstart.
+Klik met rechts op een geïmporteerde host om naam, adres, gebruiker of poort te
+**Bewerken**, of hem uit de lijst te **Verwijderen**.
 
 De SSH-configuratie wordt alleen gelezen als je daarvoor koos, bij het
 instellen of bij Extra. Zonder die keuze geldt het onderstaande niet.

@@ -251,6 +251,8 @@ pub struct Sidebar {
     /// The name of such a host that was just picked: its target holds the
     /// address, not the name that favourites and recent go by.
     pub picked: Option<String>,
+    /// An imported host to change, or with `true` to remove.
+    pub edit: Option<(String, bool)>,
 }
 
 impl Sidebar {
@@ -532,9 +534,23 @@ impl Sidebar {
                                     .selectable_label(false, name)
                                     .on_hover_text(&host.address);
                                 let mut screen = false;
-                                if cfg!(feature = "vnc") {
+                                let imported = index
+                                    .checked_sub(first)
+                                    .is_some_and(|at| at < self.imported.len());
+                                if cfg!(feature = "vnc") || imported {
                                     button.context_menu(|ui| {
-                                        screen = ui.button(texts.vnc_open).clicked();
+                                        if cfg!(feature = "vnc") {
+                                            screen = ui.button(texts.vnc_open).clicked();
+                                        }
+                                        if imported {
+                                            for (text, remove) in
+                                                [(texts.host_edit, false), (texts.delete, true)]
+                                            {
+                                                if ui.button(text).clicked() {
+                                                    self.edit = Some((host.name.clone(), remove));
+                                                }
+                                            }
+                                        }
                                     });
                                 }
                                 if button.clicked() || screen {

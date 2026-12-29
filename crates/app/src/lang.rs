@@ -138,6 +138,16 @@ texts! {
     key_hosts_hint: "use first for, e.g. *.lab", "eerst gebruiken voor, bv. *.lab";
     copy_public: "Copy public key", "Publieke sleutel kopiëren";
     delete: "Delete", "Verwijderen";
+    host_edit: "Edit", "Bewerken";
+    host_edit_title: "Imported host", "Geïmporteerde host";
+    host_name: "Name", "Naam";
+    host_address: "Address", "Adres";
+    host_user: "User", "Gebruiker";
+    host_port: "Port", "Poort";
+    host_save: "Save", "Opslaan";
+    host_remove: "Remove from the list", "Uit de lijst verwijderen";
+    host_remove_explain: "{} is removed from the list. Nothing on the server changes.", "{} wordt uit de lijst verwijderd. Op de server verandert niets.";
+    host_invalid: "Check the fields: a name not in use, an address, and a port from 1 to 65535 or none.", "Controleer de velden: een naam die nog vrij is, een adres, en een poort van 1 tot 65535 of niets.";
     really_delete: "Really delete", "Echt verwijderen";
     key_name: "Name", "Naam";
     generate: "Generate", "Maken";
