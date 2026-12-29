@@ -424,3 +424,43 @@ fn a_block_goes_line_by_line_over_a_serial_line() {
         Some(&linesender::State::Done)
     );
 }
+
+fn offering() -> (
+    Harness<'static, View>,
+    mpsc::Sender<FromSession>,
+    mpsc::UnboundedReceiver<Vec<u8>>,
+) {
+    let (mut view, events, typed) = view();
+    view.can_remember = true;
+    events
+        .try_send(FromSession::NeedsException {
+            host: "box".to_owned(),
+            algorithms: vec!["ssh-rsa".to_owned()],
+        })
+        .expect("room");
+    let mut harness = harness(view);
+    harness.run();
+    assert_eq!(harness.state().offers.len(), 1);
+    (harness, events, typed)
+}
+
+#[test]
+fn an_offer_goes_when_the_connection_stands() {
+    let (mut harness, events, _typed) = offering();
+    events
+        .try_send(FromSession::Closed("No key.".to_owned()))
+        .expect("room");
+    harness.run();
+    assert_eq!(harness.state().offers.len(), 1, "kept after a failure");
+
+    let (mut harness, events, _typed) = offering();
+    let negotiated = ssh::Negotiated {
+        cipher: "aes256-ctr".to_owned(),
+        key_exchange: "ecdh-sha2-nistp256".to_owned(),
+    };
+    events
+        .try_send(FromSession::Encrypted(negotiated))
+        .expect("room");
+    harness.run();
+    assert!(harness.state().offers.is_empty());
+}
