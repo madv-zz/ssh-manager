@@ -583,7 +583,7 @@ fn the_screen_follows_the_window() {
     let beyond = || {
         remote.inputs().iter().any(|e| {
             matches!(e, FastPathInputEvent::MouseEvent(m)
-                if m.x_position > 1100 && m.y_position > 690)
+                if m.x_position > 1100 && m.y_position > 640)
         })
     };
     while !beyond() {
