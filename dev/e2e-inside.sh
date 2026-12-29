@@ -52,10 +52,12 @@ xdotool mousemove 270 325 click --repeat 3 --delay 80 1
 sleep 1
 echo "clipboard after triple click: $(timeout 5 xclip -o -selection clipboard | head -1)"
 # Right click pastes what another program put there; one line runs at once.
-printf 'echo from-outside\n' | xclip -i -selection clipboard
+printf 'touch %s/pasted; echo from-outside\n' "$tmp" | xclip -i -selection clipboard
 xdotool mousemove 700 450 click 3
 sleep 2
 shot 3-pasted
+[ -e "$tmp/pasted" ] || { echo 'a right click did not paste' >&2; exit 1; }
+echo 'pasted by right click: yes'
 # Several lines are shown first.
 printf 'echo one\necho two\n' | xclip -i -selection clipboard
 xdotool click 3

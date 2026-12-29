@@ -7,8 +7,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use egui::{Context, FullOutput, Ui, Vec2, ViewportBuilder, ViewportCommand, ViewportId};
+use egui::{Context, Event, FullOutput, Ui, Vec2, ViewportBuilder, ViewportCommand, ViewportId};
 use egui_software_backend::{BufferMutRef, ColorFieldOrder, EguiSoftwareRender};
+use egui_winit::ActionRequested;
 use softbuffer::{SoftBufferError, Surface};
 use ssh_manager::detach::Desk;
 use winit::application::ApplicationHandler;
@@ -202,13 +203,23 @@ impl<F: FnOnce(Context) -> Draw> Host<F> {
                 event_loop.exit();
             }
             let mut info = egui::ViewportInfo::default();
+            let mut actions = Vec::new();
             egui_winit::process_viewport_commands(
                 &self.context,
                 &mut info,
                 root.commands,
                 &main.window,
-                &mut Vec::new(),
+                &mut actions,
             );
+            // A paste by the mouse or a menu is left to the window loop.
+            if actions.contains(&ActionRequested::Paste)
+                && let Some(text) = main.state.clipboard_text()
+                && !text.is_empty()
+            {
+                let text = text.replace("\r\n", "\n");
+                main.state.egui_input_mut().events.push(Event::Paste(text));
+                main.window.request_redraw();
+            }
         }
         main.paint(&self.context, output)
             .map_err(|error| error.to_string())?;
