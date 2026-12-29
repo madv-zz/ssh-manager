@@ -64,6 +64,7 @@ Only Docker is needed; nothing else is installed on your system.
 ```sh
 dev/run.sh cargo test --workspace            # build and test
 dev/run.sh --offline cargo test --offline    # the same without any network
+dev/vnc-real.sh                              # the VNC tab against a real server
 ```
 
 Enable the checks that run before each commit and push:
