@@ -297,3 +297,26 @@ fn an_empty_pane_takes_nothing_from_the_bars() {
     harness.run();
     assert!(typed(&remotes, 0).is_empty());
 }
+
+/// Ctrl+Enter belongs to the panel only where the keys are meant for it.
+#[test]
+fn ctrl_enter_in_the_send_bar_sends_no_panel_line() {
+    let (mut harness, remotes) = workspace(&[("alpha", "")]);
+    harness.state_mut().tabs[0].view.lines.load("reload\n");
+    harness.run();
+    harness.run();
+    click(&mut harness, BAR);
+    harness.key_press_modifiers(Modifiers::CTRL, Key::Enter);
+    harness.run();
+    assert!(typed(&remotes, 0).is_empty());
+    // In the panel itself it does.
+    harness
+        .get_by_role(egui::accesskit::Role::MultilineTextInput)
+        .click();
+    harness.run();
+    // The click put the cursor, and so the next line, at the end.
+    harness.state_mut().tabs[0].view.lines.next = 0;
+    harness.key_press_modifiers(Modifiers::CTRL, Key::Enter);
+    harness.run();
+    assert_eq!(typed(&remotes, 0), b"reload\r");
+}

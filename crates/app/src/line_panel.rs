@@ -5,8 +5,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use egui::{
-    Checkbox, ComboBox, Event, Key, Label, Modifiers, Rect, RichText, ScrollArea, Slider, TextEdit,
-    Ui, WidgetInfo, WidgetType, pos2, vec2,
+    Checkbox, ComboBox, Event, Id, Key, Label, Modifiers, Rect, RichText, ScrollArea, Slider,
+    TextEdit, Ui, WidgetInfo, WidgetType, pos2, vec2,
 };
 use linesender::{LineSender, Pace, State, Stopped, Vendor};
 
@@ -34,6 +34,8 @@ pub struct LinePanel {
     pub next: usize,
     /// Lines that were unticked, by number; missing ones are sent.
     pub skipped: Vec<bool>,
+    /// The text field of the panel, as last drawn.
+    editor: Option<Id>,
     /// This terminal has the keyboard.
     pub focused: bool,
     /// Other sessions follow this panel; sending all has to be confirmed.
@@ -61,6 +63,7 @@ impl Default for LinePanel {
             delay_ms: 500,
             next: 0,
             skipped: Vec::new(),
+            editor: None,
             focused: true,
             group: false,
             asked: Vec::new(),
@@ -281,7 +284,11 @@ impl LinePanel {
         let mut single = None;
         let running = self.running();
         // Before the editor, which would otherwise add a new line.
-        let step = self.focused && ui.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::Enter));
+        // Not one typed in another text field, such as the send bar.
+        let elsewhere = ui.ctx().text_edit_focused() && ui.memory(|m| m.focused()) != self.editor;
+        let step = self.focused
+            && !elsewhere
+            && ui.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::Enter));
         if step && live && !running {
             single = self.step();
         }
@@ -359,6 +366,7 @@ impl LinePanel {
                 // What is being sent cannot change underneath.
                 .interactive(!running)
                 .show(ui);
+            self.editor = Some(output.response.id);
             if output.response.changed() {
                 self.edited(&before, pasted);
             }
