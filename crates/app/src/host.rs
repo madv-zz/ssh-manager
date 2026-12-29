@@ -163,6 +163,8 @@ pub fn run<F: FnOnce(Context) -> Draw>(
     let context = Context::default();
     // Tool windows are windows of their own, not egui viewports.
     context.set_embed_viewports(true);
+    // Ctrl+Q belongs to the terminal (XON); closing is done with the window.
+    context.options_mut(|options| options.quit_shortcuts.clear());
     let proxy = event_loop.create_proxy();
     let wake: Arc<dyn Fn(&Context) + Send + Sync> = Arc::new(move |context: &Context| {
         let proxy = proxy.clone();

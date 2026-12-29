@@ -73,7 +73,7 @@ impl Workspace {
             .collect::<String>()
             .into_bytes();
         bytes.push(b'\r');
-        view.repeat(Sent::Bytes(bytes.clone()));
+        view.repeat(Sent::Typed(bytes.clone()));
         view.send(bytes);
     }
 }

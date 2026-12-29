@@ -40,6 +40,8 @@ pub enum Sent {
     Paste(String),
     /// A line of the panel, by its number.
     Line(u64, Vec<u8>),
+    /// A line from the send bar.
+    Typed(Vec<u8>),
 }
 
 /// What the whole window remembers.
@@ -219,6 +221,7 @@ impl Multi {
                         view.lines.mark(*line);
                         bytes.clone()
                     }
+                    Sent::Typed(bytes) => bytes.clone(),
                 };
                 // Typing by hand and sending lines do not mix.
                 view.lines.pause();

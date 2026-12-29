@@ -16,6 +16,8 @@ pub struct Offer {
     /// The old algorithms that were not used.
     algorithms: Vec<String>,
     open: bool,
+    /// The reason field takes the keys once, when it appears.
+    focus: bool,
     reason: String,
     until: String,
 }
@@ -39,6 +41,7 @@ impl Offer {
             host: host.to_owned(),
             algorithms: algorithms.to_vec(),
             open: false,
+            focus: false,
             reason: String::new(),
             until: date::date(date::now() + PROPOSED_DAYS * 24 * 60 * 60),
         })
@@ -56,6 +59,7 @@ impl Offer {
             ui.colored_label(ui.visuals().warn_fg_color, what);
             if !self.open && ui.button(texts.offer_allow).clicked() {
                 self.open = true;
+                self.focus = true;
             }
             if !self.open && ui.button(texts.close).clicked() {
                 answer = Answer::Dismissed;
@@ -70,7 +74,7 @@ impl Offer {
                     .hint_text(texts.exception_reason)
                     .desired_width(240.0),
             );
-            if ui.memory(|m| m.focused().is_none()) {
+            if std::mem::take(&mut self.focus) || ui.memory(|m| m.focused().is_none()) {
                 reason.request_focus();
             }
             let until = ui.add(
