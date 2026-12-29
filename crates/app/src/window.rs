@@ -624,7 +624,11 @@ impl View {
                         answer,
                     });
                 }
-                Event::Encrypted(negotiated) => self.encryption = Some(negotiated),
+                Event::Encrypted(negotiated) => {
+                    self.encryption = Some(negotiated);
+                    // Every host on the way let us in: nothing left to allow.
+                    self.offers.clear();
+                }
                 Event::NeedsException { host, algorithms } => {
                     self.offers.retain(|offer| offer.host() != host);
                     self.offers.extend(Offer::new(&host, &algorithms));
