@@ -5,8 +5,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use egui::{
-    Checkbox, ComboBox, Key, Modifiers, Rect, ScrollArea, Slider, TextEdit, Ui, WidgetInfo,
-    WidgetType, pos2, vec2,
+    Checkbox, ComboBox, Event, Key, Label, Modifiers, Rect, RichText, ScrollArea, Slider, TextEdit,
+    Ui, WidgetInfo, WidgetType, pos2, vec2,
 };
 use linesender::{LineSender, Pace, State, Stopped, Vendor};
 
@@ -45,8 +45,6 @@ pub struct LinePanel {
     ids: Vec<u64>,
     /// The numbers of the lines this session has been sent.
     sent: HashSet<u64>,
-    /// Lines that were removed, to know them again after an undo.
-    gone: Vec<(String, u64)>,
     /// The numbers of the lines of the run, in its order.
     queued: Vec<u64>,
     /// The text of lines that were unticked, to know them again.
@@ -69,7 +67,6 @@ impl Default for LinePanel {
             run: None,
             ids: Vec::new(),
             sent: HashSet::new(),
-            gone: Vec::new(),
             queued: Vec::new(),
             left_out: HashSet::new(),
         }
@@ -86,12 +83,13 @@ impl LinePanel {
         self.run = None;
         self.ids = self.text.lines().map(|_| fresh()).collect();
         self.sent.clear();
-        self.gone.clear();
         self.left_out.clear();
     }
 
-    /// Keep ticks and what was sent with their lines after an edit.
-    fn edited(&mut self, before: &str) {
+    /// Keep ticks with their lines after an edit. What was sent stays marked
+    /// only while the lines keep their places; after a paste, or lines added
+    /// or removed, the block is a new one.
+    fn edited(&mut self, before: &str, pasted: bool) {
         let unticked = before.lines().zip(&self.skipped).filter(|&(_, &skip)| skip);
         self.left_out.extend(
             unticked
@@ -101,18 +99,17 @@ impl LinePanel {
         self.skipped = realign(before, &self.text, &self.skipped, &self.left_out);
         let old: Vec<&str> = before.lines().collect();
         let new: Vec<&str> = self.text.lines().collect();
-        let (head, tail) = unchanged(&old, &new);
+        if pasted || old.len() != new.len() {
+            self.sent.clear();
+            self.ids = new.iter().map(|_| fresh()).collect();
+            return;
+        }
         self.ids.resize_with(old.len(), fresh);
-        for number in head..old.len() - tail {
-            self.gone.push((old[number].to_owned(), self.ids[number]));
+        for (id, (old, new)) in self.ids.iter_mut().zip(old.iter().zip(&new)) {
+            if old != new {
+                *id = fresh();
+            }
         }
-        let mut ids = self.ids[..head].to_vec();
-        for line in &new[head..new.len() - tail] {
-            let known = self.gone.iter().rposition(|(gone, _)| gone == line);
-            ids.push(known.map_or_else(fresh, |at| self.gone.swap_remove(at).1));
-        }
-        ids.extend_from_slice(&self.ids[old.len() - tail..]);
-        self.ids = ids;
     }
 
     /// A run that can still send something.
@@ -341,8 +338,13 @@ impl LinePanel {
         ui.horizontal_top(|ui| {
             let side = ui.spacing().icon_width;
             let left = ui.cursor().min.x;
-            ui.add_space(side);
+            // The box, then the mark of a sent line.
+            ui.add_space(2.0 * side);
             let before = self.text.clone();
+            let pasted = ui.input(|i| {
+                let paste = |event: &Event| matches!(event, Event::Paste(_));
+                i.events.iter().any(paste)
+            });
             let output = TextEdit::multiline(&mut self.text)
                 .code_editor()
                 .desired_width(f32::INFINITY)
@@ -351,7 +353,7 @@ impl LinePanel {
                 .interactive(!running)
                 .show(ui);
             if output.response.changed() {
-                self.edited(&before);
+                self.edited(&before, pasted);
             }
             // A click or an arrow key chooses the line to send next.
             if (output.response.clicked() || output.response.changed())
@@ -386,6 +388,12 @@ impl LinePanel {
                             self.left_out.remove(line);
                         }
                         self.run = None;
+                    }
+                    if self.was_sent(number) {
+                        let area = area.translate(vec2(side, 0.0));
+                        let mark = ui.put(area, Label::new(RichText::new("\u{2714}").weak()));
+                        let label = fill(texts.line_sent, &[&(number + 1).to_string()]);
+                        mark.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, &label));
                     }
                 }
                 first = row.ends_with_newline;
@@ -532,17 +540,13 @@ mod tests {
         assert!(!panel.running());
         assert_eq!(panel.rest(), "b\nc\n");
         assert_eq!(panel.next, 1);
-        // Also when unticked and ticked again, or removed and put back.
+        // Also when unticked and ticked again.
         panel.skipped = vec![true, false, false];
         panel.skipped = vec![false, false, false];
-        for text in ["b\nc\n", "a\nb\nc\n"] {
-            let before = std::mem::replace(&mut panel.text, text.to_owned());
-            panel.edited(&before);
-        }
         assert_eq!(panel.rest(), "b\nc\n");
         // A changed line is a new one.
         let before = std::mem::replace(&mut panel.text, "a2\nb\nc\n".to_owned());
-        panel.edited(&before);
+        panel.edited(&before, false);
         assert_eq!(panel.rest(), "a2\nb\nc\n");
         panel.load("a\nb\nc\n");
         assert_eq!(panel.rest(), "a\nb\nc\n");
@@ -556,7 +560,7 @@ mod tests {
             panel.skipped = skipped.to_vec();
             for &text in edits {
                 let before = std::mem::replace(&mut panel.text, text.to_owned());
-                panel.edited(&before);
+                panel.edited(&before, false);
             }
             panel.skipped
         };
@@ -570,6 +574,58 @@ mod tests {
         let doubled = after("a\nx\nc", &[false, true, false], &["a\nx\nx\nc"]);
         assert_eq!(doubled, [false, true, true, false]);
         assert_eq!(after("q\nq", &[false, true], &["q"]), [true]);
+    }
+
+    #[test]
+    fn a_new_block_does_not_inherit_what_was_sent() {
+        let edit = |panel: &mut LinePanel, text: &str| {
+            let before = std::mem::replace(&mut panel.text, text.to_owned());
+            panel.edited(&before, false);
+        };
+        let sent = || {
+            let mut panel = LinePanel::default();
+            panel.load("a\nb\n");
+            panel.step();
+            panel.next = 0;
+            panel
+        };
+        // Deleted and pasted again.
+        let mut panel = sent();
+        edit(&mut panel, "");
+        edit(&mut panel, "a\nb\n");
+        assert_eq!(panel.rest(), "a\nb\n");
+        // A line added or removed.
+        let mut panel = sent();
+        edit(&mut panel, "a\nb\nc\n");
+        assert_eq!(panel.rest(), "a\nb\nc\n");
+        // As many lines: only a changed one is new.
+        let mut panel = sent();
+        edit(&mut panel, "a\nbee\n");
+        assert_eq!(panel.rest(), "bee\n");
+        edit(&mut panel, "x\nbee\n");
+        edit(&mut panel, "a\nbee\n");
+        assert_eq!(panel.rest(), "a\nbee\n");
+        // A paste, also over as many lines.
+        let mut panel = sent();
+        let before = panel.text.clone();
+        panel.edited(&before, true);
+        assert_eq!(panel.rest(), "a\nb\n");
+    }
+
+    #[test]
+    fn sent_lines_are_marked() {
+        let mut panel = LinePanel::default();
+        panel.load("a\nb\n");
+        panel.step();
+        let mut harness = Harness::new_ui_state(
+            |ui, panel: &mut LinePanel| {
+                panel.ui(ui, true, &ENGLISH);
+            },
+            panel,
+        );
+        harness.run();
+        harness.get_by_label("Line 1 was sent");
+        assert!(harness.query_by_label("Line 2 was sent").is_none());
     }
 
     #[test]
