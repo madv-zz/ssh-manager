@@ -95,6 +95,9 @@ impl FileSource {
         user: &str,
         change: impl FnOnce(&List) -> Result<List, Error>,
     ) -> Result<List, Error> {
+        // Everything that opens the list comes after the lock: Windows refuses
+        // to open a file that another writer is just replacing.
+        let _lock = lock(&self.path)?;
         // Replacing a link would leave its target behind, unchanged.
         if !fs::symlink_metadata(&self.path)?.is_file() {
             return Err(Error::Invalid {
@@ -105,7 +108,6 @@ impl FileSource {
         // The rename below only needs a writable directory. Someone who may not
         // write the file itself must not replace it either.
         OpenOptions::new().append(true).open(&self.path)?;
-        let _lock = lock(&self.path)?;
         let old = read(&self.path)?;
         let list = List::from_toml(&old)?;
         if !list.access().allows(user) {
@@ -210,7 +212,7 @@ impl Temporary {
 
     fn rename(mut self, to: &Path) -> io::Result<()> {
         if let Some(from) = &self.0 {
-            fs::rename(from, to)?;
+            rename(from, to)?;
             self.0 = None;
             sync_directory(to);
         }
@@ -222,6 +224,21 @@ impl Drop for Temporary {
     fn drop(&mut self) {
         if let Some(path) = &self.0 {
             let _ = fs::remove_file(path);
+        }
+    }
+}
+
+/// On Windows a virus scanner or a reader may hold the file for a moment, and
+/// replacing it is refused meanwhile.
+fn rename(from: &Path, to: &Path) -> io::Result<()> {
+    let mut tries = if cfg!(windows) { 20 } else { 0 };
+    loop {
+        match fs::rename(from, to) {
+            Err(error) if tries > 0 && error.kind() == io::ErrorKind::PermissionDenied => {
+                tries -= 1;
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+            result => return result,
         }
     }
 }
