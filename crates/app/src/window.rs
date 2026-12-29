@@ -309,8 +309,8 @@ impl View {
                 .default_size(180.0)
                 .show_inside(ui, |ui| self.lines.ui(ui, live, texts))
                 .inner;
-            if let Some(bytes) = line {
-                self.repeat(Sent::Bytes(bytes.clone()));
+            if let Some((id, bytes)) = line {
+                self.repeat(Sent::Line(id, bytes.clone()));
                 let bytes = self.typing.line(&self.terminal, self.lines.vendor, bytes);
                 self.send(bytes);
             }

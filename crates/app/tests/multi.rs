@@ -184,3 +184,33 @@ fn lines_wait_per_session_and_an_error_stops_one() {
     assert!(harness.state().tabs[0].view.lines.running());
     assert!(!harness.state().tabs[1].view.lines.running());
 }
+
+/// A session that got further than the one that leads is not sent lines twice.
+#[test]
+fn sending_the_rest_skips_what_a_follower_already_got() {
+    let (mut harness, remotes) = workspace(&[("alpha", "vrp"), ("beta", "vrp")]);
+    click(&mut harness, "Send to alpha too");
+    click(&mut harness, "Send to beta too");
+    harness.state_mut().tabs[1]
+        .view
+        .lines
+        .load("display one\ndisplay two\n");
+    harness.run();
+    harness.run();
+    click(&mut harness, "Send all");
+    click(&mut harness, "Send to these hosts");
+    assert_eq!(typed(&remotes, 0), b"display one\r");
+    assert_eq!(typed(&remotes, 1), b"display one\r");
+    says(&remotes, 0, "display one\r\nok\r\n<sw1>");
+    says(&remotes, 1, "display one\r\nError: wrong\r\n<sw2>");
+    harness.run_steps(3);
+    assert_eq!(typed(&remotes, 0), b"display two\r");
+    says(&remotes, 0, "display two\r\nok\r\n<sw1>");
+    harness.run_steps(3);
+
+    // Beta leads the rest: alpha already had it.
+    click(&mut harness, "Send all");
+    click(&mut harness, "Send to these hosts");
+    assert_eq!(typed(&remotes, 1), b"display two\r");
+    assert_eq!(typed(&remotes, 0), b"");
+}

@@ -47,6 +47,8 @@ pub struct LinePanel {
     sent: HashSet<u64>,
     /// Lines that were removed, to know them again after an undo.
     gone: Vec<(String, u64)>,
+    /// The numbers of the lines of the run, in its order.
+    queued: Vec<u64>,
 }
 
 impl Default for LinePanel {
@@ -66,6 +68,7 @@ impl Default for LinePanel {
             ids: Vec::new(),
             sent: HashSet::new(),
             gone: Vec::new(),
+            queued: Vec::new(),
         }
     }
 }
@@ -113,13 +116,26 @@ impl LinePanel {
 
     /// The lines that sending all would send.
     pub fn rest(&self) -> String {
-        // Lines already sent are not sent again; the cursor plays no part.
+        self.unsent()
+            .iter()
+            .map(|(_, line)| format!("{line}\n"))
+            .collect()
+    }
+
+    /// The same with the number of every line. Lines already sent are not sent
+    /// again; the cursor plays no part.
+    pub fn unsent(&self) -> Vec<(u64, String)> {
         self.text
             .lines()
             .enumerate()
             .filter(|&(number, _)| self.sends(number) && !self.was_sent(number))
-            .map(|(_, line)| format!("{line}\n"))
+            .filter_map(|(number, line)| Some((*self.ids.get(number)?, line.to_owned())))
             .collect()
+    }
+
+    /// Another session sent this line here.
+    pub fn mark(&mut self, line: u64) {
+        self.sent.insert(line);
     }
 
     fn was_sent(&self, number: usize) -> bool {
@@ -138,12 +154,19 @@ impl LinePanel {
     }
 
     pub fn start(&mut self, now: Instant) {
-        let rest = self.rest();
-        self.start_with(&rest, self.fixed_delay, self.delay_ms, now);
+        let lines = self.unsent();
+        self.start_with(&lines, self.fixed_delay, self.delay_ms, now);
     }
 
-    /// Send a block that is not the text of this panel, which stays as it is.
-    pub fn start_with(&mut self, block: &str, fixed: bool, delay_ms: u64, now: Instant) {
+    /// Send lines that may be of another panel, whose text stays as it is. What
+    /// this session already got is left out.
+    pub fn start_with(
+        &mut self,
+        lines: &[(u64, String)],
+        fixed: bool,
+        delay_ms: u64,
+        now: Instant,
+    ) {
         let pace = if fixed {
             Pace::Delay(Duration::from_millis(delay_ms))
         } else {
@@ -151,7 +174,14 @@ impl LinePanel {
                 timeout: PROMPT_TIMEOUT,
             }
         };
-        self.run = Some(LineSender::new(block, self.vendor, pace, now));
+        let mut block = String::new();
+        self.queued.clear();
+        for (id, line) in lines.iter().filter(|(id, _)| !self.sent.contains(id)) {
+            self.queued.push(*id);
+            block.push_str(line);
+            block.push('\n');
+        }
+        self.run = Some(LineSender::new(&block, self.vendor, pace, now));
     }
 
     pub fn cancel(&mut self) {
@@ -188,7 +218,16 @@ impl LinePanel {
     }
 
     pub fn tick(&mut self, now: Instant) -> Option<Vec<u8>> {
-        self.run.as_mut()?.tick(now)
+        let run = self.run.as_mut()?;
+        let bytes = run.tick(now)?;
+        if let Some(&id) = self.queued.get(run.sent() - 1) {
+            self.sent.insert(id);
+            // Ctrl+Enter goes on after it.
+            if let Some(number) = self.ids.iter().position(|&line| line == id) {
+                self.next = number + 1;
+            }
+        }
+        Some(bytes)
     }
 
     pub fn deadline(&self) -> Option<Instant> {
@@ -208,7 +247,7 @@ impl LinePanel {
     }
 
     /// The next single line, and move on.
-    fn step(&mut self) -> Option<Vec<u8>> {
+    fn step(&mut self) -> Option<(u64, Vec<u8>)> {
         let number = self.upcoming()?;
         let line = self.text.lines().nth(number)?;
         let mut bytes: Vec<u8> = line
@@ -218,12 +257,13 @@ impl LinePanel {
             .into_bytes();
         bytes.push(b'\r');
         self.next = number + 1;
-        self.sent.extend(self.ids.get(number));
-        Some(bytes)
+        let id = *self.ids.get(number)?;
+        self.sent.insert(id);
+        Some((id, bytes))
     }
 
-    /// Draw the panel. Returns a single line to send now.
-    pub fn ui(&mut self, ui: &mut Ui, live: bool, texts: &Texts) -> Option<Vec<u8>> {
+    /// Draw the panel. Returns a single line to send now, with its number.
+    pub fn ui(&mut self, ui: &mut Ui, live: bool, texts: &Texts) -> Option<(u64, Vec<u8>)> {
         let mut single = None;
         let running = self.running();
         // Before the editor, which would otherwise add a new line.
@@ -418,8 +458,11 @@ fn vendor_name(vendor: Vendor, texts: &Texts) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Instant;
+
     use egui_kittest::Harness;
     use egui_kittest::kittest::Queryable;
+    use linesender::Vendor;
 
     use super::{LinePanel, realign};
     use crate::lang::ENGLISH;
@@ -440,7 +483,7 @@ mod tests {
         panel.load("a\nb\nc\n");
         panel.skipped = vec![true, false, true];
         assert_eq!(panel.rest(), "b\n");
-        assert_eq!(panel.step(), Some(b"b\r".to_vec()));
+        assert_eq!(panel.step().map(|s| s.1), Some(b"b\r".to_vec()));
         assert_eq!(panel.step(), None);
     }
 
@@ -451,9 +494,37 @@ mod tests {
         // Where editing or a click leaves it: on the last line.
         panel.next = 2;
         assert_eq!(panel.rest(), "a\nb\nc\n");
-        assert_eq!(panel.step(), Some(b"c\r".to_vec()));
+        assert_eq!(panel.step().map(|s| s.1), Some(b"c\r".to_vec()));
         // One sent by hand is not sent again.
         assert_eq!(panel.rest(), "a\nb\n");
+    }
+
+    #[test]
+    fn after_an_error_what_was_sent_stays_sent() {
+        let now = Instant::now();
+        let mut panel = LinePanel::default();
+        panel.vendor = Vendor::Huawei;
+        panel.load("a\nb\nc\n");
+        panel.start(now);
+        assert_eq!(panel.tick(now), Some(b"a\r".to_vec()));
+        panel.output(b"a\r\nError: wrong\r\n");
+        assert!(!panel.running());
+        assert_eq!(panel.rest(), "b\nc\n");
+        assert_eq!(panel.next, 1);
+        // Also when unticked and ticked again, or removed and put back.
+        panel.skipped = vec![true, false, false];
+        panel.skipped = vec![false, false, false];
+        for text in ["b\nc\n", "a\nb\nc\n"] {
+            let before = std::mem::replace(&mut panel.text, text.to_owned());
+            panel.edited(&before);
+        }
+        assert_eq!(panel.rest(), "b\nc\n");
+        // A changed line is a new one.
+        let before = std::mem::replace(&mut panel.text, "a2\nb\nc\n".to_owned());
+        panel.edited(&before);
+        assert_eq!(panel.rest(), "a2\nb\nc\n");
+        panel.load("a\nb\nc\n");
+        assert_eq!(panel.rest(), "a\nb\nc\n");
     }
 
     #[test]

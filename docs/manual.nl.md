@@ -250,7 +250,8 @@ verstuurt één regel, ook een al verstuurde; klik in de tekst om te kiezen welk
 Een regel geldt als verstuurd tot je hem wijzigt of het blok opnieuw plakt.
 
 Voor elke regel staat een vinkje. Uitgevinkte regels worden overgeslagen, ook
-door de sessies die meedoen met multi-send. Je opent het paneel met **Regel voor
+door de sessies die meedoen met multi-send. Ook zo'n sessie krijgt een regel
+niet twee keer. Je opent het paneel met **Regel voor
 regel** in de werkbalk of met Ctrl+Shift+L.
 
 ### Multi-send
