@@ -239,7 +239,7 @@ the text to choose which. A line counts as sent until you change it or paste the
 block again.
 
 Every line has a tick box. Unticked lines are skipped, also by the sessions that
-follow with multi-send. Open the panel with **Line by line** in the toolbar or
+follow with multi-send. A following session is not sent a line twice either. Open the panel with **Line by line** in the toolbar or
 with Ctrl+Shift+L.
 
 ### Multi-send

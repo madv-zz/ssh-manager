@@ -38,7 +38,8 @@ pub enum Sent {
     /// Keys, encoded per session because they differ in cursor key mode.
     Keys(Vec<Event>, Modifiers),
     Paste(String),
-    Bytes(Vec<u8>),
+    /// A line of the panel, by its number.
+    Line(u64, Vec<u8>),
 }
 
 /// What the whole window remembers.
@@ -214,7 +215,10 @@ impl Multi {
                         view.typing.encode(events, *held, cursor)
                     }
                     Sent::Paste(text) => view.terminal.paste(text),
-                    Sent::Bytes(bytes) => bytes.clone(),
+                    Sent::Line(line, bytes) => {
+                        view.lines.mark(*line);
+                        bytes.clone()
+                    }
                 };
                 // Typing by hand and sending lines do not mix.
                 view.lines.pause();
@@ -241,8 +245,8 @@ impl Multi {
         group: &[usize],
         texts: &Texts,
     ) {
-        let rest = tabs[active].view.lines.rest();
-        let count = rest.lines().count();
+        let rest = tabs[active].view.lines.unsent();
+        let count = rest.len();
         let mut answer = ui
             .input(|i| i.key_pressed(egui::Key::Escape))
             .then_some(false);
