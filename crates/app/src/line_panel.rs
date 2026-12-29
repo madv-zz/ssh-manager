@@ -49,6 +49,8 @@ pub struct LinePanel {
     gone: Vec<(String, u64)>,
     /// The numbers of the lines of the run, in its order.
     queued: Vec<u64>,
+    /// The text of lines that were unticked, to know them again.
+    left_out: HashSet<String>,
 }
 
 impl Default for LinePanel {
@@ -69,6 +71,7 @@ impl Default for LinePanel {
             sent: HashSet::new(),
             gone: Vec::new(),
             queued: Vec::new(),
+            left_out: HashSet::new(),
         }
     }
 }
@@ -84,11 +87,18 @@ impl LinePanel {
         self.ids = self.text.lines().map(|_| fresh()).collect();
         self.sent.clear();
         self.gone.clear();
+        self.left_out.clear();
     }
 
     /// Keep ticks and what was sent with their lines after an edit.
     fn edited(&mut self, before: &str) {
-        self.skipped = realign(before, &self.text, &self.skipped);
+        let unticked = before.lines().zip(&self.skipped).filter(|&(_, &skip)| skip);
+        self.left_out.extend(
+            unticked
+                .filter(|(line, _)| !line.trim().is_empty())
+                .map(|(line, _)| line.to_owned()),
+        );
+        self.skipped = realign(before, &self.text, &self.skipped, &self.left_out);
         let old: Vec<&str> = before.lines().collect();
         let new: Vec<&str> = self.text.lines().collect();
         let (head, tail) = unchanged(&old, &new);
@@ -372,6 +382,9 @@ impl LinePanel {
                     });
                     if response.changed() {
                         self.skipped[number] = !send;
+                        if send && let Some(line) = self.text.lines().nth(number) {
+                            self.left_out.remove(line);
+                        }
                         self.run = None;
                     }
                 }
@@ -412,22 +425,28 @@ impl LinePanel {
 }
 
 /// Keep each tick with its line while the text is edited. An unticked line must
-/// not become a ticked one because something was typed above it.
-fn realign(before: &str, after: &str, skipped: &[bool]) -> Vec<bool> {
+/// never silently become a ticked one: when in doubt it stays unticked.
+fn realign(before: &str, after: &str, skipped: &[bool], left_out: &HashSet<String>) -> Vec<bool> {
     let old: Vec<&str> = before.lines().collect();
     let new: Vec<&str> = after.lines().collect();
     let flag = |number: usize| skipped.get(number).copied().unwrap_or(false);
     let (head, tail) = unchanged(&old, &new);
+    // Split, joined or rewritten: one unticked line leaves all of them out.
+    let changed = (head..old.len() - tail).any(flag);
+    let copies = |lines: &[&str], line: &str| lines.iter().filter(|&&l| l == line).count();
     (0..new.len())
         .map(|number| {
-            if number < head {
+            let line = new[number];
+            let here = if number < head {
                 flag(number)
             } else if number >= new.len() - tail {
                 flag(number + old.len() - new.len())
             } else {
-                // Changed lines: by place while there is one.
-                number < old.len() - tail && flag(number)
-            }
+                changed
+            };
+            // Put back, copied or one of several removed: which is which is
+            // not known.
+            here || (left_out.contains(line) && copies(&old, line) != copies(&new, line))
         })
         .collect()
 }
@@ -470,7 +489,7 @@ mod tests {
     #[test]
     fn a_tick_stays_with_its_line() {
         let skipped = [false, true, false];
-        let same = |after: &str| realign("a\nb\nc", after, &skipped);
+        let same = |after: &str| realign("a\nb\nc", after, &skipped, &Default::default());
         assert_eq!(same("new\na\nb\nc"), [false, false, true, false]);
         assert_eq!(same("b\nc"), [true, false]);
         assert_eq!(same("a\nbee\nc"), [false, true, false]);
@@ -525,6 +544,30 @@ mod tests {
         assert_eq!(panel.rest(), "a2\nb\nc\n");
         panel.load("a\nb\nc\n");
         assert_eq!(panel.rest(), "a\nb\nc\n");
+    }
+
+    #[test]
+    fn an_unticked_line_is_not_ticked_by_an_edit() {
+        let after = |start: &str, skipped: &[bool], edits: &[&str]| {
+            let mut panel = LinePanel::default();
+            panel.load(start);
+            panel.skipped = skipped.to_vec();
+            for &text in edits {
+                let before = std::mem::replace(&mut panel.text, text.to_owned());
+                panel.edited(&before);
+            }
+            panel.skipped
+        };
+        // Select all, delete, undo.
+        let undone = after("a\nb\nc", &[false, true, false], &["", "a\nb\nc"]);
+        assert_eq!(undone, [false, true, false]);
+        // Split and joined.
+        assert_eq!(after("ab cd", &[true], &["ab\n cd"]), [true, true]);
+        assert_eq!(after("a\nb", &[false, true], &["ab"]), [true]);
+        // Duplicated, and one of two equal lines removed.
+        let doubled = after("a\nx\nc", &[false, true, false], &["a\nx\nx\nc"]);
+        assert_eq!(doubled, [false, true, true, false]);
+        assert_eq!(after("q\nq", &[false, true], &["q"]), [true]);
     }
 
     #[test]
