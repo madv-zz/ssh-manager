@@ -42,7 +42,9 @@ enum Question {
     Delete(Removal),
     Replace(Transfer),
     /// Files dropped on a production host.
-    Upload(Vec<PathBuf>),
+    /// Where to is fixed when the question is asked: a listing may still
+    /// arrive before the answer.
+    Upload(Vec<PathBuf>, Vec<u8>),
 }
 
 pub struct FilesWindow {
@@ -177,12 +179,11 @@ impl FilesWindow {
         });
     }
 
-    fn upload(&mut self, source: PathBuf, texts: &Texts) {
+    fn upload(&mut self, source: PathBuf, directory: Vec<u8>, texts: &Texts) {
         if !source.is_absolute() {
             texts.files_full_path.clone_into(&mut self.status);
             return;
         }
-        let directory = self.directory.clone();
         self.start(Transfer::Upload { source, directory }, Existing::Refuse);
     }
 
@@ -468,7 +469,7 @@ impl FilesWindow {
                 .labelled_by(label.id);
             if ui.button(texts.files_upload).clicked() && !self.source.is_empty() {
                 let source = PathBuf::from(self.source.trim());
-                self.upload(source, texts);
+                self.upload(source, self.directory.clone(), texts);
             }
         });
         ui.label(texts.files_drop_hint);
@@ -509,11 +510,12 @@ impl FilesWindow {
         });
         if production && !paths.is_empty() {
             // A drop is easy to make by accident.
-            self.questions.push_back(Question::Upload(paths));
+            let directory = self.directory.clone();
+            self.questions.push_back(Question::Upload(paths, directory));
             return;
         }
         for path in paths {
-            self.upload(path, texts);
+            self.upload(path, self.directory.clone(), texts);
         }
     }
 
@@ -535,9 +537,9 @@ impl FilesWindow {
                     exact(removal.path()),
                     texts.really_delete,
                 ),
-                Question::Upload(paths) => (
+                Question::Upload(paths, directory) => (
                     texts.files_drop_title,
-                    fill(texts.files_drop_production, &[host]),
+                    fill(texts.files_drop_production, &[host, &text_of(directory)]),
                     paths.iter().map(|p| local_text(p)).collect(),
                     texts.files_upload,
                 ),
@@ -566,9 +568,14 @@ impl FilesWindow {
                     banner(ui, host, texts);
                 }
                 ui.label(what);
-                for line in &path {
-                    ui.monospace(line);
-                }
+                // However many there are, the buttons stay in the window.
+                egui::ScrollArea::vertical()
+                    .max_height(160.0)
+                    .show(ui, |ui| {
+                        for line in &path {
+                            ui.monospace(line);
+                        }
+                    });
                 ui.horizontal(|ui| {
                     // Cancel comes first; Enter does not agree.
                     if ui.button(texts.cancel).clicked() {
@@ -585,9 +592,9 @@ impl FilesWindow {
                     self.notes.push(format!("delete: {path}"));
                     self.send(Command::Remove(removal));
                 }
-                (Some(true), Question::Upload(paths)) => {
+                (Some(true), Question::Upload(paths, directory)) => {
                     for path in paths {
-                        self.upload(path, texts);
+                        self.upload(path, directory.clone(), texts);
                     }
                 }
                 (Some(true), Question::Replace(what)) => self.start(what, Existing::Replace),

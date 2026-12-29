@@ -272,7 +272,7 @@ texts! {
     files_folder: "Download to folder", "Downloaden naar map";
     files_source: "File to upload", "Te uploaden bestand";
     files_drop_title: "Upload to production?", "Naar productie uploaden?";
-    files_drop_production: "These files will be uploaded to {}:", "Deze bestanden worden naar {} geüpload:";
+    files_drop_production: "These files will be uploaded to {}, into {}:", "Deze bestanden worden naar {} geüpload, in {}:";
     files_drop_hint: "Or drag files onto this program to upload them here.", "Of sleep bestanden op dit programma om ze hierheen te uploaden.";
     files_full_path: "Give the full path.", "Geef het volledige pad.";
     files_done: "Done.", "Klaar.";
