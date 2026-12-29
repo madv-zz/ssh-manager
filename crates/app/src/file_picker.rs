@@ -40,6 +40,8 @@ impl Picker {
         let mut chosen = None;
         let mut cancel = ui.input(|i| i.key_pressed(Key::Escape));
         dialog(ui, texts.files_choose_title, |ui| {
+            // The same size in every folder.
+            ui.set_width(440.0);
             ui.horizontal(|ui| {
                 if ui.button(texts.files_up).clicked() {
                     go = self.directory.parent().map(Path::to_owned);
@@ -49,6 +51,7 @@ impl Picker {
             ScrollArea::vertical()
                 .max_height(280.0)
                 .min_scrolled_height(280.0)
+                .auto_shrink(false)
                 .show(ui, |ui| {
                     for (name, folder) in &self.entries {
                         let label = if *folder {
