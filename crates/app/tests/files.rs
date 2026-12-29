@@ -18,6 +18,7 @@ use ssh_manager::gate::Gate;
 use ssh_manager::prefs::Language;
 use ssh_manager::resolve::Environment;
 use ssh_manager::session::Session;
+use ssh_manager::storage::Storage;
 use ssh_manager::workspace::Workspace;
 use support::{Server, user};
 use tokio::sync::{mpsc, watch};
@@ -223,6 +224,32 @@ fn delete_and_rename_on_a_production_host() {
     let mut setup = connected("production");
     let there = setup.there.clone();
     fs::write(there.join("old"), b"x").expect("write");
+    setup.refresh();
+
+    // A dropped file is only sent after a yes.
+    let dragged = setup.here.join("drop.txt");
+    fs::write(&dragged, b"sent").expect("write");
+    let file = DroppedFile {
+        path: Some(dragged),
+        ..DroppedFile::default()
+    };
+    setup.harness.input_mut().dropped_files.push(file.clone());
+    shows(&mut setup.harness, "Upload to production?");
+    click(&mut setup.harness, "Cancel");
+    assert!(!there.join("drop.txt").exists());
+    setup.harness.input_mut().dropped_files.push(file);
+    shows(&mut setup.harness, "Upload to production?");
+    // The window has an Upload button of its own; the question's comes last.
+    setup
+        .harness
+        .query_all_by_label("Upload")
+        .last()
+        .expect("button")
+        .click();
+    until(&mut setup.harness, "upload", |_| {
+        holds(&there.join("drop.txt"), b"sent")
+    });
+    fs::remove_file(there.join("drop.txt")).expect("remove");
     setup.refresh();
 
     let whole = there.join("old").display().to_string();
@@ -470,4 +497,23 @@ fn closing_the_window_cancels() {
     click(&mut played.harness, "Files");
     assert!(job.cancel.is_cancelled());
     assert!(played.harness.query_by_label("Upload").is_none());
+}
+
+#[test]
+fn file_actions_are_in_the_audit_log() {
+    let mut played = played();
+    played.list(&[b"f"]);
+    let directory = std::env::temp_dir().join(format!("sftp-log-{}", std::process::id()));
+    // Made for this run, so that no password is written in the source.
+    let password = format!("{:?}", &vault::new_key_file().expect("random")[..16]);
+    let storage = Storage::create(&directory, &password).expect("vault");
+    played.harness.state_mut().storage = Some(storage);
+    click(&mut played.harness, "f");
+    click(&mut played.harness, "Download");
+    played.harness.step();
+    let storage = played.harness.state().storage.as_ref().expect("vault");
+    let notes: Vec<&str> = storage.data.log.iter().map(|e| e.what.as_str()).collect();
+    assert_eq!(notes, ["sftp on a: download: /srv/f"]);
+    drop(played);
+    let _ = fs::remove_dir_all(directory);
 }

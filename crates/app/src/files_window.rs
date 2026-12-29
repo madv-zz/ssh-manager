@@ -41,6 +41,8 @@ struct Renaming {
 enum Question {
     Delete(Removal),
     Replace(Transfer),
+    /// Files dropped on a production host.
+    Upload(Vec<PathBuf>),
 }
 
 pub struct FilesWindow {
@@ -72,6 +74,8 @@ pub struct FilesWindow {
     questions: VecDeque<Question>,
     running: Vec<Running>,
     status: String,
+    /// What was asked of the server, for the audit log.
+    notes: Vec<String>,
 }
 
 impl Drop for FilesWindow {
@@ -112,6 +116,7 @@ impl FilesWindow {
             questions: VecDeque::new(),
             running: Vec::new(),
             status: String::new(),
+            notes: Vec::new(),
         };
         window.list(Vec::new());
         window
@@ -137,6 +142,12 @@ impl FilesWindow {
         });
     }
 
+    /// What was asked of the server since the last call, for the audit log:
+    /// names only, never contents.
+    pub fn take_notes(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.notes)
+    }
+
     /// Show another directory of the server.
     pub fn go_to(&mut self, path: Vec<u8>) {
         self.list(path);
@@ -144,6 +155,16 @@ impl FilesWindow {
 
     fn start(&mut self, what: Transfer, existing: Existing) {
         let job = Job::new();
+        let kind = match &what {
+            Transfer::Download { .. } => "download",
+            Transfer::Upload { .. } => "upload",
+        };
+        let again = match existing {
+            Existing::Replace => ", replacing",
+            Existing::Refuse => "",
+        };
+        let remote = what.remote().map(|p| text_of(&p)).unwrap_or_default();
+        self.notes.push(format!("{kind}{again}: {remote}"));
         self.running.push(Running {
             job: job.clone(),
             what: what.clone(),
@@ -279,7 +300,7 @@ impl FilesWindow {
     pub fn show(&mut self, ui: &Ui, host: &str, production: bool, front: bool, texts: &Texts) {
         self.receive(texts);
         if front && Desk::installed(ui.ctx()) {
-            self.dropped(ui, texts);
+            self.dropped(ui, production, texts);
         }
         let title = fill(texts.files_title, &[host]);
         let window = Window::new(title.clone())
@@ -295,7 +316,7 @@ impl FilesWindow {
                 banner(ui, host, texts);
             }
             self.contents(ui, texts);
-            self.dropped(ui, texts);
+            self.dropped(ui, production, texts);
             self.ask(ui, host, production, texts);
         });
     }
@@ -478,14 +499,21 @@ impl FilesWindow {
     }
 
     /// Files dragged onto the program go into the directory shown.
-    fn dropped(&mut self, ui: &Ui, texts: &Texts) {
+    fn dropped(&mut self, ui: &Ui, production: bool, texts: &Texts) {
         if !self.ready || self.over || self.directory.is_empty() || self.asking() {
             return;
         }
-        for file in ui.input(|i| i.raw.dropped_files.clone()) {
-            if let Some(path) = file.path {
-                self.upload(path, texts);
-            }
+        let paths: Vec<PathBuf> = ui.input(|i| {
+            let files = i.raw.dropped_files.iter();
+            files.filter_map(|file| file.path.clone()).collect()
+        });
+        if production && !paths.is_empty() {
+            // A drop is easy to make by accident.
+            self.questions.push_back(Question::Upload(paths));
+            return;
+        }
+        for path in paths {
+            self.upload(path, texts);
         }
     }
 
@@ -506,6 +534,12 @@ impl FilesWindow {
                     ),
                     exact(removal.path()),
                     texts.really_delete,
+                ),
+                Question::Upload(paths) => (
+                    texts.files_drop_title,
+                    fill(texts.files_drop_production, &[host]),
+                    paths.iter().map(|p| local_text(p)).collect(),
+                    texts.files_upload,
                 ),
                 Question::Replace(what) => {
                     let (text, path) = match what {
@@ -546,7 +580,16 @@ impl FilesWindow {
                 });
             });
             match (decision, question) {
-                (Some(true), Question::Delete(removal)) => self.send(Command::Remove(removal)),
+                (Some(true), Question::Delete(removal)) => {
+                    let path = text_of(removal.path());
+                    self.notes.push(format!("delete: {path}"));
+                    self.send(Command::Remove(removal));
+                }
+                (Some(true), Question::Upload(paths)) => {
+                    for path in paths {
+                        self.upload(path, texts);
+                    }
+                }
                 (Some(true), Question::Replace(what)) => self.start(what, Existing::Replace),
                 (Some(false), _) => {}
                 (None, question) => self.questions.push_front(question),
@@ -581,10 +624,14 @@ impl FilesWindow {
                 });
             });
             match decision {
-                Some(true) => self.send(Command::Rename {
-                    path: renaming.path,
-                    name: renaming.name.into_bytes(),
-                }),
+                Some(true) => {
+                    let (from, to) = (text_of(&renaming.path), printable(&renaming.name));
+                    self.notes.push(format!("rename: {from} to {to}"));
+                    self.send(Command::Rename {
+                        path: renaming.path,
+                        name: renaming.name.into_bytes(),
+                    });
+                }
                 Some(false) => {}
                 None => self.renaming = Some(renaming),
             }

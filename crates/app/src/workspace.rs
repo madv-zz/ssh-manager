@@ -418,6 +418,12 @@ impl Workspace {
             let texts = tab.view.prefs.texts();
             if let Some(files) = &mut tab.view.files {
                 files.show(ui, &tab.title, tab.production, front, texts);
+                for note in files.take_notes() {
+                    if let Some(storage) = &mut self.storage {
+                        storage.data.note(format!("sftp on {}: {note}", tab.title));
+                        self.dirty = true;
+                    }
+                }
                 if files.closed {
                     // Closing it cancels what it was doing.
                     tab.view.files = None;

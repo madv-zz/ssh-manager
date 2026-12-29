@@ -293,7 +293,9 @@ turns that off for the session.
 With an SSH session open, click **Files**. **Up**, **Home**, **Refresh** and
 **Open folder** move around. **Download** saves the selected file in the folder of
 **Download to folder**; **Upload** sends the **File to upload**, or drag files
-onto the program. Give full paths. **Rename** and **Delete** work on the server;
+onto the program (on a production host that is asked first). With the vault
+open, uploads, downloads, deletes and renames that were asked for are in the
+audit log, by name. Give full paths. **Rename** and **Delete** work on the server;
 deleting asks first and only removes empty folders. Folders are not transferred.
 Replacing an existing file is asked first.
 

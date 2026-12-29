@@ -309,7 +309,9 @@ zet dat voor de sessie uit.
 Klik bij een open SSH-sessie op **Bestanden**. Met **Omhoog**, **Thuismap**,
 **Vernieuwen** en **Map openen** blader je. **Downloaden** zet het gekozen bestand
 in de map bij **Downloaden naar map**; **Uploaden** stuurt het **Te uploaden
-bestand**, of sleep bestanden op het programma. Geef volledige paden.
+bestand**, of sleep bestanden op het programma (op een productiehost wordt dat
+eerst gevraagd). Is de kluis open, dan staan gevraagde uploads, downloads,
+verwijderingen en naamswijzigingen met de bestandsnaam in het logboek. Geef volledige paden.
 **Hernoemen** en **Verwijderen** werken op de server; verwijderen vraagt eerst en
 kan alleen bij lege mappen. Mappen worden niet overgezet. Vervangen van een
 bestaand bestand wordt eerst gevraagd.
