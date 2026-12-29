@@ -120,6 +120,24 @@ turn, output scrolling: 9.4 to 11.6 ms median and 13.5 to 16.6 ms at 95%,
 before 17.6 to 18.4 and 25.4 to 28.3 ms. One other run of the final build gave
 19.5 and 25.0 ms; the load at that moment was not recorded.
 
+## An old computer, simulated (step 5C.4)
+
+There is no old computer to measure on, so two bounds, `dev/speed.sh`,
+29-12-2026, two processors, five sessions; a real old computer should fall
+between them. Too kind: two efficiency cores of the development laptop. Too
+harsh: `qemu-x86_64 -cpu core2duo` (every instruction emulated). "Old" is the
+build before drawing with threads. Key to glyph, median.
+
+| | Typing, old / new | Output scrolling, old / new |
+|---|---|---|
+| Two cores, 1366x768 | 4.8 / 5.2 ms | 7.2 / 6.9 ms |
+| Two cores, 1920x1080 | 13.3 / 8.7 ms | **42.8 / 38.2** ms |
+| Emulated, 1366x768 | **140 / 158** ms | **488 / 413** ms |
+
+The limit of 20 ms is met on two cores except for scrolling output on a large
+window. Under emulation it is missed everywhere, and threads make typing a
+little slower there. Emulated 1920x1080 was not finished.
+
 ## Open
 
 - Speed on a real old processor. A 1920x1080 window is very likely to miss
