@@ -22,6 +22,10 @@ pub type Draw = Box<dyn FnMut(&mut Ui)>;
 /// The most often a minimized program draws.
 const HIDDEN_PACE: Duration = Duration::from_millis(100);
 
+/// The widest picture egui may ask for. Without it egui assumes 2048, which
+/// makes remote screens smaller than they can be shown.
+const MAX_PICTURE_SIDE: usize = 4096;
+
 /// Something wants a new frame at this time.
 struct Wake(Instant);
 
@@ -57,8 +61,9 @@ impl Pane {
             ViewportId::ROOT,
             &window,
             Some(scale),
-            None,
-            None,
+            // Without it the system theme is only known after it changes.
+            window.theme(),
+            Some(MAX_PICTURE_SIDE),
         );
         Ok(Self {
             state,
@@ -66,6 +71,39 @@ impl Pane {
             window,
             renderer: EguiSoftwareRender::new(ColorFieldOrder::Bgra),
         })
+    }
+
+    /// Do what the frame asked of this window. Returns true when it asked to
+    /// be closed.
+    fn obey(&mut self, context: &Context, output: &mut FullOutput) -> bool {
+        let Some(root) = output.viewport_output.remove(&ViewportId::ROOT) else {
+            return false;
+        };
+        let close = root.commands.contains(&ViewportCommand::Close);
+        let mut info = egui::ViewportInfo::default();
+        let mut actions = Vec::new();
+        egui_winit::process_viewport_commands(
+            context,
+            &mut info,
+            root.commands,
+            &self.window,
+            &mut actions,
+        );
+        // Cut, copy and paste by the mouse or a menu are left to the window loop.
+        for action in actions {
+            let event = match action {
+                ActionRequested::Cut => Event::Cut,
+                ActionRequested::Copy => Event::Copy,
+                ActionRequested::Paste => match self.state.clipboard_text() {
+                    Some(text) if !text.is_empty() => Event::Paste(text.replace("\r\n", "\n")),
+                    _ => continue,
+                },
+                ActionRequested::Screenshot(_) => continue,
+            };
+            self.state.egui_input_mut().events.push(event);
+            self.window.request_redraw();
+        }
+        close
     }
 
     fn paint(&mut self, context: &Context, output: FullOutput) -> Result<(), SoftBufferError> {
@@ -198,28 +236,8 @@ impl<F: FnOnce(Context) -> Draw> Host<F> {
         }
         let input = main.state.take_egui_input(&main.window);
         let mut output = self.context.run_ui(input, |ui| draw(ui));
-        if let Some(root) = output.viewport_output.remove(&ViewportId::ROOT) {
-            if root.commands.contains(&ViewportCommand::Close) {
-                event_loop.exit();
-            }
-            let mut info = egui::ViewportInfo::default();
-            let mut actions = Vec::new();
-            egui_winit::process_viewport_commands(
-                &self.context,
-                &mut info,
-                root.commands,
-                &main.window,
-                &mut actions,
-            );
-            // A paste by the mouse or a menu is left to the window loop.
-            if actions.contains(&ActionRequested::Paste)
-                && let Some(text) = main.state.clipboard_text()
-                && !text.is_empty()
-            {
-                let text = text.replace("\r\n", "\n");
-                main.state.egui_input_mut().events.push(Event::Paste(text));
-                main.window.request_redraw();
-            }
+        if main.obey(&self.context, &mut output) {
+            event_loop.exit();
         }
         main.paint(&self.context, output)
             .map_err(|error| error.to_string())?;
@@ -265,6 +283,10 @@ impl<F: FnOnce(Context) -> Draw> Host<F> {
             }
             if let Some(pane) = self.tools.get_mut(key) {
                 pane.window.set_title(&child.title);
+                if pane.obey(&child.context, &mut output) {
+                    child.close = true;
+                    main.window.request_redraw();
+                }
                 if let Err(error) = pane.paint(&child.context, output) {
                     eprintln!("cannot draw a window: {error}");
                     child.close = true;

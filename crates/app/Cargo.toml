@@ -55,8 +55,9 @@ egui_software_backend = { version = "0.0.3", default-features = false, features 
 winit = "0.30"
 softbuffer = "0.4"
 bytemuck = "1.25"
-# Without this feature copy and paste would stay inside the program.
-egui-winit = { version = "0.34", default-features = false, features = ["clipboard"] }
+# Without `clipboard` copy and paste would stay inside the program; without
+# `wayland` and `x11` the program's name for the desktop (app id) is ignored.
+egui-winit = { version = "0.34", default-features = false, features = ["clipboard", "wayland", "x11"] }
 tokio = { version = "1", default-features = false, features = ["rt", "macros", "sync", "process", "io-util", "net", "time"] }
 
 # The sessions and host keys `PuTTY` has in the registry. Already in the lock

@@ -134,6 +134,7 @@ pub(crate) fn show(
         // The look of the main window.
         let context = &child.context;
         context.set_theme(parent.theme());
+        context.set_zoom_factor(parent.zoom_factor());
         for theme in [Theme::Dark, Theme::Light] {
             context.set_style_of(theme, parent.style_of(theme));
         }
