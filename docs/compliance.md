@@ -124,7 +124,7 @@ The application supports these; an organisation still has to operate them.
 |---|---|---|
 | 8.5 Secure authentication | key and password logins, host key checking; old algorithms only as dated exception | in place |
 | 8.24 Use of cryptography | strict SSH lists; FIPS module for storage | SSH in place; vault: AES-256-GCM (SP 800-38D), PBKDF2-HMAC-SHA-256 (SP 800-132), keys from the FIPS module |
-| 5.17 Authentication information | master password (15+), keys and passwords only inside the vault | in place; optional key file as second factor, recovery code, lock after 15 minutes, after sleep and on screen lock (Linux); screen lock on Windows and FIDO2 open |
+| 5.17 Authentication information | master password (15+), keys and passwords only inside the vault | in place; optional key file as second factor, recovery code, lock after 15 minutes, after sleep and on screen lock; FIDO2 open |
 | 8.10 Information deletion | "Wipe all": one pass of zeros (NIST SP 800-88 "Clear" at best), vault first, then the other own files | in place; no guarantee on flash memory, and old copies of the vault are not reached (see the threat model); the audit log goes too, which the organisation has to approve |
 | 8.15 Logging | audit log without secrets inside the vault, export by the user | in place |
 | 8.8, 5.21 Vulnerabilities and suppliers | audit, deny, Dependabot, dependency review | in place |

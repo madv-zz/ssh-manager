@@ -376,10 +376,12 @@ tekst, alleen als je erop klikt.
   versleuteld).
 
 De kluis vergrendelt zichzelf na 15 minuten zonder toetsen of muis, en nadat de
-computer heeft geslapen. Alleen op Linux vergrendelt hij ook binnen enkele
-seconden nadat je het scherm vergrendelt; daarvoor zijn `loginctl` en een
-bureaublad nodig dat de vergrendeling daar meldt. Op Windows wordt het
-vergrendelen van het scherm niet opgemerkt. Open sessies lopen door.
+computer heeft geslapen: na de slaapstand vergrendelt hij binnen enkele seconden
+na het ontwaken, niet voor het slapen. Hij vergrendelt ook binnen enkele
+seconden nadat je het scherm vergrendelt. Op Linux zijn daarvoor `loginctl` en
+een bureaublad nodig dat de vergrendeling daar meldt; op Windows vraagt het
+programma aan `tasklist` of het vergrendelscherm er staat, dus waar dat niet mag
+wordt de vergrendeling niet opgemerkt. Open sessies lopen door.
 
 Hostpatronen scheid je met spaties of komma's; `*` en `?` passen, `!` sluit uit,
 `tag:patroon` kijkt naar de tag. Ze worden vergeleken met de host waarmee
