@@ -400,8 +400,8 @@ was offered for, and not telnet.
 
 ## Session logs
 
-Off unless you name hosts. **Tools, Session logs**: fill in host patterns and
-**Days to keep** (90 by default). Logs are encrypted in `data`; **Export** writes
+A new vault logs every session (`*`). **Tools, Session logs**: narrow the host
+patterns or empty the field to stop, and set **Days to keep** (90 by default). Logs are encrypted in `data`; **Export** writes
 one as readable text into the `data` folder. It applies to sessions opened after
 you set it.
 

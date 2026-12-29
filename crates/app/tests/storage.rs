@@ -401,12 +401,15 @@ fn commands_have_fields_and_are_kept() {
     assert_eq!(storage.data.snippets.len(), 1);
 }
 
-/// 3B.5: only named hosts are logged, and the log is closed with the tab.
+/// 3B.5: a new vault logs every host; only named hosts are logged, and the log
+/// is closed with the tab.
 #[test]
 fn sessions_of_named_hosts_are_logged() {
     use ssh_manager::logging::SessionLog;
     let dir = Dir::new("sessionlog");
     let mut storage = Storage::create(&dir.0, &PASSWORD).expect("create");
+    assert_eq!(storage.data.log_hosts, "*");
+    storage.data.log_hosts = String::new();
     assert!(SessionLog::start(&mut storage, "core", "").is_none());
     assert!(storage.data.log_key.is_empty());
     storage.data.log_hosts = "core* tag:edge".to_owned();

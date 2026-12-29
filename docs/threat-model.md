@@ -148,6 +148,8 @@ limited in number, length and compiled size.
 
 ## Session logs in the program
 
-Off unless a host is named. Only what the device sends is written, so typed
+On for every host in a new vault, so that a session can be traced; the host
+patterns narrow or stop it. The output can hold secrets of a device, so the logs
+are encrypted and removed after 90 days. Only what the device sends is written, so typed
 passwords are not, unless the device shows them. The key is in the vault; a log
 exported as text is readable.
