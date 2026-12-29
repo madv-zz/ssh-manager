@@ -557,7 +557,18 @@ fn lock(path: &Path) -> Result<File, Error> {
         .create(true)
         .truncate(false)
         .open(beside(path, ".lock"))?;
-    match file.try_lock() {
+    // A process being started, by this program too, holds a copy of an open
+    // lock until it runs its own program; so a lock just released can look
+    // taken for a moment.
+    let mut tried = file.try_lock();
+    for _ in 0..10 {
+        if !matches!(tried, Err(TryLockError::WouldBlock)) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        tried = file.try_lock();
+    }
+    match tried {
         Ok(()) => Ok(file),
         Err(TryLockError::WouldBlock) => Err(Error::InUse),
         // Some file systems cannot lock; the vault must still open there.
