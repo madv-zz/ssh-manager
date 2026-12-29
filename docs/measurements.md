@@ -46,6 +46,31 @@ Missed:
   the size of the window (15 to 37 ms at 1920x1080, 9 to 13 ms at 1100x640),
   so drawing the window on the processor is the likely cause.
 
+## Scrollback setting and drawing by row
+
+`dev/speed.sh` at 1920x1080 (178 columns, 51 rows), 28 processors, load 1 to 9.
+Before: one mesh for the whole terminal. After: one mesh per row, so that only
+changed rows are drawn again. Two runs before, three after.
+
+| Key to glyph, median | Before | After |
+|---|---|---|
+| 1 session | 9.7 to 10.4 ms | 6.9 to 7.3 ms |
+| 5 sessions | 9.1 to 10.8 ms | 6.6 to 8.3 ms |
+| 5 sessions, full screen of text | 9.5 to 11.7 ms | 8.0 to 9.2 ms |
+
+Processor time per key follows the same pattern (1 session: 10.9 to 11.7 ms
+before, 7.8 to 8.4 ms after). Output that scrolls changes every row; that was
+not measured. The screenshots before and after differ by at most one grey level.
+
+Memory (RSS) of 5 sessions with the scrollback full, by the setting:
+
+| 1000 lines | 5000 lines | 10000 lines (default) | 50000 lines |
+|---|---|---|---|
+| 83 MB | 166 MB | 270 MB | 1100 MB |
+
+The limit of 100 MB is only met with 1000 lines. With little output, 5 sessions
+took 86 to 87 MB before and 73 to 74 MB after.
+
 ## Old processor
 
 The release build, including the FIPS module, starts and runs five sessions
