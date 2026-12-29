@@ -316,3 +316,27 @@ fn a_wrapped_tab_stays_in_one_piece() {
     }
     assert_eq!(closes.len(), names.len());
 }
+
+/// Nothing has to be typed to get rid of the question for a password.
+#[test]
+fn a_password_question_can_be_cancelled() {
+    let (mut harness, remotes) = workspace();
+    harness.state_mut().open(target("a"), "");
+    harness.run_steps(3);
+    let (answer, mut given) = tokio::sync::oneshot::channel();
+    let question = FromSession::Password {
+        host: "a".to_owned(),
+        user: "who".to_owned(),
+        answer,
+    };
+    remotes.borrow()[0].events.try_send(question).expect("ask");
+    harness.run_steps(5);
+    harness.get_by_label("Cancel").click();
+    harness.run_steps(3);
+    assert!(harness.query_by_label("Log in").is_none());
+    // Given up, not answered with nothing.
+    assert_eq!(
+        given.try_recv(),
+        Err(tokio::sync::oneshot::error::TryRecvError::Closed)
+    );
+}

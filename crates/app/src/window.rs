@@ -766,6 +766,7 @@ impl View {
             } => {
                 let mut done = false;
                 let can_remember = self.can_remember;
+                let mut cancel = cancelled;
                 dialog(ui, texts.password_title, |ui| {
                     ui.label(fill(texts.password_for, &[&host, &user]));
                     let field = ui.add(TextEdit::singleline(&mut typed).password(true));
@@ -777,9 +778,12 @@ impl View {
                     if can_remember {
                         ui.checkbox(&mut remember, texts.remember_password);
                     }
-                    done |= ui.button(texts.log_in).clicked();
+                    ui.horizontal(|ui| {
+                        cancel |= ui.button(texts.cancel).clicked();
+                        done |= ui.button(texts.log_in).clicked();
+                    });
                 });
-                if cancelled {
+                if cancel {
                     None
                 } else if done {
                     let _ = answer.send((typed, remember));
@@ -800,6 +804,7 @@ impl View {
                 answer,
             } => {
                 let mut done = false;
+                let mut cancel = cancelled;
                 dialog(ui, texts.passphrase_title, |ui| {
                     ui.label(&file);
                     let field = ui.add(TextEdit::singleline(&mut typed).password(true));
@@ -808,9 +813,12 @@ impl View {
                     } else {
                         field.request_focus();
                     }
-                    done |= ui.button(texts.open).clicked();
+                    ui.horizontal(|ui| {
+                        cancel |= ui.button(texts.cancel).clicked();
+                        done |= ui.button(texts.open).clicked();
+                    });
                 });
-                if cancelled {
+                if cancel {
                     None
                 } else if done {
                     let _ = answer.send(typed);
