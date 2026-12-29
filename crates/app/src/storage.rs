@@ -350,6 +350,15 @@ pub struct Storage {
     pub data: Data,
 }
 
+/// The audit log as text.
+pub(crate) fn log_text(data: &Data) -> String {
+    let mut text = sessionlog::EXPORT_HEADER.to_owned();
+    for entry in &data.log {
+        text.push_str(&format!("{}\t{}\n", date::time(entry.at), entry.what));
+    }
+    text
+}
+
 impl Storage {
     pub fn exists(directory: &Path) -> bool {
         ["vault", "vault.new"]
@@ -487,11 +496,7 @@ impl Storage {
     /// Write the audit log as text into the data directory, readable.
     pub fn export_log(&self) -> Result<PathBuf, Error> {
         let path = self.directory.join("audit-log.txt");
-        let mut text = sessionlog::EXPORT_HEADER.to_owned();
-        for entry in &self.data.log {
-            text.push_str(&format!("{}\t{}\n", date::time(entry.at), entry.what));
-        }
-        fs::write(&path, text)?;
+        fs::write(&path, log_text(&self.data))?;
         Ok(path)
     }
 

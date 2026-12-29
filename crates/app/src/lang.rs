@@ -644,4 +644,7 @@ texts! {
     line_sent: "Line {} was sent", "Regel {} is verstuurd";
     send_bar: "Type a line and press Enter: sent to this tab and the ticked ones", "Typ een regel en druk op Enter: naar dit tabblad en de aangevinkte";
     to_panel: "{} to the line panel", "{} naar het regelpaneel";
+    wipe_log: "The audit log is wiped too. If it has to be kept, save it first:", "Het auditlogboek wordt ook gewist. Moet het bewaard blijven, sla het dan eerst op:";
+    wipe_log_keep: "Keep the audit log", "Auditlogboek bewaren";
+    wipe_log_failed: "The log was not saved: {}", "Het logboek is niet opgeslagen: {}";
 }

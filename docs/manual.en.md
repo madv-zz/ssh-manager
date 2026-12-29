@@ -475,6 +475,9 @@ it again. See [releases](releasing.md) for how it is meant to work.
 program's data and the program itself after you type `destroy everything`.
 From a terminal: `ssh-manager --destroy`. Read the limits shown on that screen.
 
+The audit log goes too. With the vault open (or after **overview**), the window
+can first save it to a file outside the data folder.
+
 ## What is only in the full download
 
 - **VNC** (`vnc://host`) and **Remote Desktop** (`rdp://host`).

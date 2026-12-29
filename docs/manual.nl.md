@@ -501,6 +501,9 @@ de gegevens van het programma en het programma zelf, nadat je
 `alles vernietigen` hebt getypt. Vanaf de opdrachtregel: `ssh-manager --destroy`.
 Lees de grenzen die dat scherm noemt.
 
+Het auditlogboek gaat mee. Met een open kluis (of na het overzicht) kun je het
+in dit venster eerst opslaan in een bestand buiten de datamap.
+
 ## Wat alleen in de volledige download zit
 
 - **VNC** (`vnc://host`) en **extern bureaublad** (`rdp://host`).

@@ -99,6 +99,17 @@ of every file and keeps the old program. It only connects when asked, over TLS
 1.2 or 1.3 with certificate checking, and installs only after the user confirms
 the version. A build without the release key refuses every update.
 
+## What an organisation decides
+
+This project states what it does; whether that is enough follows from the
+policy of who uses it.
+
+- Cryptography: only the parts named above come from the FIPS module. If your
+  organisation requires a validated module for the whole SSH connection, this
+  program does not meet that.
+- "Wipe all" also wipes the audit log. If your organisation has to keep it,
+  save it first; the window offers that. The offer can be skipped.
+
 ## Open points
 
 - `sspi` brings smart card libraries that are not used, among them `heapless`

@@ -7,7 +7,7 @@ use zeroize::Zeroize;
 
 use crate::gate::{describe, secret};
 use crate::lang::{Texts, fill};
-use crate::storage::{Data, Storage};
+use crate::storage::{Data, Storage, log_text};
 use crate::wipe::{self, KeyUse, Outside, Places, Report, Request};
 
 /// What only the vault can tell.
@@ -16,6 +16,8 @@ struct Known {
     /// Host patterns of the stored passwords.
     passwords: Vec<String>,
     outside: Vec<Outside>,
+    /// The audit log, which goes with the vault.
+    log: String,
 }
 
 impl Known {
@@ -24,6 +26,7 @@ impl Known {
             keys: wipe::key_overview(data),
             passwords: data.passwords.iter().map(|p| p.hosts.clone()).collect(),
             outside: wipe::outside(data),
+            log: log_text(data),
         }
     }
 }
@@ -46,6 +49,9 @@ pub struct WipeWindow {
     files: Option<Vec<String>>,
     known: Option<Known>,
     problem: Option<String>,
+    /// Where to keep the audit log, and what came of it.
+    log_path: String,
+    log_said: Option<String>,
     /// Set once it is done; nothing else is shown after that.
     pub report: Option<Report>,
 }
@@ -60,6 +66,8 @@ impl WipeWindow {
         self.outside_too = false;
         self.key_file.clear();
         self.password.zeroize();
+        self.log_path.clear();
+        self.log_said = None;
     }
 
     /// Something from the vault, or for it, is in memory here.
@@ -177,6 +185,23 @@ impl WipeWindow {
             ui.label(fill(texts.wipe_passwords, &[&known.passwords.join("; ")]));
         }
         ui.separator();
+        ui.label(texts.wipe_log);
+        if self.log_path.is_empty() {
+            self.log_path = proposed_log_path();
+        }
+        ui.horizontal(|ui| {
+            ui.add(TextEdit::singleline(&mut self.log_path).desired_width(360.0));
+            if ui.button(texts.wipe_log_keep).clicked() {
+                self.log_said = Some(match keep(directory, &self.log_path, &known.log) {
+                    Ok(()) => fill(texts.exported_to, &[self.log_path.trim()]),
+                    Err(error) => fill(texts.wipe_log_failed, &[&error.to_string()]),
+                });
+            }
+        });
+        if let Some(said) = &self.log_said {
+            ui.label(said);
+        }
+        ui.separator();
         ui.strong(texts.wipe_outside);
         ui.label(texts.wipe_list_incomplete);
         if known.outside.is_empty() {
@@ -239,5 +264,51 @@ impl WipeWindow {
                 ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
             }
         });
+    }
+}
+
+/// In the home folder of the user, outside what is wiped.
+fn proposed_log_path() -> String {
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" });
+    let name = "ssh-manager-audit-log.txt";
+    home.map_or_else(PathBuf::new, PathBuf::from)
+        .join(name)
+        .display()
+        .to_string()
+}
+
+/// Write the log to a new file that only the user can read. Nothing is
+/// replaced, and a place that the wipe would take with it is refused.
+fn keep(data: &Path, to: &str, log: &str) -> std::io::Result<()> {
+    let to = Path::new(to.trim());
+    let parent = to.parent().filter(|p| !p.as_os_str().is_empty());
+    let folder = parent.unwrap_or(Path::new(".")).canonicalize()?;
+    if folder.starts_with(data.canonicalize()?) {
+        return Err(std::io::Error::other("inside the data folder"));
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut file = options.open(to)?;
+    std::io::Write::write_all(&mut file, log.as_bytes())?;
+    file.sync_all()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::keep;
+
+    #[test]
+    fn the_log_is_kept_outside_and_replaces_nothing() {
+        let root = std::env::temp_dir().join(format!("wipe-log-{}", std::process::id()));
+        let data = root.join("data");
+        std::fs::create_dir_all(&data).expect("dirs");
+        let to = root.join("log.txt").display().to_string();
+        keep(&data, &to, "first").expect("kept");
+        assert!(keep(&data, &to, "second").is_err());
+        assert_eq!(std::fs::read(&to).expect("read"), b"first");
+        assert!(keep(&data, &data.join("x").display().to_string(), "x").is_err());
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
