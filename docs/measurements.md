@@ -83,6 +83,17 @@ The column "2 processors" above pins the program to two efficiency cores of a
 new processor. Each is still much faster than a core of a Core 2 Duo, so an old
 computer will be slower than that column.
 
+## Windows 11 in a virtual machine (step 0F.2, 2E.3)
+
+Run by hand in QEMU/KVM, 29-12-2026.
+
+- The SSH probe logs in to an OpenSSH server and runs a command.
+- Login with a key that only Pageant 0.85 holds works, and fails without
+  Pageant (`crates/app/tests/pageant.rs`).
+- With `-cpu Nehalem`, standard VGA (no 3D) and no network, Windows starts and
+  the program (a build of 28-12-2026) draws its window. An older processor
+  model was not tried: Windows 11 asks for more than it has.
+
 ## Open
 
 - Speed on a real old processor. A 1920x1080 window is very likely to miss
