@@ -233,7 +233,10 @@ before the next one (at most 30 seconds). Choose the device type (Huawei, H3C,
 Cisco, Juniper, Linux, Other) or tick **Fixed delay**. **Send all** starts,
 **Pause**, **Resume** and **Stop** control it. It stops by itself on an error
 line, on a question such as `[Y/N]`, a pager or a password prompt, and when no
-prompt comes back. Ctrl+Enter sends one line; click in the text to choose which.
+prompt comes back. **Send all** sends every ticked line that was not sent yet,
+wherever the cursor is. Ctrl+Enter sends one line, also one sent before; click in
+the text to choose which. A line counts as sent until you change it or paste the
+block again.
 
 Every line has a tick box. Unticked lines are skipped, also by the sessions that
 follow with multi-send. Open the panel with **Line by line** in the toolbar or

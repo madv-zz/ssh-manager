@@ -244,8 +244,10 @@ apparaat voor de volgende (hooguit 30 seconden). Kies het soort apparaat (Huawei
 H3C, Cisco, Juniper, Linux, Overig) of vink **Vaste vertraging** aan. **Alles
 versturen** start; **Pauze**, **Hervatten** en **Stoppen** sturen bij. Het stopt
 vanzelf bij een foutregel, bij een vraag zoals `[Y/N]`, een paginastop of een
-wachtwoordprompt, en als er geen prompt terugkomt. Ctrl+Enter verstuurt één
-regel; klik in de tekst om te kiezen welke.
+wachtwoordprompt, en als er geen prompt terugkomt. **Alles versturen** stuurt elke
+aangevinkte regel die nog niet verstuurd is, waar de cursor ook staat. Ctrl+Enter
+verstuurt één regel, ook een al verstuurde; klik in de tekst om te kiezen welke.
+Een regel geldt als verstuurd tot je hem wijzigt of het blok opnieuw plakt.
 
 Voor elke regel staat een vinkje. Uitgevinkte regels worden overgeslagen, ook
 door de sessies die meedoen met multi-send. Je opent het paneel met **Regel voor
