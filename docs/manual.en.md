@@ -343,8 +343,9 @@ Type in the `user@host` field:
 Right-click a host and choose **VNC screen (through SSH)**, or type
 `vnc://user@host:5901`. The program logs in with SSH and reaches the VNC server
 on that computer itself (port 5900 when none is given).
-`vnc+direct://host` goes straight over the network, **not encrypted**, and asks
-you to confirm (**Connect unencrypted**). A VNC server that asks for a VNC
+`vnc+direct://host` goes straight over the network, **not encrypted**. It needs an
+exception first, as telnet does, and asks you to confirm (**Connect
+unencrypted**). A VNC server that asks for a VNC
 password needs an exception under **Exceptions for VNC passwords**; that scheme is
 weak. **Send my clipboard** and **Copy the server's clipboard** move text, only
 when you click them.

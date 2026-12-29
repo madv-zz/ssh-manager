@@ -180,7 +180,8 @@ fn environment(exceptions: Vec<Exception>) -> Environment {
         known_hosts: String::new(),
         keys: Vec::new(),
         passwords: Vec::new(),
-        exceptions: Vec::new(),
+        // The direct connections of these tests are allowed.
+        exceptions: vec![exception("127.0.0.1")],
         vnc_exceptions: exceptions,
         profiles: Vec::new(),
         shown: Default::default(),
@@ -368,6 +369,19 @@ fn an_unencrypted_connection_is_asked_and_marked() {
             .try_iter()
             .any(|s| s == Sent::Request { incremental: true })
     });
+}
+
+/// #281: without an exception nothing is asked and nothing is connected.
+#[test]
+fn an_unencrypted_connection_needs_an_exception() {
+    let desktop = desktop(1);
+    let mut environment = environment(Vec::new());
+    environment.exceptions = Vec::new();
+    let mut harness = harness(environment);
+    harness.state_mut().open(direct(desktop.port), "");
+    shows(&mut harness, "only works with an exception");
+    assert!(harness.query_by_label("Connect unencrypted").is_none());
+    assert!(desktop.connected.try_recv().is_err());
 }
 
 #[test]

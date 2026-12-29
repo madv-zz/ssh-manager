@@ -440,6 +440,7 @@ texts! {
     vnc_clipboard_waiting: "The server offers text.", "De server biedt tekst aan.";
     vnc_clipboard_chars: "Not sent: the VNC clipboard cannot carry these characters.", "Niet verstuurd: het VNC-klembord kan deze tekens niet aan.";
     vnc_too_large: "Larger than is accepted.", "Groter dan wordt geaccepteerd.";
+    vnc_direct_needs_exception: "{}: unencrypted VNC sends everything readable. It only works with an exception that has not ended (Tools, Vault).", "{}: VNC zonder versleuteling verstuurt alles leesbaar. Het werkt alleen met een uitzondering die niet verlopen is (Extra, Kluis).";
     vnc_direct_title: "Connect without encryption?", "Verbinden zonder versleuteling?";
     vnc_direct_explain: "{} would be reached straight over the network. What is on the screen and what you type can be read and changed on the way. vnc://host goes through SSH instead.", "{} wordt dan rechtstreeks over het netwerk bereikt. Wat op het scherm staat en wat je typt kan onderweg gelezen en gewijzigd worden. vnc://host gaat via SSH.";
     vnc_direct_connect: "Connect unencrypted", "Onversleuteld verbinden";

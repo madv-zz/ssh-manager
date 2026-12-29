@@ -361,7 +361,8 @@ Typ in het veld `gebruiker@host`:
 Klik met rechts op een host en kies **VNC-scherm (via SSH)**, of typ
 `vnc://gebruiker@host:5901`. Het programma logt in met SSH en bereikt de
 VNC-server op die computer zelf (zonder poort 5900). `vnc+direct://host` gaat
-rechtstreeks over het netwerk, **niet versleuteld**, en vraagt om bevestiging
+rechtstreeks over het netwerk, **niet versleuteld**. Daarvoor is eerst een
+uitzondering nodig, net als voor telnet, en daarna vraagt het om bevestiging
 (**Onversleuteld verbinden**). Vraagt de VNC-server een VNC-wachtwoord, dan is een
 uitzondering nodig onder **Uitzonderingen voor VNC-wachtwoorden**; dat schema is
 zwak. **Mijn klembord sturen** en **Klembord van de server kopiëren** verplaatsen

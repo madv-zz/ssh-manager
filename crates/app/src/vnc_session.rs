@@ -142,6 +142,11 @@ pub(crate) async fn run(
     let mut chain = Vec::new();
     let work = async {
         let (server, tag) = if address.direct {
+            // Everything goes over the line readable, so only on purpose, as
+            // for telnet.
+            if !resolve::excepted(environment, &address.host, "") {
+                return Err(fill(texts.vnc_direct_needs_exception, &[&shown]));
+            }
             let (answer, decision) = oneshot::channel();
             let question = Message::ConfirmDirect {
                 host: shown.clone(),

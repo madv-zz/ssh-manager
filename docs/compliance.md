@@ -39,7 +39,8 @@ its own loopback interface) is the default.
 
 In the application `vnc://[user@]host[:port]` goes through SSH (also from the
 host list, right mouse button). `vnc+direct://host[:port]` is the direct,
-unencrypted connection: it asks before anything is sent and stays marked as
+unencrypted connection: it needs a current exception with a reason, as telnet does,
+asks before anything is sent and stays marked as
 not encrypted. The clipboard crosses only when a button is clicked, in either
 direction.
 
