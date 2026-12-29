@@ -356,7 +356,10 @@ async fn connect_with_forwards(
             Ok(mut connection) => login(&mut connection, hop, report, texts)
                 .await
                 .map(|()| connection),
-            Err(error) => Err(explain(&hop.name, error, &refusal, texts)),
+            Err(error) => {
+                offer_missing(&error, hop, report).await;
+                Err(explain(&hop.name, error, &refusal, texts))
+            }
         };
         match connected {
             Ok(connection) => chain.push(connection),
@@ -368,6 +371,19 @@ async fn connect_with_forwards(
         }
     }
     Ok((chain, plan.forwards))
+}
+
+/// The server only has old algorithms of some kind: offer the exception for the
+/// ones we know, though nothing in the configuration names them.
+async fn offer_missing(error: &ssh::Error, hop: &Hop, report: &Report) {
+    let algorithms = error.old_offered();
+    if !algorithms.is_empty() && hop.needs_exception.is_empty() {
+        let offer = Event::NeedsException {
+            host: hop.name.clone(),
+            algorithms,
+        };
+        report.send(offer).await;
+    }
 }
 
 /// Say what of the configuration was not used, and offer the exception.

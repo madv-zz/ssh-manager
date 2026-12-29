@@ -108,6 +108,7 @@ fn read_until(session: &mut Session, wanted: &str) {
         match next(session) {
             Event::Output(bytes) => seen += &String::from_utf8_lossy(&bytes),
             Event::Closed(reason) => panic!("closed: {reason}"),
+            Event::NeedsException { .. } => {}
             _ => panic!("unexpected question"),
         }
     }
@@ -604,6 +605,27 @@ fn an_exception_for_one_algorithm_allows_only_that() {
     assert!(closing_reason(&mut session).contains("RSA host key has 1024 bits"));
 
     environment.exceptions.push(only("ssh-rsa"));
+    let mut session = start("box", &environment);
+    send(&session, "exit");
+    assert_eq!(closing_reason(&mut session), "Session ended.");
+}
+
+/// Nothing names the old algorithm: the server's answer does, and it is offered.
+#[test]
+fn an_old_key_exchange_is_offered_as_an_exception() {
+    let server = Server::start("KexAlgorithms diffie-hellman-group14-sha1", ("ed25519", 0));
+    let mut environment = home(&server, &block("box", &server));
+    known(&environment, &[&server]);
+    let mut session = start("box", &environment);
+    let (_, algorithms) = offered(&mut session);
+    assert_eq!(algorithms, ["diffie-hellman-group14-sha1"]);
+
+    environment.exceptions = vec![Exception {
+        hosts: "box".to_owned(),
+        reason: "old router".to_owned(),
+        until: "2999-01-01".to_owned(),
+        algorithms,
+    }];
     let mut session = start("box", &environment);
     send(&session, "exit");
     assert_eq!(closing_reason(&mut session), "Session ended.");

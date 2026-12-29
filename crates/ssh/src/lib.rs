@@ -49,6 +49,17 @@ pub enum Error {
     Protocol(russh::Error),
 }
 
+impl Error {
+    /// The old algorithms the server offers where nothing matched; empty for
+    /// every other failure.
+    pub fn old_offered(&self) -> Vec<String> {
+        let Self::Protocol(russh::Error::NoCommonAlgo { theirs, .. }) = self else {
+            return Vec::new();
+        };
+        theirs.iter().filter(|n| is_old(n)).cloned().collect()
+    }
+}
+
 impl From<russh::Error> for Error {
     fn from(error: russh::Error) -> Self {
         match error {
