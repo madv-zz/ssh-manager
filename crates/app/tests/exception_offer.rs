@@ -20,7 +20,8 @@ fn an_exception_needs_a_reason() {
     let mut harness = Harness::new_ui_state(
         |ui, state: &mut (Offer, Option<String>)| {
             if let Answer::Add(exception) = state.0.ui(ui, &ENGLISH) {
-                state.1 = Some(format!("{} {}", exception.hosts, exception.reason));
+                let what = exception.algorithms.join(" ");
+                state.1 = Some(format!("{} {} {what}", exception.hosts, exception.reason));
             }
         },
         (offer, None),
@@ -34,5 +35,8 @@ fn an_exception_needs_a_reason() {
     harness.run();
     harness.get_by_label("Add and connect again").click();
     harness.run();
-    assert_eq!(harness.state().1.as_deref(), Some("sw-1 old switch"));
+    assert_eq!(
+        harness.state().1.as_deref(),
+        Some("sw-1 old switch ssh-rsa")
+    );
 }

@@ -798,6 +798,7 @@ pub(crate) fn ntlm_exceptions(
                     hosts,
                     reason,
                     until,
+                    ..
                 } = exception;
                 ui.label(format!("{hosts}  {until}  {reason}"));
                 if *until < today {
@@ -866,6 +867,7 @@ mod tests {
             hosts: hosts.to_owned(),
             reason: reason.to_owned(),
             until: until.to_owned(),
+            ..Default::default()
         };
         let allowed = |list: &[Exception]| ntlm_exception(list, "win.lab", "").is_some();
         assert!(!allowed(&[]));
@@ -944,6 +946,7 @@ mod tests {
                 hosts: "win".to_owned(),
                 reason: reason.to_owned(),
                 until: until.to_owned(),
+                ..Default::default()
             };
             let mut harness = Harness::new_ui_state(
                 |ui, (list, draft, notes): &mut (Vec<Exception>, Exception, Vec<String>)| {

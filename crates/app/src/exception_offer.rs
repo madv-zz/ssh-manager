@@ -14,7 +14,7 @@ pub struct Offer {
     /// The name the exception will be for.
     host: String,
     /// The old algorithms that were not used.
-    algorithms: String,
+    algorithms: Vec<String>,
     open: bool,
     reason: String,
     until: String,
@@ -37,7 +37,7 @@ impl Offer {
             });
         plain.then(|| Self {
             host: host.to_owned(),
-            algorithms: algorithms.join(", "),
+            algorithms: algorithms.to_vec(),
             open: false,
             reason: String::new(),
             until: date::date(date::now() + PROPOSED_DAYS * 24 * 60 * 60),
@@ -51,7 +51,8 @@ impl Offer {
     pub fn ui(&mut self, ui: &mut Ui, texts: &Texts) -> Answer {
         let mut answer = Answer::Waiting;
         ui.horizontal_wrapped(|ui| {
-            let what = fill(texts.offer_exception, &[&self.host, &self.algorithms]);
+            let algorithms = self.algorithms.join(", ");
+            let what = fill(texts.offer_exception, &[&self.host, &algorithms]);
             ui.colored_label(ui.visuals().warn_fg_color, what);
             if !self.open && ui.button(texts.offer_allow).clicked() {
                 self.open = true;
@@ -88,6 +89,7 @@ impl Offer {
                     hosts: self.host.clone(),
                     reason: self.reason.trim().to_owned(),
                     until: self.until.clone(),
+                    algorithms: self.algorithms.clone(),
                 });
             }
             if ui.button(texts.cancel).clicked() {

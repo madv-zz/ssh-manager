@@ -125,6 +125,9 @@ pub struct Exception {
     pub reason: String,
     /// The last day it counts, `YYYY-MM-DD` in UTC.
     pub until: String,
+    /// The old algorithms it is for. Empty: all the configuration names, or
+    /// all when it names none, and telnet.
+    pub algorithms: Vec<String>,
 }
 
 /// The certificate the user accepted for a Remote Desktop server.

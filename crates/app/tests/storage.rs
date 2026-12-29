@@ -436,6 +436,7 @@ fn what_screens_add_to_the_vault_is_kept() {
         hosts: hosts.to_owned(),
         reason: "old box".to_owned(),
         until: "2999-01-01".to_owned(),
+        ..Default::default()
     };
     let certificate = Certificate {
         host: "win.example.com:3389".to_owned(),
@@ -454,4 +455,14 @@ fn what_screens_add_to_the_vault_is_kept() {
     assert_eq!(kept.vnc_exceptions, [exception("vnc.example.com")]);
     assert_eq!(kept.ntlm, [exception("win.example.com")]);
     assert_eq!(kept.certificates, [certificate]);
+}
+
+/// A vault of before exceptions named algorithms still opens, with the old
+/// meaning.
+#[test]
+fn an_older_exception_names_no_algorithms() {
+    let old = "hosts = \"box\"\nreason = \"old\"\nuntil = \"2999-01-01\"\n";
+    let exception: Exception = toml::from_str(old).expect("read");
+    assert_eq!(exception.hosts, "box");
+    assert!(exception.algorithms.is_empty());
 }

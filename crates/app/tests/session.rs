@@ -5,12 +5,13 @@
 #[path = "../../ssh/tests/support/mod.rs"]
 mod support;
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use ssh_manager::cli::{Listed, Target};
+use ssh_manager::cli::{Listed, Target, destination_of};
 use ssh_manager::prefs::Language;
-use ssh_manager::resolve::Environment;
+use ssh_manager::resolve::{Environment, excepted, plan};
 use ssh_manager::session::{Event, Session};
 use ssh_manager::storage::{Exception, StoredKey};
 use support::{Server, user};
@@ -392,6 +393,7 @@ fn old_algorithms_need_a_valid_exception() {
         hosts: hosts.to_owned(),
         reason: "old switch".to_owned(),
         until: until.to_owned(),
+        ..Default::default()
     };
     for refused in [
         vec![],
@@ -429,6 +431,7 @@ fn a_short_host_key_says_why() {
         hosts: "box".to_owned(),
         reason: "old switch".to_owned(),
         until: "2999-01-01".to_owned(),
+        ..Default::default()
     }];
     let mut session = start("box", &environment);
     send(&session, "exit");
@@ -453,6 +456,7 @@ fn telnet_needs_an_exception() {
         hosts: "127.0.0.1".to_owned(),
         reason: "console server".to_owned(),
         until: "2999-01-01".to_owned(),
+        ..Default::default()
     }];
     let mut session = start(&destination, &environment);
     assert!(session.breaks.is_none());
@@ -567,4 +571,39 @@ fn says_what_the_connection_is_encrypted_with() {
     assert_eq!(used.cipher, "aes256-ctr");
     assert_eq!(used.key_exchange, "ecdh-sha2-nistp384");
     send(&session, "exit");
+}
+
+/// An exception added from the button names the algorithms it is for.
+#[test]
+fn an_exception_for_one_algorithm_allows_only_that() {
+    // An old switch: a short RSA key, and the configuration names an old MAC.
+    let server = Server::start("", ("rsa", 2048));
+    let config = block("box", &server) + " MACs +hmac-sha1\n";
+    let mut environment = home(&server, &config);
+    known(&environment, &[&server]);
+    let only = |algorithm: &str| Exception {
+        hosts: "box".to_owned(),
+        reason: "old switch".to_owned(),
+        until: "2999-01-01".to_owned(),
+        algorithms: vec![algorithm.to_owned()],
+    };
+
+    // The one for the host key leaves the MAC asked for.
+    environment.exceptions = vec![only("ssh-rsa")];
+    let target = destination_of("box").expect("target");
+    let planned = plan(&target, &environment, &HashSet::new()).expect("plan");
+    assert_eq!(planned.hops[0].security.allow_old, ["ssh-rsa"]);
+    assert_eq!(planned.hops[0].needs_exception, ["hmac-sha1"]);
+    // And it opens nothing else, such as telnet.
+    assert!(!excepted(&environment, "box", ""));
+
+    environment.exceptions = vec![only("hmac-sha1")];
+    let mut session = start("box", &environment);
+    assert_eq!(offered(&mut session).1, ["ssh-rsa"]);
+    assert!(closing_reason(&mut session).contains("RSA host key has 2048 bits"));
+
+    environment.exceptions.push(only("ssh-rsa"));
+    let mut session = start("box", &environment);
+    send(&session, "exit");
+    assert_eq!(closing_reason(&mut session), "Session ended.");
 }
