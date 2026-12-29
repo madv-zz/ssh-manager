@@ -184,3 +184,18 @@ fn lines_wait_per_session_and_an_error_stops_one() {
     assert!(harness.state().tabs[0].view.lines.running());
     assert!(!harness.state().tabs[1].view.lines.running());
 }
+
+/// The send bar goes where typing would.
+#[test]
+fn the_send_bar_sends_to_the_ticked_sessions() {
+    let (mut harness, remotes) = workspace(&[("alpha", ""), ("beta", "")]);
+    click(&mut harness, "Send to alpha too");
+    click(&mut harness, "Send to beta too");
+    let bar = "Type a line and press Enter: sent to this tab and the ticked ones";
+    click(&mut harness, bar);
+    type_text(&mut harness, "show version");
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(typed(&remotes, 0), b"show version\r");
+    assert_eq!(typed(&remotes, 1), b"show version\r");
+}

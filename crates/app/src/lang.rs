@@ -637,4 +637,6 @@ texts! {
     offer_allow: "Allow with an exception…", "Toestaan met een uitzondering…";
     offer_add: "Add and connect again", "Toevoegen en opnieuw verbinden";
     send_line: "Send line {}", "Regel {} versturen";
+    send_bar: "Type a line and press Enter: sent to this tab and the ticked ones", "Typ een regel en druk op Enter: naar dit tabblad en de aangevinkte";
+    to_panel: "{} to the line panel", "{} naar het regelpaneel";
 }

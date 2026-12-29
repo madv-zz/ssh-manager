@@ -433,7 +433,7 @@ impl View {
     }
 
     /// Keep what was sent for the other sessions of the group.
-    fn repeat(&mut self, sent: Sent) {
+    pub(crate) fn repeat(&mut self, sent: Sent) {
         if !self.multi.group.is_empty() {
             self.multi.sent.push(sent);
         }
