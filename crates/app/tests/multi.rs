@@ -229,3 +229,27 @@ fn the_send_bar_sends_to_the_ticked_sessions() {
     assert_eq!(typed(&remotes, 0), b"show version\r");
     assert_eq!(typed(&remotes, 1), b"show version\r");
 }
+
+/// A new session is in another context: nothing counts as sent there.
+#[test]
+fn a_new_session_has_been_sent_nothing() {
+    let (mut harness, remotes) = workspace(&[("alpha", "")]);
+    let lines = &mut harness.state_mut().tabs[0].view.lines;
+    lines.load("system-view\nquit\n");
+    harness.run();
+    harness.run();
+    harness.key_press_modifiers(Modifiers::CTRL, Key::Enter);
+    harness.run();
+    assert_eq!(typed(&remotes, 0), b"system-view\r");
+    let closed = FromSession::Closed("over".to_owned());
+    remotes.borrow()[0].events.try_send(closed).expect("room");
+    harness.run();
+    // Until then, what went to the old session still shows.
+    harness.get_by_label("Line 1 was sent");
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(remotes.borrow().len(), 2);
+    let lines = &harness.state().tabs[0].view.lines;
+    assert_eq!(lines.rest(), "system-view\nquit\n");
+    assert_eq!(lines.next, 0);
+}

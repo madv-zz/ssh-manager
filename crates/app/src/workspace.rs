@@ -264,7 +264,7 @@ impl Workspace {
         tab.view.multi.off();
         // Nothing meant for the old session goes to the new one.
         tab.view.tunnels.ended();
-        tab.view.lines.disconnected();
+        tab.view.lines.new_session();
         tab.view.question = None;
         tab.view.to_paste = None;
         // A new session gets a log of its own.

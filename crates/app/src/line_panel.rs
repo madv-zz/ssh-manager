@@ -253,6 +253,13 @@ impl LinePanel {
         }
     }
 
+    /// Another session starts in another context: it has been sent nothing.
+    pub fn new_session(&mut self) {
+        self.disconnected();
+        self.sent.clear();
+        self.next = 0;
+    }
+
     /// The next single line, and move on.
     fn step(&mut self) -> Option<(u64, Vec<u8>)> {
         let number = self.upcoming()?;
