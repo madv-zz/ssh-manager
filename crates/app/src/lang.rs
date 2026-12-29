@@ -386,8 +386,8 @@ texts! {
     split_right: "Split right", "Naast elkaar";
     split_down: "Split down", "Onder elkaar";
     close_pane: "Close pane", "Vak sluiten";
-    empty_pane: "Empty. Pick a host, or right-click a tab to move it here.",
-        "Leeg. Kies een host, of klik met rechts op een tabblad om het hierheen te verplaatsen.";
+    show_here: "Show {} here", "{} hier tonen";
+    empty_pane: "Empty. Pick a host, or drag a tab here.", "Leeg. Kies een host, of sleep een tabblad hierheen.";
     move_to_pane: "Move to pane {}", "Naar vak {}";
     not_connected: "Restored from last time; not connected.", "Teruggezet van de vorige keer; niet verbonden.";
     connect: "Connect", "Verbinden";

@@ -1162,6 +1162,9 @@ impl Workspace {
     }
 }
 
+/// The tab on its way to another pane.
+pub(crate) struct DraggedTab(pub usize);
+
 /// What was clicked in a row of tabs.
 pub(crate) enum TabAction {
     Select(usize),
@@ -1217,7 +1220,12 @@ pub(crate) fn tab_row(
             multi::tick_box(ui, tab, texts);
         }
         icons::dot(ui, tab.view.session.is_some() && !tab.view.ended);
-        let response = ui.selectable_label(selected == Some(index), title);
+        let button = egui::Button::selectable(selected == Some(index), title);
+        let response = ui.add(button.sense(egui::Sense::click_and_drag()));
+        // With panes a tab can be dragged onto another one.
+        if pane.is_some() {
+            response.dnd_set_drag_payload(DraggedTab(index));
+        }
         if response.clicked() {
             action = Some(TabAction::Select(index));
         }

@@ -12,12 +12,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::cli::{Listed, Target};
 use crate::icons::{self, Icon};
-use crate::lang::Texts;
+use crate::lang::{Texts, fill};
 use crate::profiles::Shown;
 use crate::remote;
 use crate::storage::Data;
 use crate::window::View;
-use crate::workspace::{Tab, TabAction, Workspace, tab_row, title_of};
+use crate::workspace::{DraggedTab, Tab, TabAction, Workspace, tab_row, title_of};
 
 /// More would leave no room for a terminal.
 pub const MAX_PANES: usize = 6;
@@ -660,6 +660,29 @@ impl Workspace {
             let groups = self.panes.groups();
             let count = panes.len();
             self.panes.rows.resize(count, 0.0);
+            let titles: Vec<String> = self.tabs.iter().map(|t| t.title.clone()).collect();
+            // A dragged tab goes to the pane it is let go over.
+            let over = ui.input(|i| i.pointer.latest_pos());
+            let released = ui.input(|i| i.pointer.any_released());
+            if egui::DragAndDrop::has_payload_of_type::<DraggedTab>(ui.ctx())
+                && let Some(at) = over
+                && let Some(number) = panes.iter().position(|(rect, _)| rect.contains(at))
+            {
+                let colour = ui.visuals().selection.stroke.color;
+                let stroke = egui::Stroke::new(2.0_f32, colour);
+                let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::new("drop"));
+                ui.ctx().layer_painter(layer).rect_stroke(
+                    panes[number].0.shrink(1.0),
+                    0.0,
+                    stroke,
+                    egui::StrokeKind::Inside,
+                );
+                if released
+                    && let Some(tab) = egui::DragAndDrop::take_payload::<DraggedTab>(ui.ctx())
+                {
+                    self.panes.action = Some(TabAction::Move(tab.0, number));
+                }
+            }
             // Without it the dark ground of the window shows in a light theme.
             ui.painter().rect_filled(area, 0.0, ui.visuals().panel_fill);
             for (number, ((rect, shown), group)) in panes.iter().zip(&groups).enumerate() {
@@ -681,7 +704,10 @@ impl Workspace {
                     self.panes.rows[number] = ui.cursor().top() - rect.top();
                     let data = self.storage.as_ref().map(|s| &s.data);
                     let tab = shown.and_then(|t| self.tabs.get_mut(t));
-                    pane(ui, number, focused, tab, data, texts);
+                    let moved = pane(ui, number, focused, tab, &titles, data, texts);
+                    if let Some(index) = moved {
+                        self.panes.action = Some(TabAction::Move(index, number));
+                    }
                 });
             }
             self.drag_lines(ui, &lines);
@@ -808,14 +834,23 @@ fn pane(
     number: usize,
     focused: bool,
     tab: Option<&mut Tab>,
+    titles: &[String],
     data: Option<&Data>,
     texts: &Texts,
-) {
+) -> Option<usize> {
     let Some(tab) = tab else {
+        // Pick what comes here.
         ui.label(texts.empty_pane);
-        return;
+        let mut chosen = None;
+        for (index, title) in titles.iter().enumerate() {
+            if ui.button(fill(texts.show_here, &[title])).clicked() {
+                chosen = Some(index);
+            }
+        }
+        return chosen;
     };
     tab.view.pane = number;
     tab.view.focused = focused;
     tab.view.show(ui, data);
+    None
 }

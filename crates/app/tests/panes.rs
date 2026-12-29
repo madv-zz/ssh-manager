@@ -105,7 +105,7 @@ fn panes_side_by_side_and_stacked() {
     assert!(typed(&remotes, 0).is_empty() && typed(&remotes, 1).is_empty());
     let top = harness.get_by_role_and_label(Role::Button, "beta").rect();
     let below = harness
-        .get_by_label("Empty. Pick a host, or right-click a tab to move it here.")
+        .get_by_label("Empty. Pick a host, or drag a tab here.")
         .rect();
     assert!(top.bottom() <= below.top(), "{top:?} {below:?}");
 

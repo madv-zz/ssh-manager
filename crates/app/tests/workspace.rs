@@ -379,3 +379,18 @@ fn a_host_opens_on_a_double_click() {
     harness.step();
     assert_eq!(remotes.borrow().len(), 1);
 }
+
+/// An empty pane offers the open sessions.
+#[test]
+fn an_empty_pane_offers_the_sessions() {
+    let (mut harness, _remotes) = workspace();
+    harness.state_mut().open(target("only"), "");
+    harness.run_steps(3);
+    harness.get_by_label("Split right").click();
+    harness.run_steps(3);
+    harness.get_by_label("Show only here").click();
+    harness.run_steps(3);
+    // Moved, and the pane it left is gone with it.
+    assert!(harness.query_by_label("Show only here").is_none());
+    assert_eq!(harness.query_all_by_label("Close pane").count(), 0);
+}
