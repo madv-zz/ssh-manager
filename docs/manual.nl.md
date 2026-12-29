@@ -120,8 +120,8 @@ Uit de configuratie worden toegepast: `HostName`, `User`, `Port`, `IdentityFile`
 `IdentitiesOnly`, `IdentityAgent`, `UserKnownHostsFile`, `HostKeyAlias`,
 `ProxyJump`, `ProxyCommand`, `ServerAliveInterval`, `ServerAliveCountMax`, `Tag`,
 `Host`, `Match` en `Include`; oude algoritmes alleen met een
-[uitzondering](#oude-algoritmes-en-telnet). De meeste andere opties worden in de
-terminal genoemd als niet gebruikt. `LocalForward`, `RemoteForward` en
+[uitzondering](#oude-algoritmes-en-telnet). De meeste andere opties worden niet
+gebruikt; mislukt het verbinden, dan noemt de terminal ze. `LocalForward`, `RemoteForward` en
 `DynamicForward` staan bij [Tunnels](#tunnels-en-x11).
 
 Een commando uit `ProxyCommand` of `Match exec` draait pas nadat je bij **Een

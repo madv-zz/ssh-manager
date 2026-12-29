@@ -116,8 +116,8 @@ Applied from the configuration: `HostName`, `User`, `Port`, `IdentityFile`,
 `IdentitiesOnly`, `IdentityAgent`, `UserKnownHostsFile`, `HostKeyAlias`,
 `ProxyJump`, `ProxyCommand`, `ServerAliveInterval`, `ServerAliveCountMax`, `Tag`,
 `Host`, `Match` and `Include`; old algorithms only with an
-[exception](#old-algorithms-and-telnet). Most other options are named in the
-terminal as not used. `LocalForward`, `RemoteForward` and `DynamicForward` are
+[exception](#old-algorithms-and-telnet). Most other options are not used;
+when connecting fails, the terminal names them. `LocalForward`, `RemoteForward` and `DynamicForward` are
 listed under [Tunnels](#tunnels-and-x11).
 
 A `ProxyCommand` or `Match exec` command is only run after you click **Run** in

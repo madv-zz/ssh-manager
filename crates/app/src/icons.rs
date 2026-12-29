@@ -21,6 +21,8 @@ pub enum Icon {
     Server,
     Screen,
     Serial,
+    Tools,
+    Help,
 }
 
 const GREEN: Color32 = Color32::from_rgb(47, 158, 68);
@@ -33,10 +35,10 @@ impl Icon {
     fn colour(self) -> Color32 {
         match self {
             Self::New | Self::Tunnels | Self::Network => GREEN,
-            Self::Lines | Self::SplitRight | Self::SplitDown => BLUE,
+            Self::Lines | Self::SplitRight | Self::SplitDown | Self::Help => BLUE,
             Self::Files | Self::Folder | Self::Screen => ORANGE,
             Self::Break | Self::ClosePane => RED,
-            Self::Server | Self::Serial => GREY,
+            Self::Server | Self::Serial | Self::Tools => GREY,
         }
     }
 
@@ -141,6 +143,30 @@ impl Icon {
                 line(&[(5.0, 14.0), (11.0, 14.0)]);
                 line(&[(8.0, 11.0), (8.0, 14.0)]);
             }
+            Self::Tools => {
+                painter.circle_stroke(at(8.0, 8.0), 3.5 * unit, pen);
+                for (x, y) in [(0.0, 1.0), (0.7, 0.7), (1.0, 0.0), (0.7, -0.7)] {
+                    for side in [-1.0, 1.0] {
+                        let (x, y) = (x * side, y * side);
+                        line(&[
+                            (8.0 + 3.5 * x, 8.0 + 3.5 * y),
+                            (8.0 + 6.0 * x, 8.0 + 6.0 * y),
+                        ]);
+                    }
+                }
+            }
+            Self::Help => {
+                painter.circle_stroke(at(8.0, 8.0), 6.5 * unit, pen);
+                line(&[
+                    (6.0, 6.0),
+                    (7.0, 4.5),
+                    (9.0, 4.5),
+                    (10.0, 6.0),
+                    (8.0, 8.5),
+                    (8.0, 9.5),
+                ]);
+                painter.circle_filled(at(8.0, 11.7), 0.9 * unit, colour);
+            }
             Self::Serial => {
                 frame(2.0, 4.0, 12.0, 8.0);
                 for (x, y) in [(5.0, 6.5), (8.0, 6.5), (11.0, 6.5), (6.5, 9.5), (9.5, 9.5)] {
@@ -151,9 +177,9 @@ impl Icon {
     }
 }
 
-/// An icon on its own, as high as a line of text.
+/// An icon on its own, a little higher than a line of text.
 pub fn show(ui: &mut Ui, icon: Icon) {
-    let side = ui.text_style_height(&egui::TextStyle::Body);
+    let side = 1.25 * ui.text_style_height(&egui::TextStyle::Body);
     let (area, _) = ui.allocate_exact_size(Vec2::splat(side), Sense::hover());
     icon.paint(ui.painter(), area);
 }
@@ -164,7 +190,7 @@ pub fn button(ui: &mut Ui, icon: Icon, label: &str, selected: bool) -> Response 
     let text = ui
         .painter()
         .layout_no_wrap(label.to_owned(), font, ui.visuals().text_color());
-    let side = 1.5 * ui.text_style_height(&egui::TextStyle::Body);
+    let side = 2.0 * ui.text_style_height(&egui::TextStyle::Body);
     let size = vec2(
         (text.size().x + 12.0).max(side + 12.0),
         side + text.size().y + 6.0,

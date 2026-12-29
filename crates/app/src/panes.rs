@@ -660,6 +660,8 @@ impl Workspace {
             let groups = self.panes.groups();
             let count = panes.len();
             self.panes.rows.resize(count, 0.0);
+            // Without it the dark ground of the window shows in a light theme.
+            ui.painter().rect_filled(area, 0.0, ui.visuals().panel_fill);
             for (number, ((rect, shown), group)) in panes.iter().zip(&groups).enumerate() {
                 let focused = number == self.panes.focused;
                 let builder = UiBuilder::new().id_salt(("pane", number)).max_rect(*rect);
