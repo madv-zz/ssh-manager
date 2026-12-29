@@ -39,6 +39,22 @@ const LOCK_AFTER: Duration = Duration::from_secs(15 * 60);
 /// slept.
 const SLEPT: Duration = Duration::from_secs(60);
 
+/// The setup and the vault stand in a column in the middle of the window.
+fn column<R>(ui: &mut Ui, contents: impl FnOnce(&mut Ui) -> R) -> R {
+    let width = 560.0_f32.min(ui.available_width());
+    let side = (ui.available_width() - width) / 2.0;
+    ui.add_space(48.0);
+    ui.horizontal_top(|ui| {
+        ui.add_space(side);
+        ui.vertical(|ui| {
+            ui.set_width(width);
+            contents(ui)
+        })
+        .inner
+    })
+    .inner
+}
+
 pub(crate) const PRODUCTION: Color32 = Color32::from_rgb(0xb0, 0x20, 0x20);
 
 pub struct Tab {
@@ -783,20 +799,7 @@ impl Workspace {
         };
         let prefs = &mut self.prefs;
         let outcome = CentralPanel::default()
-            .show_inside(ui, |ui| {
-                let width = 560.0_f32.min(ui.available_width());
-                let side = (ui.available_width() - width) / 2.0;
-                ui.add_space(48.0);
-                ui.horizontal_top(|ui| {
-                    ui.add_space(side);
-                    ui.vertical(|ui| {
-                        ui.set_width(width);
-                        wizard.ui(ui, prefs, stored)
-                    })
-                    .inner
-                })
-                .inner
-            })
+            .show_inside(ui, |ui| column(ui, |ui| wizard.ui(ui, prefs, stored)))
             .inner;
         let sources = match outcome {
             Outcome::Busy => return,
@@ -826,17 +829,20 @@ impl Workspace {
 
     fn unlock(&mut self, ui: &mut Ui) {
         let texts = self.prefs.texts();
+        let setting_up = self.wizard.as_ref().is_some_and(|w| w.step == Step::Vault);
         let choice = CentralPanel::default()
             .show_inside(ui, |ui| {
-                if self.wizard.as_ref().is_some_and(|w| w.step == Step::Vault) {
-                    wizard::heading(ui, texts, Step::Vault);
-                }
-                let choice = self.gate.as_mut().and_then(|gate| gate.ui(ui, texts));
-                ui.separator();
-                // These work without the password.
-                self.updates.open |= ui.button(texts.updates).clicked();
-                self.wipe.open |= ui.button(texts.wipe_all).clicked();
-                choice
+                column(ui, |ui| {
+                    if setting_up {
+                        wizard::heading(ui, texts, Step::Vault);
+                    }
+                    let choice = self.gate.as_mut().and_then(|gate| gate.ui(ui, texts));
+                    ui.separator();
+                    // These work without the password.
+                    self.updates.open |= ui.button(texts.updates).clicked();
+                    self.wipe.open |= ui.button(texts.wipe_all).clicked();
+                    choice
+                })
             })
             .inner;
         let Some(choice) = choice else { return };

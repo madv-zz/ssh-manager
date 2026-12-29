@@ -468,8 +468,14 @@ impl Sidebar {
                                 if ui.add(Button::new(star).frame(false)).clicked() {
                                     self.toggled = Some(host.name.clone());
                                 }
+                                let mut name = egui::RichText::new(&host.name);
+                                if host.is_production() {
+                                    name = name
+                                        .color(egui::Color32::WHITE)
+                                        .background_color(crate::workspace::PRODUCTION);
+                                }
                                 let button = ui
-                                    .selectable_label(false, &host.name)
+                                    .selectable_label(false, name)
                                     .on_hover_text(&host.address);
                                 let mut screen = false;
                                 if cfg!(feature = "vnc") {

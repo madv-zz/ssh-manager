@@ -89,9 +89,50 @@ pub fn destination_of(text: &str) -> Option<Target> {
     if host.is_empty() || host.starts_with('-') {
         return None;
     }
+    let (host, port) = with_port(host)?;
     Some(Target {
         host: host.to_owned(),
         user,
+        port,
         ..Target::default()
     })
+}
+
+/// `host:port` and `[address]:port`. An IPv6 address without brackets has more
+/// colons and stays whole. None for a port that is not one.
+fn with_port(text: &str) -> Option<(&str, Option<u16>)> {
+    let (host, port) = match text.strip_prefix('[').and_then(|t| t.split_once(']')) {
+        Some((host, "")) => (host, None),
+        Some((host, rest)) => (host, Some(rest.strip_prefix(':')?)),
+        None => match text.split_once(':') {
+            Some((host, port)) if !port.contains(':') => (host, Some(port)),
+            _ => (text, None),
+        },
+    };
+    let port = match port {
+        Some(port) => Some(port.parse().ok().filter(|&port| port > 0)?),
+        None => None,
+    };
+    (!host.is_empty() && !host.starts_with('-')).then_some((host, port))
+}
+
+#[cfg(test)]
+mod port_tests {
+    use super::destination_of;
+
+    fn parsed(text: &str) -> Option<(String, Option<u16>)> {
+        destination_of(text).map(|target| (target.host, target.port))
+    }
+
+    #[test]
+    fn a_port_may_follow_the_host() {
+        let some = |host: &str, port| Some((host.to_owned(), port));
+        assert_eq!(parsed("admin@sw1:2222"), some("sw1", Some(2222)));
+        assert_eq!(parsed("[2001:db8::1]:22"), some("2001:db8::1", Some(22)));
+        assert_eq!(parsed("2001:db8::1"), some("2001:db8::1", None));
+        assert_eq!(parsed("sw1"), some("sw1", None));
+        for wrong in ["sw1:", "sw1:0", "sw1:ssh", "sw1:70000", ":22", "[]:22"] {
+            assert_eq!(parsed(wrong), None, "{wrong}");
+        }
+    }
 }

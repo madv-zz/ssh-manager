@@ -632,6 +632,12 @@ impl View {
                 Event::Tunnels(link) => self.tunnels.connected(link),
                 Event::Closed(reason) => {
                     self.tunnels.ended();
+                    let stop = if reason.ends_with(['.', '!', '?']) {
+                        ""
+                    } else {
+                        "."
+                    };
+                    let reason = format!("{reason}{stop}");
                     self.status = fill(self.prefs.texts().press_enter, &[&reason]);
                     self.question = None;
                     self.ended = true;
