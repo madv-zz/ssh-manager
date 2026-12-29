@@ -30,8 +30,9 @@ pub use options::{KeepAlive, Options};
 pub use russh::keys;
 pub use shell::{ShellReader, ShellWriter};
 
-/// Smallest RSA key accepted by the strict policy.
-const MIN_RSA_BITS: usize = 3072;
+/// Smallest RSA key accepted by the strict policy. NIST SP 800-131A allows
+/// 2048 bits until the end of 2030; raise this to 3072 before then.
+const MIN_RSA_BITS: usize = 2048;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 
 #[derive(Debug)]

@@ -419,13 +419,13 @@ fn old_algorithms_need_a_valid_exception() {
 /// A short RSA host key is named as the reason, with its length.
 #[test]
 fn a_short_host_key_says_why() {
-    let server = Server::start("", ("rsa", 2048));
+    let server = Server::start("", ("rsa", 1024));
     let config = block("box", &server);
     let mut environment = home(&server, &config);
     known(&environment, &[&server]);
     let mut session = start("box", &environment);
     assert_eq!(offered(&mut session).1, ["ssh-rsa"]);
-    assert!(closing_reason(&mut session).contains("RSA host key has 2048 bits"));
+    assert!(closing_reason(&mut session).contains("RSA host key has 1024 bits"));
 
     environment.exceptions = vec![Exception {
         hosts: "box".to_owned(),
@@ -577,7 +577,7 @@ fn says_what_the_connection_is_encrypted_with() {
 #[test]
 fn an_exception_for_one_algorithm_allows_only_that() {
     // An old switch: a short RSA key, and the configuration names an old MAC.
-    let server = Server::start("", ("rsa", 2048));
+    let server = Server::start("", ("rsa", 1024));
     let config = block("box", &server) + " MACs +hmac-sha1\n";
     let mut environment = home(&server, &config);
     known(&environment, &[&server]);
@@ -600,7 +600,7 @@ fn an_exception_for_one_algorithm_allows_only_that() {
     environment.exceptions = vec![only("hmac-sha1")];
     let mut session = start("box", &environment);
     assert_eq!(offered(&mut session).1, ["ssh-rsa"]);
-    assert!(closing_reason(&mut session).contains("RSA host key has 2048 bits"));
+    assert!(closing_reason(&mut session).contains("RSA host key has 1024 bits"));
 
     environment.exceptions.push(only("ssh-rsa"));
     let mut session = start("box", &environment);
