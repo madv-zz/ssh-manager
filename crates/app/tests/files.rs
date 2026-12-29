@@ -235,6 +235,7 @@ fn delete_and_rename_on_a_production_host() {
     };
     setup.harness.input_mut().dropped_files.push(file.clone());
     shows(&mut setup.harness, "Upload to production?");
+    shows(&mut setup.harness, &format!("into {}", there.display()));
     click(&mut setup.harness, "Cancel");
     assert!(!there.join("drop.txt").exists());
     setup.harness.input_mut().dropped_files.push(file);
