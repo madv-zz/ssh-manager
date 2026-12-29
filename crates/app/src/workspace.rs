@@ -11,6 +11,7 @@ use crate::aliases_window::AliasesWindow;
 use crate::cli::Target;
 use crate::detach::Desk;
 use crate::gate::{Choice, Gate, describe};
+use crate::icons;
 use crate::import_window::ImportWindow;
 use crate::keys_window::KeysWindow;
 use crate::lang::fill;
@@ -1095,6 +1096,7 @@ impl Workspace {
                     if several {
                         multi::tick_box(ui, tab, texts);
                     }
+                    icons::dot(ui, tab.view.session.is_some() && !tab.view.ended);
                     if ui.selectable_label(index == self.active, title).clicked() {
                         self.active = index;
                     }

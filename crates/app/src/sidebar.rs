@@ -9,6 +9,7 @@ use sync::State;
 
 use crate::cli::{Target, destination_of};
 use crate::console_session::{self, Address};
+use crate::icons::{self, Icon};
 use crate::imported::SavedHost;
 use crate::lang::Texts;
 use crate::netbox_source;
@@ -158,6 +159,23 @@ fn sub_key(group: &str, name: &str) -> String {
 }
 
 /// The line of a group, which a click closes or opens.
+/// What kind of thing a host is, as far as its tag and address tell.
+fn device(tag: &str, address: &str) -> Icon {
+    if address.starts_with("serial:") {
+        return Icon::Serial;
+    }
+    if address.starts_with("vnc") || address.starts_with("rdp://") {
+        return Icon::Screen;
+    }
+    // A tag may carry more than the kind, such as `vrp-prod`.
+    let network = tag.split(['-', '_']).any(|part| {
+        ["vrp", "comware", "ios", "nxos", "junos", "routeros"]
+            .iter()
+            .any(|kind| part.eq_ignore_ascii_case(kind))
+    });
+    if network { Icon::Network } else { Icon::Server }
+}
+
 fn heading(
     ui: &mut Ui,
     collapsed: &mut BTreeSet<String>,
@@ -174,6 +192,7 @@ fn heading(
     ui.horizontal(|ui| {
         ui.add_space(indent);
         toggle |= ui.add(Button::new(mark).frame(false)).clicked();
+        icons::show(ui, Icon::Folder);
         toggle |= ui.add(Button::new(title).frame(false)).clicked();
     });
     if toggle && !collapsed.remove(key) {
@@ -468,6 +487,7 @@ impl Sidebar {
                                 if ui.add(Button::new(star).frame(false)).clicked() {
                                     self.toggled = Some(host.name.clone());
                                 }
+                                icons::show(ui, device(&host.tag, &host.address));
                                 let mut name = egui::RichText::new(&host.name);
                                 if host.is_production() {
                                     name = name

@@ -10,6 +10,7 @@ use egui::{CursorIcon, Pos2, Rect, RichText, Sense, Ui, UiBuilder, Vec2};
 use serde::{Deserialize, Serialize};
 
 use crate::cli::{Listed, Target};
+use crate::icons::{self, Icon};
 use crate::lang::Texts;
 use crate::profiles::Shown;
 use crate::remote;
@@ -627,14 +628,14 @@ impl Workspace {
         let count = self.panes.count();
         let mut active = self.active;
         ui.add_enabled_ui(count < MAX_PANES, |ui| {
-            if ui.button(texts.split_right).clicked() {
+            if icons::button(ui, Icon::SplitRight, texts.split_right, false).clicked() {
                 self.panes.split(false, &mut active, self.tabs.len());
             }
-            if ui.button(texts.split_down).clicked() {
+            if icons::button(ui, Icon::SplitDown, texts.split_down, false).clicked() {
                 self.panes.split(true, &mut active, self.tabs.len());
             }
         });
-        if count > 1 && ui.button(texts.close_pane).clicked() {
+        if count > 1 && icons::button(ui, Icon::ClosePane, texts.close_pane, false).clicked() {
             self.panes.close_pane(&mut active);
         }
         if count != self.panes.count() {

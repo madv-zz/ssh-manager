@@ -3,6 +3,7 @@
 use egui::{MenuBar, Panel, ThemePreference, Ui, ViewportCommand};
 
 use crate::files_window::FilesWindow;
+use crate::icons::{self, Icon};
 use crate::lang::{Texts, fill};
 use crate::prefs::{Language, Profile, TextSize};
 use crate::workspace::Workspace;
@@ -73,7 +74,7 @@ impl Workspace {
 
     fn toolbar(&mut self, ui: &mut Ui, texts: &Texts) {
         ui.horizontal_wrapped(|ui| {
-            if ui.button(texts.new_connection).clicked() {
+            if icons::button(ui, Icon::New, texts.new_connection, false).clicked() {
                 self.sidebar.focus_quick = true;
             }
             if self.tabs.is_empty() {
@@ -85,7 +86,7 @@ impl Workspace {
                 .get(self.active)
                 .and_then(|t| t.view.session.as_ref());
             if let Some(breaks) = session.and_then(|s| s.breaks.as_ref())
-                && ui.button(texts.send_break).clicked()
+                && icons::button(ui, Icon::Break, texts.send_break, false).clicked()
             {
                 let _ = breaks.send(());
             }
@@ -93,9 +94,7 @@ impl Workspace {
                 && let Some(session) = &tab.view.session
                 && let Some(opener) = &session.files
                 && (tab.view.files.is_some() || !tab.view.ended)
-                && ui
-                    .selectable_label(tab.view.files.is_some(), texts.files)
-                    .clicked()
+                && icons::button(ui, Icon::Files, texts.files, tab.view.files.is_some()).clicked()
             {
                 // Closing it cancels what it was doing.
                 tab.view.files = match tab.view.files {
@@ -107,9 +106,7 @@ impl Workspace {
             if let Some(tab) = self.tabs.get_mut(self.active)
                 && tab.view.session.as_ref().is_some_and(|s| s.files.is_some())
                 && !tab.view.ended
-                && ui
-                    .selectable_label(tab.view.tunnels.open, texts.tunnels)
-                    .clicked()
+                && icons::button(ui, Icon::Tunnels, texts.tunnels, tab.view.tunnels.open).clicked()
             {
                 tab.view.tunnels.open = !tab.view.tunnels.open;
             }
