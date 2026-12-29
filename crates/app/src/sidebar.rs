@@ -176,6 +176,27 @@ fn device(tag: &str, address: &str) -> Icon {
     if network { Icon::Network } else { Icon::Server }
 }
 
+/// The guide lines of the tree before a host: one down past its folder and,
+/// below a sub-folder, one past that too, with a stub towards the host.
+fn guides(ui: &Ui, row: egui::Rect, levels: &[f32], last: bool) {
+    let pen = ui.visuals().widgets.noninteractive.bg_stroke;
+    let painter = ui.painter();
+    let gap = ui.spacing().item_spacing.y;
+    let middle = row.center().y;
+    for (index, &x) in levels.iter().enumerate() {
+        let inner = index + 1 == levels.len();
+        let bottom = if inner && last {
+            middle
+        } else {
+            row.bottom() + gap
+        };
+        painter.vline(x, row.top()..=bottom, pen);
+        if inner {
+            painter.hline(x..=x + 6.0, middle, pen);
+        }
+    }
+}
+
 fn heading(
     ui: &mut Ui,
     collapsed: &mut BTreeSet<String>,
@@ -463,7 +484,7 @@ impl Sidebar {
             height,
             lines.len(),
             |ui, visible| {
-                for line in &lines[visible] {
+                for (at, line) in visible.clone().zip(&lines[visible]) {
                     match line {
                         Line::Group(group) => {
                             let name = if group == "other" { texts.other } else { group };
@@ -478,12 +499,25 @@ impl Sidebar {
                         Line::Host(index) => {
                             let host = &self.hosts[*index];
                             ui.horizontal(|ui| {
+                                let left = ui.cursor().min.x;
+                                let row = egui::Rect::from_min_size(
+                                    ui.cursor().min,
+                                    egui::vec2(0.0, height),
+                                );
+                                let last = !matches!(lines.get(at + 1), Some(Line::Host(_)));
+                                let levels: &[f32] = if host.sub.is_empty() {
+                                    &[left + 4.0]
+                                } else {
+                                    &[left + 4.0, left + 12.0]
+                                };
+                                guides(ui, row, levels, last);
                                 let star = if self.favourites.contains(&host.name) {
                                     "★"
                                 } else {
                                     "☆"
                                 };
-                                ui.add_space(if host.sub.is_empty() { 8.0 } else { 16.0 });
+                                let indent = if host.sub.is_empty() { 8.0 } else { 16.0 };
+                                ui.add_space(indent);
                                 if ui.add(Button::new(star).frame(false)).clicked() {
                                     self.toggled = Some(host.name.clone());
                                 }

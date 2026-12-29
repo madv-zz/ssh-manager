@@ -254,6 +254,10 @@ door de sessies die meedoen met multi-send. Ook zo'n sessie krijgt een regel
 niet twee keer. Je opent het paneel met **Regel voor
 regel** in de werkbalk of met Ctrl+Shift+L.
 
+Onder de terminals staan je bewaarde commando's als knop: zo'n knop vult het
+regelpaneel, dus er gaat niets naar een host voordat jij het verstuurt. De balk
+onderaan stuurt bij Enter één regel naar het huidige tabblad en de aangevinkte.
+
 ### Multi-send
 
 Bij meer dan één tabblad heeft elk tabblad een vinkje. Wat je typt of plakt in een

@@ -124,11 +124,14 @@ pub struct Workspace {
     active_at: (Instant, SystemTime),
     saved_appearance: Option<Appearance>,
     pub(crate) connect: Connect,
+    /// What is typed in the send bar.
+    pub(crate) sending: String,
 }
 
 impl Workspace {
     pub fn new(connect: Connect) -> Self {
         Self {
+            sending: String::new(),
             tabs: Vec::new(),
             active: 0,
             sidebar: Sidebar::default(),

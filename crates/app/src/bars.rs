@@ -15,6 +15,7 @@ impl Workspace {
         Panel::top("menu").show_inside(ui, |ui| self.menu(ui, texts));
         Panel::top("toolbar").show_inside(ui, |ui| self.toolbar(ui, texts));
         Panel::bottom("statusbar").show_inside(ui, |ui| self.status_bar(ui, texts));
+        self.quick_bars(ui, texts);
     }
 
     fn menu(&mut self, ui: &mut Ui, texts: &Texts) {

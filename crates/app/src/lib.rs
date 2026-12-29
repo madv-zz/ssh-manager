@@ -47,6 +47,7 @@ pub mod prefs;
 pub mod profiles;
 pub mod profiles_window;
 pub mod putty_local;
+mod quickbar;
 pub mod remote;
 pub mod resolve;
 pub mod review;

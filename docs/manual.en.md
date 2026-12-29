@@ -242,6 +242,10 @@ Every line has a tick box. Unticked lines are skipped, also by the sessions that
 follow with multi-send. A following session is not sent a line twice either. Open the panel with **Line by line** in the toolbar or
 with Ctrl+Shift+L.
 
+Below the terminals the stored commands are buttons: one fills the line panel,
+so nothing reaches a host until you send it. The bar at the bottom sends one
+line, on Enter, to the current tab and to the ticked ones.
+
 ### Multi-send
 
 With more than one tab, each tab has a tick box. What you type or paste in a

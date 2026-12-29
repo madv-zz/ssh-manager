@@ -214,3 +214,18 @@ fn sending_the_rest_skips_what_a_follower_already_got() {
     assert_eq!(typed(&remotes, 1), b"display two\r");
     assert_eq!(typed(&remotes, 0), b"");
 }
+
+/// The send bar goes where typing would.
+#[test]
+fn the_send_bar_sends_to_the_ticked_sessions() {
+    let (mut harness, remotes) = workspace(&[("alpha", ""), ("beta", "")]);
+    click(&mut harness, "Send to alpha too");
+    click(&mut harness, "Send to beta too");
+    let bar = "Type a line and press Enter: sent to this tab and the ticked ones";
+    click(&mut harness, bar);
+    type_text(&mut harness, "show version");
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(typed(&remotes, 0), b"show version\r");
+    assert_eq!(typed(&remotes, 1), b"show version\r");
+}
