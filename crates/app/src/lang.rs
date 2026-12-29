@@ -57,7 +57,7 @@ texts! {
     resume: "Resume", "Hervatten";
     send_all: "Send all", "Alles versturen";
     stop: "Stop", "Stoppen";
-    line_hint: "Ctrl+Enter sends one line", "Ctrl+Enter verstuurt één regel";
+    line_hint: "Enter sends a line and takes it out; Shift+Enter starts a new line", "Enter verstuurt een regel en haalt hem weg; Shift+Enter begint een nieuwe regel";
     next_line: "Next: line {} of {}", "Volgende: regel {} van {}";
     sent_of: "{} of {} sent", "{} van {} verstuurd";
     sending: "Sending: {}", "Bezig: {}";

@@ -271,6 +271,29 @@ fn sends_lines_from_the_panel() {
     harness.get_by_label("Stopped after 2 of 3 sent: error: % Invalid input");
 }
 
+/// Enter in the block sends the top line and takes it out.
+#[test]
+fn enter_sends_a_line_and_takes_it_out() {
+    let (mut view, _events, mut typed) = view();
+    view.lines.load("a\nb\nc");
+    let mut harness = harness(view);
+    harness.run();
+    let field = harness.get_by_role(egui::accesskit::Role::MultilineTextInput);
+    field.focus();
+    harness.run();
+    for (sent, left) in [("a\r", "b\nc"), ("b\r", "c"), ("c\r", "")] {
+        harness.key_press(Key::Enter);
+        harness.run();
+        assert_eq!(drain(&mut typed), sent);
+        assert_eq!(harness.state().lines.text, left);
+    }
+    // Shift+Enter is an ordinary new line.
+    harness.key_press_modifiers(Modifiers::SHIFT, Key::Enter);
+    harness.run();
+    assert_eq!(drain(&mut typed), "");
+    assert_eq!(harness.state().lines.text, "\n");
+}
+
 /// Typing by hand pauses, and a lost connection stops for good.
 #[test]
 fn typing_or_losing_the_connection_holds_the_lines() {

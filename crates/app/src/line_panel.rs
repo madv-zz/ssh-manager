@@ -279,6 +279,30 @@ impl LinePanel {
         Some((id, bytes))
     }
 
+    /// The next ticked line, from the top once past the end, taken out of the
+    /// block as it is sent.
+    fn take(&mut self) -> Option<(u64, Vec<u8>)> {
+        if self.upcoming().is_none() {
+            self.next = 0;
+        }
+        let number = self.upcoming()?;
+        let single = self.step()?;
+        let mut lines: Vec<&str> = self.text.lines().collect();
+        lines.remove(number);
+        let mut text = lines.join("\n");
+        if self.text.ends_with('\n') && !text.is_empty() {
+            text.push('\n');
+        }
+        self.text = text;
+        if number < self.skipped.len() {
+            self.skipped.remove(number);
+        }
+        self.ids.remove(number);
+        self.next = number;
+        self.run = None;
+        Some(single)
+    }
+
     /// Draw the panel. Returns a single line to send now, with its number.
     pub fn ui(&mut self, ui: &mut Ui, live: bool, texts: &Texts) -> Option<(u64, Vec<u8>)> {
         let mut single = None;
@@ -291,6 +315,17 @@ impl LinePanel {
             && ui.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::Enter));
         if step && live && !running {
             single = self.step();
+        }
+        // Plain Enter in the block sends a line and takes it out; with Shift
+        // it starts a new line as usual.
+        let enter = live
+            && !running
+            && self.focused
+            && self.editor.is_some()
+            && ui.memory(|m| m.focused()) == self.editor
+            && ui.input(|i| i.modifiers.is_none());
+        if enter && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)) {
+            single = self.take();
         }
         ui.horizontal_wrapped(|ui| {
             if ui.button(texts.close).clicked() {
@@ -375,7 +410,12 @@ impl LinePanel {
                 && let Some(range) = output.cursor_range
             {
                 let at = range.primary.index;
-                self.next = self.text.chars().take(at).filter(|&c| c == '\n').count();
+                // A pasted block is sent from its first line.
+                self.next = if pasted {
+                    0
+                } else {
+                    self.text.chars().take(at).filter(|&c| c == '\n').count()
+                };
                 self.run = None;
             }
             // A wrapped line has one box, at its first row.
