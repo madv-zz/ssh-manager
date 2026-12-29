@@ -372,7 +372,11 @@ impl Storage {
         Ok(Self {
             directory: directory.to_owned(),
             vault,
-            data: Data::default(),
+            // A new vault logs every session; the person can narrow that.
+            data: Data {
+                log_hosts: "*".to_owned(),
+                ..Data::default()
+            },
         })
     }
 

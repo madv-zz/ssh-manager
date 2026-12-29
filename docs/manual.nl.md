@@ -423,8 +423,9 @@ geen telnet.
 
 ## Sessielogs
 
-Uit, tenzij je hosts noemt. **Extra, Sessielogs**: vul hostpatronen in en
-**Dagen bewaren** (standaard 90). De logs staan versleuteld in `data`;
+Een nieuwe kluis legt elke sessie vast (`*`). **Extra, Sessielogs**: maak de
+hostpatronen smaller of het veld leeg om te stoppen, en kies **Dagen bewaren**
+(standaard 90). De logs staan versleuteld in `data`;
 **Exporteren** schrijft er een als leesbare tekst in de map `data`. Het geldt voor
 sessies die je na het instellen opent.
 
