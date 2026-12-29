@@ -129,6 +129,8 @@ the question **Run a command on this computer?**.
 - **Search hosts** filters on name, address, tag and site.
 - **Group by** File, Site or Tag.
 - The star marks a favourite. **Favourites** and **Recent** are shown on top.
+- When two hosts have the same name, each is shown with its address, and a
+  favourite or recent use of that name shows both.
 - A tag `production`, `prod` or ending in `-prod` marks the host red, with the
   line **PRODUCTION: …** above the terminal.
 - A tag containing `vrp`/`huawei`, `comware`/`h3c`, `cisco`/`ios`,

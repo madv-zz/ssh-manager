@@ -134,6 +134,8 @@ commando op deze computer uitvoeren?** op **Uitvoeren** klikt.
 - **Hosts zoeken** filtert op naam, adres, tag en locatie.
 - **Groeperen op** Bestand, Locatie of Tag.
 - De ster maakt een favoriet. **Favorieten** en **Recent** staan bovenaan.
+- Hebben twee hosts dezelfde naam, dan staat bij elk het adres, en een
+  favoriet of recent gebruik van die naam toont ze allebei.
 - Een tag `production`, `prod` of eindigend op `-prod` maakt de host rood, met de
   regel **PRODUCTIE: …** boven de terminal.
 - Een tag met `vrp`/`huawei`, `comware`/`h3c`, `cisco`/`ios`, `junos`/`juniper` of
