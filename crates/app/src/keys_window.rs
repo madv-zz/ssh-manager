@@ -348,8 +348,10 @@ impl KeysWindow {
                     hosts,
                     reason,
                     until,
+                    algorithms,
                 } = exception;
-                ui.label(format!("{hosts}  {until}  {reason}"));
+                let only = algorithms.join(", ");
+                ui.label(format!("{hosts}  {until}  {reason}  {only}"));
                 if *until < today {
                     ui.colored_label(ui.visuals().warn_fg_color, texts.expired);
                 }

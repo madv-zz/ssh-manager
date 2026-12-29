@@ -146,6 +146,7 @@ fn vault(window: &mut Window, name: &str, remote: &Remote, ntlm: Option<&str>) -
             hosts: "127.0.0.1".to_owned(),
             reason: "local account".to_owned(),
             until: until.to_owned(),
+            ..Default::default()
         });
     }
     window.state_mut().storage = Some(storage);

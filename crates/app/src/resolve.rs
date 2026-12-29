@@ -339,7 +339,8 @@ fn hop(
             .allow_old
             .extend(listed.allow_old.iter().cloned());
     }
-    let (security, needs_exception) = allowed(configured, excepted);
+    let named = named(&environment.exceptions, &target.host, &tag);
+    let (security, needs_exception) = allowed(configured, excepted, named);
     Hop {
         name: target.host.clone(),
         host,
@@ -477,16 +478,38 @@ pub fn vnc_excepted(environment: &Environment, host: &str, tag: &str) -> bool {
     current(&environment.vnc_exceptions, host, tag)
 }
 
+/// An exception for some algorithms only does not count.
 fn current(exceptions: &[Exception], host: &str, tag: &str) -> bool {
+    valid(exceptions, host, tag).any(|e| e.algorithms.is_empty())
+}
+
+/// The old algorithms that exceptions for this host name.
+fn named(exceptions: &[Exception], host: &str, tag: &str) -> Vec<String> {
+    valid(exceptions, host, tag)
+        .flat_map(|e| e.algorithms.iter().cloned())
+        .filter(|name| ssh::is_old(name))
+        .collect()
+}
+
+fn valid<'a>(
+    exceptions: &'a [Exception],
+    host: &'a str,
+    tag: &'a str,
+) -> impl Iterator<Item = &'a Exception> {
     let today = date::date(date::now());
     exceptions
         .iter()
-        .any(|e| names(&e.hosts, host, tag) && date::is_date(&e.until) && e.until >= today)
+        .filter(move |e| names(&e.hosts, host, tag) && date::is_date(&e.until) && e.until >= today)
 }
 
-/// Old algorithms only with an exception. With one and nothing named in the
-/// configuration, all old ones are offered.
-fn allowed(configured: Security, excepted: bool) -> (Security, Vec<String>) {
+/// Old algorithms only with an exception. With one that names none and nothing
+/// named in the configuration, all old ones are offered; else only what the
+/// exceptions cover.
+fn allowed(
+    mut configured: Security,
+    excepted: bool,
+    named: Vec<String>,
+) -> (Security, Vec<String>) {
     let mut asked: Vec<String> = configured
         .allow_old
         .iter()
@@ -496,9 +519,17 @@ fn allowed(configured: Security, excepted: bool) -> (Security, Vec<String>) {
     asked.sort();
     asked.dedup();
     match (excepted, asked.is_empty()) {
-        (true, false) => (configured, Vec::new()),
+        (true, false) => {
+            configured.allow_old.extend(named);
+            (configured, Vec::new())
+        }
         (true, true) => (Policy::Legacy.into(), Vec::new()),
-        (false, _) => (Policy::Strict.into(), asked),
+        (false, _) => {
+            asked.retain(|name| !named.contains(name));
+            let mut security = Security::from(Policy::Strict);
+            security.allow_old = named;
+            (security, asked)
+        }
     }
 }
 

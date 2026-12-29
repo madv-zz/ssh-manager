@@ -471,8 +471,11 @@ impl Workspace {
                 continue;
             };
             storage.data.note(format!(
-                "exception added for {} until {}: {}",
-                exception.hosts, exception.until, exception.reason
+                "exception added for {} until {} ({}): {}",
+                exception.hosts,
+                exception.until,
+                exception.algorithms.join(", "),
+                exception.reason
             ));
             storage.data.exceptions.push(exception);
             self.dirty = true;

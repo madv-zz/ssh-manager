@@ -551,6 +551,7 @@ fn exception(hosts: &str) -> Exception {
         hosts: hosts.to_owned(),
         reason: "old desktop".to_owned(),
         until: "2999-01-01".to_owned(),
+        ..Default::default()
     }
 }
 

@@ -278,6 +278,7 @@ fn a_list_allows_no_old_algorithms_by_itself() {
         hosts: "old.example.com".to_owned(),
         reason: "old switch".to_owned(),
         until: "9999-12-31".to_owned(),
+        ..Default::default()
     }];
     let plan = planned(&target, &environment).expect("plan");
     let last = plan.hops.last().expect("hop");

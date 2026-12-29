@@ -400,6 +400,8 @@ Met een open kluis staat er onder de terminal ook een knop **Toestaan met een
 uitzondering…**. De host is al ingevuld, de einddatum staat op een half jaar en
 je geeft zelf de reden. **Toevoegen en opnieuw verbinden** bewaart de
 uitzondering, schrijft haar in het logboek en verbindt opnieuw.
+Zo'n uitzondering staat alleen de algoritmes toe waarvoor ze werd aangeboden, en
+geen telnet.
 
 ## Sessielogs
 
