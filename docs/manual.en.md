@@ -235,6 +235,10 @@ Cisco, Juniper, Linux, Other) or tick **Fixed delay**. **Send all** starts,
 line, on a question such as `[Y/N]`, a pager or a password prompt, and when no
 prompt comes back. Ctrl+Enter sends one line; click in the text to choose which.
 
+Every line has a tick box. Unticked lines are skipped, also by the sessions that
+follow with multi-send. Open the panel with **Line by line** in the toolbar or
+with Ctrl+Shift+L.
+
 ### Multi-send
 
 With more than one tab, each tab has a tick box. What you type or paste in a

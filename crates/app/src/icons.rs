@@ -11,6 +11,7 @@ pub enum Icon {
     Break,
     Files,
     Tunnels,
+    Lines,
     SplitRight,
     SplitDown,
     ClosePane,
@@ -32,7 +33,7 @@ impl Icon {
     fn colour(self) -> Color32 {
         match self {
             Self::New | Self::Tunnels | Self::Network => GREEN,
-            Self::SplitRight | Self::SplitDown => BLUE,
+            Self::Lines | Self::SplitRight | Self::SplitDown => BLUE,
             Self::Files | Self::Folder | Self::Screen => ORANGE,
             Self::Break | Self::ClosePane => RED,
             Self::Server | Self::Serial => GREY,
@@ -97,6 +98,12 @@ impl Icon {
                     (10.0, 9.0),
                     (10.0, 13.0),
                 ]);
+            }
+            Self::Lines => {
+                for y in [4.0, 8.0, 12.0] {
+                    line(&[(2.0, y - 0.5), (3.0, y + 0.5), (5.0, y - 1.5)]);
+                    line(&[(7.5, y), (14.0, y)]);
+                }
             }
             Self::SplitRight => {
                 frame(2.0, 3.0, 12.0, 10.0);

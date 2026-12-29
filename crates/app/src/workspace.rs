@@ -576,6 +576,7 @@ impl Workspace {
         {
             tab.view.lines.text = text;
             tab.view.lines.next = 0;
+            tab.view.lines.skipped.clear();
             tab.view.lines.open = true;
         }
     }

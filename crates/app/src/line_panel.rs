@@ -2,7 +2,10 @@
 
 use std::time::{Duration, Instant};
 
-use egui::{ComboBox, Key, Modifiers, ScrollArea, Slider, TextEdit, Ui};
+use egui::{
+    Checkbox, ComboBox, Key, Modifiers, Rect, ScrollArea, Slider, TextEdit, Ui, WidgetInfo,
+    WidgetType, pos2, vec2,
+};
 use linesender::{LineSender, Pace, State, Stopped, Vendor};
 
 use crate::lang::{Texts, fill};
@@ -27,6 +30,8 @@ pub struct LinePanel {
     pub delay_ms: u64,
     /// The line Ctrl+Enter sends next, counted from 0.
     pub next: usize,
+    /// Lines that were unticked, by number; missing ones are sent.
+    pub skipped: Vec<bool>,
     /// This terminal has the keyboard.
     pub focused: bool,
     /// Other sessions follow this panel; sending all has to be confirmed.
@@ -44,6 +49,7 @@ impl Default for LinePanel {
             fixed_delay: false,
             delay_ms: 500,
             next: 0,
+            skipped: Vec::new(),
             focused: true,
             group: false,
             asked: Vec::new(),
@@ -58,6 +64,7 @@ impl LinePanel {
         self.open = true;
         self.text = block.replace("\r\n", "\n");
         self.next = 0;
+        self.skipped.clear();
         self.run = None;
     }
 
@@ -75,9 +82,20 @@ impl LinePanel {
         // Lines already sent one by one are not sent again.
         self.text
             .lines()
+            .enumerate()
             .skip(self.next)
-            .map(|line| format!("{line}\n"))
+            .filter(|&(number, _)| self.sends(number))
+            .map(|(_, line)| format!("{line}\n"))
             .collect()
+    }
+
+    fn sends(&self, number: usize) -> bool {
+        !self.skipped.get(number).copied().unwrap_or(false)
+    }
+
+    /// The first line from `next` that is ticked.
+    fn upcoming(&self) -> Option<usize> {
+        (self.next..self.text.lines().count()).find(|&number| self.sends(number))
     }
 
     pub fn start(&mut self, now: Instant) {
@@ -152,14 +170,15 @@ impl LinePanel {
 
     /// The next single line, and move on.
     fn step(&mut self) -> Option<Vec<u8>> {
-        let line = self.text.lines().nth(self.next)?;
+        let number = self.upcoming()?;
+        let line = self.text.lines().nth(number)?;
         let mut bytes: Vec<u8> = line
             .chars()
             .filter(|&c| c == '\t' || !c.is_control())
             .collect::<String>()
             .into_bytes();
         bytes.push(b'\r');
-        self.next += 1;
+        self.next = number + 1;
         Some(bytes)
     }
 
@@ -204,7 +223,7 @@ impl LinePanel {
                     }
                 }
                 _ => {
-                    let left = self.next < self.text.lines().count();
+                    let left = self.upcoming().is_some();
                     if ui
                         .add_enabled(live && left, egui::Button::new(texts.send_all))
                         .clicked()
@@ -223,14 +242,27 @@ impl LinePanel {
             }
             ui.label(self.summary(texts));
         });
-        ScrollArea::vertical().show(ui, |ui| {
-            let editor = TextEdit::multiline(&mut self.text)
+        ScrollArea::vertical().show(ui, |ui| self.editor(ui, running, texts));
+        single
+    }
+
+    /// The text, with a tick box before every line.
+    fn editor(&mut self, ui: &mut Ui, running: bool, texts: &Texts) {
+        ui.horizontal_top(|ui| {
+            let side = ui.spacing().icon_width;
+            let left = ui.cursor().min.x;
+            ui.add_space(side);
+            let before = self.text.clone();
+            let output = TextEdit::multiline(&mut self.text)
                 .code_editor()
                 .desired_width(f32::INFINITY)
                 .hint_text(texts.line_hint)
                 // What is being sent cannot change underneath.
-                .interactive(!running);
-            let output = editor.show(ui);
+                .interactive(!running)
+                .show(ui);
+            if output.response.changed() {
+                self.skipped = realign(&before, &self.text, &self.skipped);
+            }
             // A click or an arrow key chooses the line to send next.
             if (output.response.clicked() || output.response.changed())
                 && let Some(range) = output.cursor_range
@@ -239,15 +271,42 @@ impl LinePanel {
                 self.next = self.text.chars().take(at).filter(|&c| c == '\n').count();
                 self.run = None;
             }
+            // A wrapped line has one box, at its first row.
+            let count = self.text.lines().count();
+            self.skipped.resize(count, false);
+            let mut number = 0;
+            let mut first = true;
+            for row in &output.galley.rows {
+                if first && number < count {
+                    let top = output.galley_pos.y + row.pos.y;
+                    let area = Rect::from_min_size(pos2(left, top), vec2(side, row.size.y));
+                    let mut send = !self.skipped[number];
+                    let response = ui
+                        .add_enabled_ui(!running, |ui| {
+                            ui.put(area, Checkbox::without_text(&mut send))
+                        })
+                        .inner;
+                    let label = fill(texts.send_line, &[&(number + 1).to_string()]);
+                    response.widget_info(|| {
+                        WidgetInfo::selected(WidgetType::Checkbox, !running, send, &label)
+                    });
+                    if response.changed() {
+                        self.skipped[number] = !send;
+                        self.run = None;
+                    }
+                }
+                first = row.ends_with_newline;
+                number += usize::from(row.ends_with_newline);
+            }
         });
-        single
     }
 
     /// Where things stand, in words.
     pub fn summary(&self, texts: &Texts) -> String {
         let total = self.text.lines().count();
         let Some(run) = &self.run else {
-            let next = (self.next + 1).min(total).to_string();
+            let next = self.upcoming().map_or(total, |number| number + 1);
+            let next = next.to_string();
             return fill(texts.next_line, &[&next, &total.to_string()]);
         };
         let at = fill(
@@ -272,9 +331,81 @@ impl LinePanel {
     }
 }
 
+/// Keep each tick with its line while the text is edited. An unticked line must
+/// not become a ticked one because something was typed above it.
+fn realign(before: &str, after: &str, skipped: &[bool]) -> Vec<bool> {
+    let old: Vec<&str> = before.lines().collect();
+    let new: Vec<&str> = after.lines().collect();
+    let flag = |number: usize| skipped.get(number).copied().unwrap_or(false);
+    let head = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
+    let tail = old[head..]
+        .iter()
+        .rev()
+        .zip(new[head..].iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    (0..new.len())
+        .map(|number| {
+            if number < head {
+                flag(number)
+            } else if number >= new.len() - tail {
+                flag(number + old.len() - new.len())
+            } else {
+                // Changed lines: by place while there is one.
+                number < old.len() - tail && flag(number)
+            }
+        })
+        .collect()
+}
+
 fn vendor_name(vendor: Vendor, texts: &Texts) -> &'static str {
     match vendor {
         Vendor::Other => texts.other,
         named => named.name(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable;
+
+    use super::{LinePanel, realign};
+    use crate::lang::ENGLISH;
+
+    #[test]
+    fn a_tick_stays_with_its_line() {
+        let skipped = [false, true, false];
+        let same = |after: &str| realign("a\nb\nc", after, &skipped);
+        assert_eq!(same("new\na\nb\nc"), [false, false, true, false]);
+        assert_eq!(same("b\nc"), [true, false]);
+        assert_eq!(same("a\nbee\nc"), [false, true, false]);
+        assert_eq!(same("a\nb\nc\nd"), [false, true, false, false]);
+    }
+
+    #[test]
+    fn unticked_lines_are_not_sent() {
+        let mut panel = LinePanel::default();
+        panel.load("a\nb\nc\n");
+        panel.skipped = vec![true, false, true];
+        assert_eq!(panel.rest(), "b\n");
+        assert_eq!(panel.step(), Some(b"b\r".to_vec()));
+        assert_eq!(panel.step(), None);
+    }
+
+    #[test]
+    fn a_click_on_the_box_leaves_the_line_out() {
+        let mut panel = LinePanel::default();
+        panel.load("a\nb\nc\n");
+        let mut harness = Harness::new_ui_state(
+            |ui, panel: &mut LinePanel| {
+                panel.ui(ui, true, &ENGLISH);
+            },
+            panel,
+        );
+        harness.run();
+        harness.get_by_label("Send line 2").click();
+        harness.run();
+        assert_eq!(harness.state().rest(), "a\nc\n");
     }
 }

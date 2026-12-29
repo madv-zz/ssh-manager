@@ -247,6 +247,10 @@ vanzelf bij een foutregel, bij een vraag zoals `[Y/N]`, een paginastop of een
 wachtwoordprompt, en als er geen prompt terugkomt. Ctrl+Enter verstuurt één
 regel; klik in de tekst om te kiezen welke.
 
+Voor elke regel staat een vinkje. Uitgevinkte regels worden overgeslagen, ook
+door de sessies die meedoen met multi-send. Je opent het paneel met **Regel voor
+regel** in de werkbalk of met Ctrl+Shift+L.
+
 ### Multi-send
 
 Bij meer dan één tabblad heeft elk tabblad een vinkje. Wat je typt of plakt in een

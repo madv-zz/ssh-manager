@@ -110,6 +110,11 @@ impl Workspace {
             {
                 tab.view.tunnels.open = !tab.view.tunnels.open;
             }
+            if let Some(tab) = self.tabs.get_mut(self.active)
+                && icons::button(ui, Icon::Lines, texts.line_by_line, tab.view.lines.open).clicked()
+            {
+                tab.view.lines.open = !tab.view.lines.open;
+            }
             self.pane_buttons(ui);
         });
     }

@@ -636,4 +636,5 @@ texts! {
     offer_exception: "{}: {} is old and was not used.", "{}: {} is oud en is niet gebruikt.";
     offer_allow: "Allow with an exception…", "Toestaan met een uitzondering…";
     offer_add: "Add and connect again", "Toevoegen en opnieuw verbinden";
+    send_line: "Send line {}", "Regel {} versturen";
 }

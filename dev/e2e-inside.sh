@@ -48,7 +48,7 @@ type_line 'echo after-interrupt'
 shot 2-shell
 
 # Triple click the output line, then read the clipboard from outside.
-xdotool mousemove 270 325 click --repeat 3 --delay 80 1
+xdotool mousemove 270 348 click --repeat 3 --delay 80 1
 sleep 1
 echo "clipboard after triple click: $(timeout 5 xclip -o -selection clipboard | head -1)"
 # Right click pastes what another program put there; one line runs at once.
