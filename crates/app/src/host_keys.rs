@@ -3,14 +3,13 @@
 //! and one that differs from a record is never added.
 
 use std::collections::HashMap;
-use std::fs;
 use std::path::PathBuf;
 
 use import::hostkeys::HostKey;
 use ssh::keys::{HashAlg, PublicKey};
 use ssh::known_hosts::{Recorded, Verdict};
 
-use crate::resolve::{Environment, every_known_hosts_file};
+use crate::resolve::{Environment, every_known_hosts_file, read_known_hosts};
 
 /// What is already on record about an offered key.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -62,7 +61,7 @@ pub fn judge(keys: &[HostKey], environment: &Environment) -> (Vec<Offered>, Vec<
     };
     let mut texts: Vec<String> = files
         .iter()
-        .filter_map(|file| fs::read_to_string(file).ok())
+        .filter_map(|file| read_known_hosts(file).ok())
         .collect();
     texts.push(environment.known_hosts.clone());
 
@@ -214,7 +213,7 @@ pub fn stays(text: &str, entry: &Remembered, environment: Option<&Environment>) 
         return stays;
     };
     for file in every_known_hosts_file(environment, &[host]) {
-        let Ok(content) = fs::read_to_string(&file) else {
+        let Ok(content) = read_known_hosts(&file) else {
             continue;
         };
         match Recorded::find(&content, host, port).judge(&key) {

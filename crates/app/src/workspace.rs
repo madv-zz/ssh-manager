@@ -563,6 +563,9 @@ impl Workspace {
         for tab in &mut self.tabs {
             tab.view.multi.off();
             tab.view.typing.forget();
+            // Nothing types while nobody can stop it.
+            tab.view.lines.pause();
+            tab.view.to_paste = None;
             tab.view.release_screen();
             tab.view.tunnels.lock();
             #[cfg(feature = "rdp")]

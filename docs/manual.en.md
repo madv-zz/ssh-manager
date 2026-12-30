@@ -233,7 +233,8 @@ Without a choice the MobaXterm behaviour applies. In every profile:
 
 ### Pasting several lines
 
-Pasting more than one line shows **Paste several lines?** with the text:
+Pasting more than one line, or one line that ends in a line break and would so
+run at once, shows **Paste several lines?** with the text:
 **Cancel**, **Paste** (all at once) or **Line by line**.
 
 ### Sending line by line

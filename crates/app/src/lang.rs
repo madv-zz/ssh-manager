@@ -30,7 +30,6 @@ macro_rules! texts {
 texts! {
     paste_title: "Paste several lines?", "Meerdere regels plakken?";
     paste_count: "{} lines will be sent to the session:", "{} regels gaan naar de sessie:";
-    paste_more: "and {} more", "en nog {}";
     cancel: "Cancel", "Annuleren";
     paste: "Paste", "Plakken";
     copy: "Copy", "Kopiëren";
@@ -213,6 +212,7 @@ texts! {
     too_many_jumps: "Too many jump hosts, or a loop.", "Te veel tussenstations, of een lus.";
     listed_not_ssh: "The list gives an address that is not for SSH.", "De lijst geeft een adres dat niet voor SSH is.";
     bad_jump: "Cannot read ProxyJump {}.", "ProxyJump {} is niet te lezen.";
+    known_hosts_unreadable: "Cannot read {}. Not connecting without the host keys it holds.", "{} is niet te lezen. Er wordt niet verbonden zonder de hostsleutels die erin staan.";
     unsafe_name: "The host or user name has characters that are not safe in a command.", "De host- of gebruikersnaam bevat tekens die niet veilig zijn in een commando.";
     import_hosts: "Import hosts", "Hosts importeren";
     import_title: "Import from another program", "Uit een ander programma importeren";
