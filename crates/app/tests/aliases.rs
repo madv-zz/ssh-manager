@@ -310,6 +310,9 @@ fn the_window_switches_on_edits_and_restores() {
         .expect("a row")
         .click();
     harness.run();
+    assert_eq!(data(&harness).list.len(), count + 1, "not before a yes");
+    harness.get_by_label("Really delete").click();
+    harness.run();
     assert_eq!(data(&harness).list.len(), count);
     harness.get_by_label("Restore starter set").click();
     harness.run();

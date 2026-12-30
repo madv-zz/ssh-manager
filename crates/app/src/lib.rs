@@ -11,6 +11,7 @@ pub mod aliases;
 pub mod aliases_window;
 mod bars;
 pub mod cli;
+mod confirm;
 pub mod console_session;
 pub mod date;
 #[cfg(feature = "rdp")]

@@ -6,6 +6,7 @@ use egui::{ComboBox, Grid, TextEdit, Ui, Window};
 use ssh::keygen::{self, KeyError, KeyType, StoredForm};
 use zeroize::{Zeroize, Zeroizing};
 
+use crate::confirm::Removal;
 use crate::date;
 use crate::file_picker::{Chooser, Want};
 use crate::gate::{describe, secret_field};
@@ -28,7 +29,7 @@ pub struct KeysWindow {
     path: String,
     passphrase: String,
     /// The key that is deleted on a second click.
-    deleting: Option<usize>,
+    removal: Removal<(Kept, usize)>,
     /// The host key that is removed after a yes, and what stays then.
     forgetting: Option<(Remembered, Stays)>,
     new_password: StoredPassword,
@@ -82,11 +83,7 @@ impl KeysWindow {
                     .max_height(height)
                     .show(ui, |ui| {
                         let data = &mut storage.data;
-                        let before = data.keys.len();
                         changed |= self.list(ui, &mut data.keys, texts);
-                        if data.keys.len() < before {
-                            data.note("key deleted");
-                        }
                         changed |= self.add(ui, data, texts);
                         if let Some(problem) = self.problem {
                             ui.colored_label(ui.visuals().error_fg_color, problem);
@@ -104,22 +101,32 @@ impl KeysWindow {
                         #[cfg(feature = "rdp")]
                         {
                             let new = &mut self.new_ntlm;
+                            let mut asked = None;
+                            let list = &mut data.ntlm;
                             if let Some(note) =
-                                crate::desktop::ntlm_exceptions(ui, &mut data.ntlm, new, texts)
+                                crate::desktop::ntlm_exceptions(ui, list, new, &mut asked, texts)
                             {
                                 data.note(note);
                                 changed = true;
                             }
-                            let list = &mut data.certificates;
-                            if let Some(note) =
-                                crate::desktop::remembered_certificates(ui, list, texts)
-                            {
-                                data.note(note);
-                                changed = true;
+                            if let Some((index, name)) = asked {
+                                self.removal.ask((Kept::Ntlm, index), name);
+                            }
+                            let mut asked = None;
+                            let list = &data.certificates;
+                            crate::desktop::remembered_certificates(ui, list, &mut asked, texts);
+                            if let Some((index, name)) = asked {
+                                self.removal.ask((Kept::Certificate, index), name);
                             }
                             ui.separator();
                         }
                         changed |= self.vault(ui, storage, texts);
+                        if let Some(((which, index), name)) = self.removal.confirm(ui, texts)
+                            && let Some(note) = removed(&mut storage.data, which, index, &name)
+                        {
+                            storage.data.note(note);
+                            changed = true;
+                        }
                     });
             },
         );
@@ -131,15 +138,14 @@ impl KeysWindow {
             self.master_again.zeroize();
             self.said = None;
             self.code = None;
-            self.deleting = None;
+            self.removal = Removal::default();
             self.forgetting = None;
         }
         changed
     }
 
-    fn list(&mut self, ui: &mut Ui, keys: &mut Vec<StoredKey>, texts: &Texts) -> bool {
+    fn list(&mut self, ui: &mut Ui, keys: &mut [StoredKey], texts: &Texts) -> bool {
         let mut changed = false;
-        let mut delete = None;
         if keys.is_empty() {
             ui.label(texts.no_keys);
         }
@@ -153,27 +159,12 @@ impl KeysWindow {
                 if ui.button(texts.copy_public).clicked() {
                     ui.ctx().copy_text(key.public.clone());
                 }
-                let asked = self.deleting == Some(index);
-                let label = if asked {
-                    texts.really_delete
-                } else {
-                    texts.delete
-                };
-                if ui.button(label).clicked() {
-                    if asked {
-                        delete = Some(index);
-                    } else {
-                        self.deleting = Some(index);
-                    }
+                if ui.button(texts.delete).clicked() {
+                    self.removal.ask((Kept::Key, index), key.name.clone());
                 }
                 ui.end_row();
             }
         });
-        if let Some(index) = delete {
-            keys.remove(index);
-            self.deleting = None;
-            changed = true;
-        }
         changed
     }
 
@@ -295,22 +286,17 @@ impl KeysWindow {
     }
 
     fn passwords(&mut self, ui: &mut Ui, data: &mut Data, texts: &Texts) -> bool {
-        let mut delete = None;
         ui.strong(texts.passwords);
         for (index, stored) in data.passwords.iter().enumerate() {
             ui.horizontal(|ui| {
                 ui.label(format!("{}  {}", stored.hosts, stored.user));
                 if ui.small_button(texts.delete).clicked() {
-                    delete = Some(index);
+                    self.removal
+                        .ask((Kept::Password, index), stored.hosts.clone());
                 }
             });
         }
         let mut changed = false;
-        if let Some(index) = delete {
-            let gone = data.passwords.remove(index);
-            data.note(format!("password removed for {}", gone.hosts));
-            changed = true;
-        }
         let new = &mut self.new_password;
         ui.horizontal(|ui| {
             let field = |text| TextEdit::singleline(text).desired_width(140.0);
@@ -342,7 +328,6 @@ impl KeysWindow {
         };
         let mut note = None;
         let today = date::date(date::now());
-        let mut delete = None;
         let heading = ui.strong(title).id;
         for (index, exception) in list.iter().enumerate() {
             ui.horizontal(|ui| {
@@ -358,16 +343,12 @@ impl KeysWindow {
                     ui.colored_label(ui.visuals().warn_fg_color, texts.expired);
                 }
                 if ui.small_button(texts.delete).clicked() {
-                    delete = Some(index);
+                    let which = if vnc { Kept::Vnc } else { Kept::Exception };
+                    self.removal.ask((which, index), hosts.clone());
                 }
             });
         }
         let mut changed = false;
-        if let Some(index) = delete {
-            let gone = list.remove(index);
-            note = Some(format!("{kind}exception removed for {}", gone.hosts));
-            changed = true;
-        }
         ui.horizontal(|ui| {
             let field = |text| TextEdit::singleline(text).desired_width(140.0);
             ui.add(field(&mut new.hosts).hint_text(texts.password_hosts_hint))
@@ -550,4 +531,54 @@ impl Drop for KeysWindow {
         self.master_again.zeroize();
         self.new_password.password.zeroize();
     }
+}
+
+/// The lists of the vault window something can be removed from.
+#[derive(Clone, Copy)]
+enum Kept {
+    Key,
+    Password,
+    Exception,
+    Vnc,
+    Ntlm,
+    Certificate,
+}
+
+/// Remove what was agreed to, if it is still there under that name; returns
+/// the line for the audit log.
+fn removed(data: &mut Data, which: Kept, index: usize, name: &str) -> Option<String> {
+    fn take<T>(list: &mut Vec<T>, index: usize, name: &str, of: impl Fn(&T) -> &str) -> bool {
+        let same = list.get(index).is_some_and(|item| of(item) == name);
+        if same {
+            list.remove(index);
+        }
+        same
+    }
+    let (gone, what) = match which {
+        Kept::Key => (
+            take(&mut data.keys, index, name, |k| &k.name),
+            "key deleted:",
+        ),
+        Kept::Password => {
+            let gone = take(&mut data.passwords, index, name, |p| &p.hosts);
+            (gone, "password removed for")
+        }
+        Kept::Exception => {
+            let gone = take(&mut data.exceptions, index, name, |e| &e.hosts);
+            (gone, "exception removed for")
+        }
+        Kept::Vnc => {
+            let gone = take(&mut data.vnc_exceptions, index, name, |e| &e.hosts);
+            (gone, "VNC exception removed for")
+        }
+        Kept::Ntlm => {
+            let gone = take(&mut data.ntlm, index, name, |e| &e.hosts);
+            (gone, "NTLM exception removed for")
+        }
+        Kept::Certificate => {
+            let gone = take(&mut data.certificates, index, name, |c| &c.host);
+            (gone, "certificate removed:")
+        }
+    };
+    gone.then(|| format!("{what} {name}"))
 }

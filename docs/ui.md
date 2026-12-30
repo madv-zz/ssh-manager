@@ -22,5 +22,7 @@ first, and then every place.
 
 ## Questions
 
-- A question that removes or overwrites names what it is about.
+- A question that removes or overwrites names what it is about. Removing
+  something kept goes through `Removal` (`crates/app/src/confirm.rs`): **Delete**,
+  then **Cancel** or **Really delete**.
 - **Cancel** comes first and Enter does not agree.

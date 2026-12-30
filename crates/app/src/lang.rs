@@ -147,6 +147,7 @@ texts! {
     host_remove: "Remove from the list", "Uit de lijst verwijderen";
     host_remove_explain: "{} is removed from the list. Nothing on the server changes.", "{} wordt uit de lijst verwijderd. Op de server verandert niets.";
     host_invalid: "Check the fields: a name not in use, an address, and a port from 1 to 65535 or none.", "Controleer de velden: een naam die nog vrij is, een adres, en een poort van 1 tot 65535 of niets.";
+    delete_ask: "Delete {}?", "{} verwijderen?";
     really_delete: "Really delete", "Echt verwijderen";
     key_name: "Name", "Naam";
     generate: "Generate", "Maken";

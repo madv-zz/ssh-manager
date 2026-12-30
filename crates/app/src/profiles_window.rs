@@ -3,6 +3,7 @@
 use egui::{ComboBox, Response, TextEdit, Ui, Window};
 use linesender::Vendor;
 
+use crate::confirm::Removal;
 use crate::lang::{Texts, fill};
 use crate::profiles::{HostProfile, bare};
 use crate::sidebar::HostEntry;
@@ -15,7 +16,7 @@ pub struct ProfilesWindow {
     /// The profile in the form; `None`: a new one.
     editing: Option<usize>,
     /// The profile that is deleted on a second click.
-    deleting: Option<usize>,
+    removal: Removal<usize>,
 }
 
 enum Do {
@@ -80,33 +81,29 @@ impl ProfilesWindow {
                 if ui.button(texts.profile_change).clicked() {
                     asked = Some(Do::Edit(index));
                 }
-                let label = if self.deleting == Some(index) {
-                    texts.really_delete
-                } else {
-                    texts.delete
-                };
-                if ui.button(label).clicked() {
+                if ui.button(texts.delete).clicked() {
                     asked = Some(Do::Delete(index));
                 }
             });
+        }
+        if let Some((index, name)) = self.removal.confirm(ui, texts)
+            && data.profiles.get(index).is_some_and(|p| p.name == name)
+        {
+            data.profiles.remove(index);
+            data.note(format!("profile removed: {name}"));
+            self.clear();
+            return true;
         }
         match asked {
             None => false,
             Some(Do::Edit(index)) => {
                 self.form = data.profiles[index].clone();
                 self.editing = Some(index);
-                self.deleting = None;
-                false
-            }
-            Some(Do::Delete(index)) if self.deleting != Some(index) => {
-                self.deleting = Some(index);
                 false
             }
             Some(Do::Delete(index)) => {
-                let name = data.profiles.remove(index).name;
-                data.note(format!("profile removed: {name}"));
-                self.clear();
-                true
+                self.removal.ask(index, data.profiles[index].name.clone());
+                false
             }
             Some(Do::Swap(index)) => {
                 data.profiles.swap(index, index + 1);
@@ -120,7 +117,6 @@ impl ProfilesWindow {
     fn clear(&mut self) {
         self.form = HostProfile::default();
         self.editing = None;
-        self.deleting = None;
     }
 
     fn form(&mut self, ui: &mut Ui, data: &mut Data, hosts: &[HostEntry], texts: &Texts) -> bool {

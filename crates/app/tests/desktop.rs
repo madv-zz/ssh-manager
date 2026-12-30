@@ -616,6 +616,8 @@ fn a_remembered_certificate_can_be_removed() {
     window.get_by_label("win.example.com:3389").scroll_to_me();
     window.run_steps(10);
     window.get_all_by_label("Delete").last().unwrap().click();
+    window.run_steps(10);
+    window.get_by_label("Really delete").click();
     until(&mut window, "the removal", |w| {
         data(w).certificates.is_empty()
     });

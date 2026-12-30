@@ -3,6 +3,7 @@
 use egui::{Grid, ScrollArea, TextEdit, Ui, Window};
 
 use crate::aliases::{Alias, Aliases};
+use crate::confirm::Removal;
 use crate::lang::Texts;
 
 #[derive(Default)]
@@ -10,6 +11,7 @@ pub struct AliasesWindow {
     pub open: bool,
     /// Edited since it was last saved.
     edited: bool,
+    removal: Removal<usize>,
 }
 
 impl AliasesWindow {
@@ -57,7 +59,6 @@ impl AliasesWindow {
 
     fn list(&mut self, ui: &mut Ui, aliases: &mut Aliases, texts: &Texts) -> bool {
         let mut save = false;
-        let mut delete = None;
         // As wide as the longest starter command where there is room; 18 is
         // the height of a line the library has.
         let scale = ui.spacing().interact_size.y / 18.0;
@@ -103,12 +104,14 @@ impl AliasesWindow {
                     }
                 }
                 if ui.small_button(texts.delete).clicked() {
-                    delete = Some(index);
+                    self.removal.ask(index, alias.name.clone());
                 }
                 ui.end_row();
             }
         });
-        if let Some(index) = delete {
+        if let Some((index, name)) = self.removal.confirm(ui, texts)
+            && aliases.list.get(index).is_some_and(|a| a.name == name)
+        {
             aliases.list.remove(index);
             save = true;
         }

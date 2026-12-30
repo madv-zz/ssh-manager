@@ -3,6 +3,7 @@
 
 use egui::{TextEdit, Ui, Window};
 
+use crate::confirm::Removal;
 use crate::lang::Texts;
 use crate::shared_commands::SharedPanel;
 use crate::storage::{Data, Snippet};
@@ -56,6 +57,7 @@ pub struct SnippetsWindow {
     new: Snippet,
     /// The text being filled in, with a value per field.
     filling: Option<(String, Vec<String>)>,
+    removal: Removal<usize>,
     pub shared: SharedPanel,
 }
 
@@ -102,16 +104,17 @@ impl SnippetsWindow {
     }
 
     fn list(&mut self, ui: &mut Ui, data: &mut Data, texts: &Texts, outcome: &mut Outcome) {
-        let mut delete = None;
         for (index, snippet) in data.snippets.iter().enumerate() {
             ui.horizontal(|ui| {
                 self.button(ui, snippet, outcome);
                 if ui.small_button(texts.delete).clicked() {
-                    delete = Some(index);
+                    self.removal.ask(index, snippet.name.clone());
                 }
             });
         }
-        if let Some(index) = delete {
+        if let Some((index, name)) = self.removal.confirm(ui, texts)
+            && data.snippets.get(index).is_some_and(|s| s.name == name)
+        {
             data.snippets.remove(index);
             self.filling = None;
             outcome.changed = true;

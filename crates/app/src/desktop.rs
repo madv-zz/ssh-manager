@@ -761,34 +761,33 @@ fn explain(error: &Error, texts: &Texts) -> String {
 /// way to be asked about a new one. Returns what to write in the audit log.
 pub(crate) fn remembered_certificates(
     ui: &mut Ui,
-    list: &mut Vec<Certificate>,
+    list: &[Certificate],
+    asked: &mut Option<(usize, String)>,
     texts: &Texts,
-) -> Option<String> {
-    let mut delete = None;
+) {
     ui.collapsing(texts.desktop_certificates, |ui| {
         for (index, certificate) in list.iter().enumerate() {
             ui.horizontal(|ui| {
                 ui.label(&certificate.host)
                     .on_hover_text(&certificate.fingerprint);
                 if ui.small_button(texts.delete).clicked() {
-                    delete = Some(index);
+                    *asked = Some((index, certificate.host.clone()));
                 }
             });
         }
     });
-    delete.map(|index| format!("certificate removed: {}", list.remove(index).host))
 }
 
 /// The exceptions that allow NTLM, for the vault window. Returns what to write
-/// in the audit log when the list changed.
+/// in the audit log when one was added.
 pub(crate) fn ntlm_exceptions(
     ui: &mut Ui,
     list: &mut Vec<Exception>,
     new: &mut Exception,
+    asked: &mut Option<(usize, String)>,
     texts: &Texts,
 ) -> Option<String> {
     let today = date::date(date::now());
-    let mut delete = None;
     let mut note = None;
     // Folded away: most users have no Windows server without Kerberos.
     ui.collapsing(texts.desktop_ntlm_exceptions, |ui| {
@@ -805,15 +804,9 @@ pub(crate) fn ntlm_exceptions(
                     ui.colored_label(ui.visuals().warn_fg_color, texts.expired);
                 }
                 if ui.small_button(texts.delete).clicked() {
-                    delete = Some(index);
+                    *asked = Some((index, hosts.clone()));
                 }
             });
-        }
-        if let Some(index) = delete {
-            note = Some(format!(
-                "NTLM exception removed for {}",
-                list.remove(index).hosts
-            ));
         }
         ui.horizontal(|ui| {
             let field = |text| TextEdit::singleline(text).desired_width(140.0);
@@ -950,7 +943,8 @@ mod tests {
             };
             let mut harness = Harness::new_ui_state(
                 |ui, (list, draft, notes): &mut (Vec<Exception>, Exception, Vec<String>)| {
-                    notes.extend(ntlm_exceptions(ui, list, draft, &crate::lang::ENGLISH));
+                    let texts = &crate::lang::ENGLISH;
+                    notes.extend(ntlm_exceptions(ui, list, draft, &mut None, texts));
                 },
                 (Vec::new(), draft, Vec::new()),
             );
