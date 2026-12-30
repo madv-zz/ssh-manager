@@ -535,6 +535,10 @@ impl Drop for KeysWindow {
 
 /// The lists of the vault window something can be removed from.
 #[derive(Clone, Copy)]
+#[cfg_attr(
+    not(feature = "rdp"),
+    allow(dead_code, reason = "two lists are only shown with Remote Desktop")
+)]
 enum Kept {
     Key,
     Password,
