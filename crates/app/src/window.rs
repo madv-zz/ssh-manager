@@ -313,7 +313,7 @@ impl View {
             if let Some((id, bytes)) = line {
                 self.repeat(Sent::Line(id, bytes.clone()));
                 let bytes = self.typing.line(&self.terminal, self.lines.vendor, bytes);
-                self.send(bytes);
+                self.send_line(bytes);
             }
         }
         // Without an open vault there is nowhere to keep an exception.
@@ -440,6 +440,18 @@ impl View {
         if !self.multi.group.is_empty() {
             self.multi.sent.push(sent);
         }
+    }
+
+    /// Send a whole command the program typed out. A pager would take its
+    /// first letter, so leave the pager first: `q` does that everywhere.
+    pub(crate) fn send_line(&mut self, bytes: Vec<u8>) {
+        if bytes != b"\r"
+            && at_pager(&self.terminal)
+            && let Some(session) = &self.session
+        {
+            let _ = session.input.send(b"q".to_vec());
+        }
+        self.send(bytes);
     }
 
     pub(crate) fn send(&mut self, bytes: Vec<u8>) {
@@ -841,4 +853,15 @@ pub(crate) fn dialog(ui: &Ui, title: &str, contents: impl FnOnce(&mut Ui)) {
         .resizable(false)
         .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
         .show(ui.ctx(), contents);
+}
+
+/// The last line of the screen asks to go on.
+fn at_pager(terminal: &Terminal) -> bool {
+    !terminal.alternate_screen()
+        && terminal.cursor().is_some_and(|(_, row)| {
+            let line = terminal.row_text(row).to_ascii_lowercase();
+            ["---- more ----", "--more--", "---(more"]
+                .iter()
+                .any(|mark| line.contains(mark))
+        })
 }

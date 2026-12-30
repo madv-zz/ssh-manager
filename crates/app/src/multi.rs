@@ -230,7 +230,11 @@ impl Multi {
                 };
                 // Typing by hand and sending lines do not mix.
                 view.lines.pause();
-                view.send(bytes);
+                if matches!(sent, Sent::Line(..) | Sent::Typed(_)) {
+                    view.send_line(bytes);
+                } else {
+                    view.send(bytes);
+                }
             }
             for &asked in &asked {
                 view.lines.follow(asked);

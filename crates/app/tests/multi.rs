@@ -351,3 +351,24 @@ fn a_line_from_the_bar_waits_for_the_confirmation() {
     assert_eq!(typed(&remotes, 0), b"reload\r");
     assert!(typed(&remotes, 1).is_empty() && typed(&remotes, 2).is_empty());
 }
+
+/// A pager takes the first key, so a line from the bar leaves it first.
+#[test]
+fn a_line_to_a_session_in_a_pager_leaves_it_first() {
+    let (mut harness, remotes) = workspace(&[("alpha", ""), ("beta", ""), ("gamma", "")]);
+    click(&mut harness, "Send to alpha too");
+    click(&mut harness, "Send to beta too");
+    click(&mut harness, "Send to gamma too");
+    says(&remotes, 0, "line\r\n  ---- More ----");
+    says(&remotes, 2, "line\r\n --More-- ");
+    harness.run();
+    let bar = "Type a line and press Enter: sent to this tab and the ticked ones";
+    click(&mut harness, bar);
+    type_text(&mut harness, "dis ver");
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(typed(&remotes, 0), b"qdis ver\r");
+    assert_eq!(typed(&remotes, 2), b"qdis ver\r");
+    // This one is not in a pager.
+    assert_eq!(typed(&remotes, 1), b"dis ver\r");
+}

@@ -94,6 +94,6 @@ impl Workspace {
         // Typing by hand and sending lines do not mix.
         view.lines.pause();
         view.repeat(Sent::Typed(bytes.clone()));
-        view.send(bytes);
+        view.send_line(bytes);
     }
 }
