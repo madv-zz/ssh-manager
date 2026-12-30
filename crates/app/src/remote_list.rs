@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use sync::{Error, List};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 
 use crate::cli::Target;
 use crate::resolve::Environment;
@@ -66,7 +66,11 @@ fn sftp_address(address: &str) -> Option<(Target, String)> {
 
 /// Read the list over SFTP. Every question, such as one for a password or an
 /// unknown host key, is answered with no.
-pub fn over_sftp(address: &str, environment: &Environment) -> Result<List, Failure> {
+pub fn over_sftp(
+    address: &str,
+    environment: &Environment,
+    stop: oneshot::Receiver<()>,
+) -> Result<List, Failure> {
     let (target, path) = sftp_address(address)
         .ok_or_else(|| Failure::Connection("sftp://user@host/path".to_owned()))?;
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -89,9 +93,16 @@ pub fn over_sftp(address: &str, environment: &Environment) -> Result<List, Failu
         }
         content.map_err(failed)
     };
-    let content = runtime.block_on(async { tokio::time::timeout(TIMEOUT, work).await });
+    let content = runtime.block_on(async {
+        tokio::select! {
+            content = tokio::time::timeout(TIMEOUT, work) => Some(content),
+            // The window was closed, locked or wiped: nobody waits any more.
+            _ = stop => None,
+        }
+    });
     runtime.shutdown_background();
     let content = content
+        .ok_or_else(|| Failure::Connection(String::new()))?
         .map_err(|_| Failure::List(std::io::Error::from(std::io::ErrorKind::TimedOut).into()))??;
     List::from_toml(&content).map_err(Failure::List)
 }

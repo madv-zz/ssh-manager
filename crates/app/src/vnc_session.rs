@@ -161,7 +161,10 @@ pub(crate) async fn run(
             };
             (server, String::new())
         } else {
-            chain = connect_chain(&ssh_target, environment, &report).await?;
+            chain = tokio::select! {
+                connected = connect_chain(&ssh_target, environment, &report) => connected?,
+                () = report.closed() => return Ok(()),
+            };
             // As seen from the SSH server: its own loopback interface.
             let server = vnc::Address {
                 port: address.port,

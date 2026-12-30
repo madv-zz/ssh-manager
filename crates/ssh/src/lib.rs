@@ -274,11 +274,8 @@ impl Connection {
         options: impl Into<Options>,
         check: HostCheck,
     ) -> Result<Self, Error> {
-        let channel = self
-            .handle
-            .channel_open_direct_tcpip(host, u32::from(port), "127.0.0.1", 0)
-            .await?;
-        Self::over(channel.into_stream(), options, check).await
+        let stream = self.direct_stream(host, port).await?;
+        Self::over(stream, options, check).await
     }
 
     /// A stream to `host` and `port` as seen from the server, for a protocol

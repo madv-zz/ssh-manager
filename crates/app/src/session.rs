@@ -225,7 +225,11 @@ async fn run(
     report: Report,
 ) -> Result<(), String> {
     let texts = environment.language.texts();
-    let (mut chain, forwards) = connect_with_forwards(&target, environment, &report).await?;
+    // A closed tab gives up also while the server keeps it waiting.
+    let (mut chain, forwards) = tokio::select! {
+        connected = connect_with_forwards(&target, environment, &report) => connected?,
+        () = report.closed() => return Ok(()),
+    };
     let Some(connection) = chain.pop() else {
         return Err(texts.nothing_to_connect.to_owned());
     };

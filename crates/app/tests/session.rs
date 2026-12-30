@@ -630,3 +630,41 @@ fn an_old_key_exchange_is_offered_as_an_exception() {
     send(&session, "exit");
     assert_eq!(closing_reason(&mut session), "Session ended.");
 }
+
+/// A closed tab lets go of a server that never says anything.
+#[test]
+fn closing_a_tab_gives_up_on_a_silent_server() {
+    use std::io::Read;
+    let server = std::net::TcpListener::bind("127.0.0.1:0").expect("listen");
+    let port = server.local_addr().expect("address").port();
+    let dir = std::env::temp_dir().join(format!("silent-server-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join(".ssh")).expect("home");
+    let config = format!("Host silent\n HostName 127.0.0.1\n Port {port}\n");
+    std::fs::write(dir.join(".ssh/config"), config).expect("config");
+    let environment = Environment {
+        home: dir.clone(),
+        local_user: user(),
+        agent: None,
+        language: Language::English,
+        known_hosts: String::new(),
+        keys: Vec::new(),
+        passwords: Vec::new(),
+        exceptions: Vec::new(),
+        vnc_exceptions: Vec::new(),
+        profiles: Vec::new(),
+        shown: Default::default(),
+        read_ssh_config: true,
+    };
+    let session = start("silent", &environment);
+    let (mut connection, _) = server.accept().expect("accept");
+    connection
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .expect("timeout");
+    let closed = Instant::now();
+    drop(session);
+    // Its greeting, then the end; long before the connection time limit.
+    let mut read = Vec::new();
+    connection.read_to_end(&mut read).expect("hung up");
+    assert!(closed.elapsed() < Duration::from_secs(5));
+    let _ = std::fs::remove_dir_all(dir);
+}

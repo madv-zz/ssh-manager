@@ -10,6 +10,8 @@ use std::thread::JoinHandle;
 use egui::{TextEdit, Ui, Window};
 use sync::{Change, Error, FileSource, Source, State};
 
+use tokio::sync::oneshot;
+
 use crate::file_picker::{Chooser, Want};
 use crate::gate::secret_field;
 use crate::lang::{Texts, fill};
@@ -39,10 +41,13 @@ enum Stage {
 }
 
 /// A list being read. Dropped, by closing the window, locking or wiping, a
-/// fetch from a repository is stopped and waited for: after that nothing of it
-/// runs, holds keys or writes. A file cannot be stopped and writes nothing.
+/// fetch over SFTP is stopped, and one from a repository is also waited for:
+/// after that nothing of it runs, holds keys or writes. A file and a web
+/// server cannot be stopped; a web server is given up on after a minute.
 struct Job {
     result: Receiver<Result<Fetched, Failure>>,
+    /// Dropped with the job, which ends a fetch over SFTP.
+    _stop: oneshot::Sender<()>,
     #[cfg(feature = "git")]
     cancel: sync::Cancel,
     #[cfg(feature = "git")]
@@ -158,6 +163,7 @@ fn fetch(
     password: String,
     stored: Option<String>,
     repository: &Repository,
+    stop: oneshot::Receiver<()>,
 ) -> Result<Fetched, Failure> {
     let mut state = match stored {
         Some(text) => State::from_toml(&text).map_err(|_| Failure::State)?,
@@ -165,7 +171,7 @@ fn fetch(
     };
     let list = if remote_list::is_remote(&path) {
         let list = if path.starts_with("sftp://") {
-            remote_list::over_sftp(&path, &repository.environment)
+            remote_list::over_sftp(&path, &repository.environment, stop)
         } else {
             remote_list::over_https(&path, &password)
         };
@@ -322,11 +328,12 @@ impl SharedWindow {
         let stoppable = is_repository(&path);
         let (answer, result) = channel();
         let context = ui.ctx().clone();
+        let (stop, stopped) = oneshot::channel();
         let started = std::thread::Builder::new()
             .name("shared-list".to_owned())
             .spawn(move || {
                 // Nobody listens any more when the window was closed.
-                let _ = answer.send(fetch(path, password, stored, &repository));
+                let _ = answer.send(fetch(path, password, stored, &repository, stopped));
                 context.request_repaint();
             });
         self.message = None;
@@ -337,6 +344,7 @@ impl SharedWindow {
             )]
             Ok(thread) => Stage::Fetching(Job {
                 result,
+                _stop: stop,
                 #[cfg(feature = "git")]
                 cancel,
                 #[cfg(feature = "git")]
@@ -565,6 +573,7 @@ mod waiting {
         });
         let (_, result) = channel();
         drop(Job {
+            _stop: tokio::sync::oneshot::channel().0,
             result,
             cancel,
             repository: Some(thread),
