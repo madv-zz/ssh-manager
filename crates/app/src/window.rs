@@ -11,6 +11,7 @@ use tokio::sync::oneshot;
 use crate::aliases::Typing;
 use crate::exception_offer::{Answer, Offer};
 use crate::files_window::FilesWindow;
+use crate::gate::secret_field;
 use crate::lang::{Texts, fill};
 use crate::line_panel::LinePanel;
 use crate::logging::SessionLog;
@@ -781,7 +782,7 @@ impl View {
                 let mut cancel = cancelled;
                 dialog(ui, texts.password_title, |ui| {
                     ui.label(fill(texts.password_for, &[&host, &user]));
-                    let field = ui.add(TextEdit::singleline(&mut typed).password(true));
+                    let field = secret_field(ui, TextEdit::singleline(&mut typed));
                     if field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
                         done = true;
                     } else if ui.memory(|m| m.focused().is_none()) {
@@ -819,7 +820,7 @@ impl View {
                 let mut cancel = cancelled;
                 dialog(ui, texts.passphrase_title, |ui| {
                     ui.label(&file);
-                    let field = ui.add(TextEdit::singleline(&mut typed).password(true));
+                    let field = secret_field(ui, TextEdit::singleline(&mut typed));
                     if field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
                         done = true;
                     } else {

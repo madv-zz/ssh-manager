@@ -178,6 +178,16 @@ pub struct Made {
     pub sha256: String,
 }
 
+/// Make the data directory for its user only. One that is there is left as
+/// its user set it.
+fn private_directory(directory: &Path) -> std::io::Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(directory)
+}
+
 /// The content of the vault.
 #[derive(Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -226,7 +236,7 @@ pub struct Data {
 }
 
 /// One shared list: where it is and what the user decided about it.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SharedList {
     pub path: String,
@@ -235,6 +245,14 @@ pub struct SharedList {
     /// For a list on a web server that asks for one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub password: Option<String>,
+}
+
+impl std::fmt::Debug for SharedList {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SharedList")
+            .field("path", &self.path)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Data {
@@ -370,7 +388,7 @@ impl Storage {
     }
 
     pub fn create(directory: &Path, password: &str) -> Result<Self, Error> {
-        fs::create_dir_all(directory)?;
+        private_directory(directory)?;
         let vault = Vault::create(&directory.join(VAULT), password)?;
         Ok(Self {
             directory: directory.to_owned(),
@@ -501,10 +519,22 @@ impl Storage {
         )?)
     }
 
-    /// Write the audit log as text into the data directory, readable.
+    /// Write the audit log as text into the data directory, readable by its
+    /// user only. What is there is removed first, so that a link is not
+    /// followed.
     pub fn export_log(&self) -> Result<PathBuf, Error> {
         let path = self.directory.join("audit-log.txt");
-        fs::write(&path, log_text(&self.data))?;
+        match fs::remove_file(&path) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error.into()),
+            _ => {}
+        }
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        options
+            .open(&path)?
+            .write_all(log_text(&self.data).as_bytes())?;
         Ok(path)
     }
 
