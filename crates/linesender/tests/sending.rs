@@ -210,3 +210,11 @@ fn a_pager_is_told_to_go_on() {
     send.pause();
     assert_eq!(send.tick(now), None);
 }
+
+#[test]
+fn a_title_that_never_ends_hides_nothing() {
+    let (mut send, now) = sender("system-view\nquit", Vendor::Huawei);
+    assert_eq!(text(send.tick(now)), Some("system-view\r".into()));
+    send.output(b"\x1b]0;broken\nError: wrong command\n");
+    assert!(matches!(send.state(), State::Stopped(Stopped::Error(_))));
+}
