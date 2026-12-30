@@ -12,6 +12,7 @@ use sync::{Change, Error, FileSource, Source, State};
 
 use crate::lang::{Texts, fill};
 use crate::prefs::Language;
+use crate::remote_list;
 use crate::resolve::Environment;
 use crate::review::{Review, Verdict, host_items, warn_profiles};
 use crate::storage::{Data, SharedList};
@@ -21,6 +22,7 @@ const MAX_STORED: usize = 24 * 1024 * 1024;
 
 struct Looking {
     path: String,
+    password: Option<String>,
     state: State,
     changes: Vec<Change>,
     review: Review,
@@ -57,6 +59,7 @@ impl Drop for Job {
 
 struct Fetched {
     path: String,
+    password: Option<String>,
     state: State,
     changes: Vec<Change>,
 }
@@ -66,6 +69,8 @@ enum Failure {
     List(Error),
     /// What the vault holds about it.
     State,
+    /// A list on a server could not be reached.
+    Remote(String),
     /// The address of a repository in a build without git.
     #[cfg(not(feature = "git"))]
     NoGit,
@@ -78,6 +83,10 @@ enum Failure {
 pub struct SharedWindow {
     pub open: bool,
     path: String,
+    /// For a list on a web server, and the address it was typed for: it is
+    /// never sent to another.
+    password: String,
+    password_for: String,
     stage: Stage,
     /// Whether the last fetch used the SSH configuration.
     #[cfg(feature = "git")]
@@ -143,6 +152,7 @@ fn from_repository(_: &str, _: &Repository) -> Result<sync::List, Failure> {
 
 fn fetch(
     path: String,
+    password: String,
     stored: Option<String>,
     repository: &Repository,
 ) -> Result<Fetched, Failure> {
@@ -150,7 +160,17 @@ fn fetch(
         Some(text) => State::from_toml(&text).map_err(|_| Failure::State)?,
         None => State::default(),
     };
-    let list = if is_repository(&path) {
+    let list = if remote_list::is_remote(&path) {
+        let list = if path.starts_with("sftp://") {
+            remote_list::over_sftp(&path, &repository.environment)
+        } else {
+            remote_list::over_https(&path, &password)
+        };
+        list.map_err(|failure| match failure {
+            remote_list::Failure::List(error) => Failure::List(error),
+            remote_list::Failure::Connection(why) => Failure::Remote(why),
+        })?
+    } else if is_repository(&path) {
         from_repository(&path, repository)?
     } else {
         FileSource::new(&PathBuf::from(&path))
@@ -160,6 +180,7 @@ fn fetch(
     let changes = state.review(&list);
     Ok(Fetched {
         path,
+        password: Some(password).filter(|p| !p.is_empty()),
         state,
         changes,
     })
@@ -233,6 +254,7 @@ impl SharedWindow {
             }
             Ok(Fetched {
                 path,
+                password,
                 state,
                 changes,
             }) => {
@@ -248,6 +270,7 @@ impl SharedWindow {
                 let review = review(&changes, data, texts);
                 self.stage = Stage::Looking(Box::new(Looking {
                     path,
+                    password,
                     state,
                     changes,
                     review,
@@ -264,6 +287,11 @@ impl SharedWindow {
             .iter()
             .find(|list| list.path == path)
             .map(|list| list.state.clone());
+        let password = if path.starts_with("https://") && self.password_for == path {
+            self.password.clone()
+        } else {
+            String::new()
+        };
         let surroundings = self
             .surroundings
             .clone()
@@ -295,7 +323,7 @@ impl SharedWindow {
             .name("shared-list".to_owned())
             .spawn(move || {
                 // Nobody listens any more when the window was closed.
-                let _ = answer.send(fetch(path, stored, &repository));
+                let _ = answer.send(fetch(path, password, stored, &repository));
                 context.request_repaint();
             });
         self.message = None;
@@ -318,6 +346,24 @@ impl SharedWindow {
         };
     }
 
+    /// Only a web server asks for one; it is kept in the vault with the list.
+    fn password_field(&mut self, ui: &mut Ui, data: &Data, texts: &Texts) {
+        let path = self.path.trim();
+        if !path.starts_with("https://") {
+            return;
+        }
+        if self.password_for != path {
+            path.clone_into(&mut self.password_for);
+            let stored = data.shared.iter().find(|list| list.path == path);
+            self.password = stored.and_then(|l| l.password.clone()).unwrap_or_default();
+        }
+        ui.horizontal(|ui| {
+            let label = ui.label(texts.shared_password);
+            ui.add(TextEdit::singleline(&mut self.password).password(true))
+                .labelled_by(label.id);
+        });
+    }
+
     fn contents(&mut self, ui: &mut Ui, data: &mut Data, texts: &Texts) -> bool {
         ui.label(texts.shared_explain);
         let busy = self.fetching();
@@ -331,6 +377,7 @@ impl SharedWindow {
                 self.start(ui, data);
             }
         });
+        self.password_field(ui, data, texts);
         if data.shared.len() > 1 {
             ui.horizontal_wrapped(|ui| {
                 for list in &data.shared {
@@ -404,6 +451,7 @@ impl SharedWindow {
         }
         let list = SharedList {
             path: looking.path.clone(),
+            password: looking.password.clone(),
             state: text,
         };
         data.shared.retain(|l| l.path != list.path);
@@ -443,6 +491,7 @@ fn failed(failure: &Failure, texts: &Texts) -> String {
     let error = match failure {
         Failure::List(error) => error,
         Failure::State => return texts.shared_state.to_owned(),
+        Failure::Remote(why) => return fill(texts.shared_err_remote, &[why]),
         #[cfg(not(feature = "git"))]
         Failure::NoGit => return texts.shared_git_not_built.to_owned(),
         #[cfg(feature = "git")]

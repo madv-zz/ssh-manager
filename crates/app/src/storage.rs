@@ -232,6 +232,9 @@ pub struct SharedList {
     pub path: String,
     /// `sync::State` as TOML.
     pub state: String,
+    /// For a list on a web server that asks for one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub password: Option<String>,
 }
 
 impl Data {

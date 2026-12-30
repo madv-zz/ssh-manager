@@ -357,3 +357,24 @@ fn matches_existing_hosts() {
         ]
     );
 }
+
+#[test]
+fn a_file_is_fetched_with_the_password() {
+    let fake = Fake::start(|path, _, out| match path {
+        "/dav/hosts.toml" => ok(out, "200 OK", "content"),
+        _ => ok(out, "404 Not Found", ""),
+    });
+    let address = format!("{}/dav/hosts.toml", fake.address);
+    let password = token();
+    let get = |user| netbox::get_file_trusting(&address, user, &password, fake.ca.as_bytes());
+    assert_eq!(get(Some("ann")).unwrap(), b"content");
+    assert_eq!(get(None).unwrap(), b"content");
+    {
+        let requests = fake.requests.lock().unwrap();
+        assert!(requests[0].contains("\r\nAuthorization: Basic "));
+        assert!(!requests[1].contains("Authorization"));
+    }
+    // A certificate of an unknown authority is refused.
+    let refused = netbox::get_file(&address, Some("ann"), &password);
+    assert!(matches!(refused, Err(Error::Tls(_))), "{refused:?}");
+}

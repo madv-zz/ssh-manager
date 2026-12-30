@@ -151,6 +151,44 @@ impl Sftp {
         Ok(first.filename.into_bytes())
     }
 
+    /// The content of a file, for one small enough to keep in memory. A link
+    /// is followed; more than `most` bytes is refused.
+    pub async fn read_small(&self, path: &[u8], most: usize) -> Result<Vec<u8>, Error> {
+        let kind = self.raw.stat(path).await?.attrs;
+        // Opening a pipe can hang the server.
+        if kind.file_type() != russh_sftp::protocol::FileType::File {
+            return Err(Error::NotAFile);
+        }
+        let opened = self
+            .raw
+            .open(
+                path,
+                russh_sftp::protocol::OpenFlags::READ,
+                russh_sftp::protocol::FileAttributes::empty(),
+            )
+            .await?;
+        let handle = self.close_later(opened.handle);
+        let mut content = Vec::new();
+        loop {
+            let offset = content.len() as u64;
+            match self
+                .raw
+                .read(handle.handle.clone(), offset, 32 * 1024)
+                .await
+            {
+                Ok(data) if data.data.is_empty() => return Err(Error::Protocol),
+                Ok(data) => content.extend_from_slice(&data.data),
+                Err(SftpError::Status(status)) if status.status_code == StatusCode::Eof => break,
+                Err(error) => return Err(error.into()),
+            }
+            if content.len() > most {
+                return Err(Error::Protocol);
+            }
+        }
+        handle.close().await?;
+        Ok(content)
+    }
+
     fn close_later(&self, handle: SftpHandle) -> OpenHandle {
         OpenHandle {
             raw: self.raw.clone(),

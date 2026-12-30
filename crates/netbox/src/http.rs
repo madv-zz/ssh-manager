@@ -177,6 +177,19 @@ fn connect(url: &Url, deadline: Instant) -> Result<TcpStream, Error> {
 }
 
 /// The body of a `GET` that answered 200.
+/// A file on a web server: the address up to the path, and the path as it is
+/// to be asked for, with its `%` escapes.
+pub(crate) fn file(text: &str) -> Option<(Url, String)> {
+    let (scheme, rest) = text.trim().split_once("://")?;
+    let (authority, path) = rest.split_at(rest.find('/')?);
+    let plain = |b: u8| b.is_ascii_alphanumeric() || b"._~-/%+,=@()".contains(&b);
+    if path.len() < 2 || path.len() > 1024 || !path.bytes().all(plain) {
+        return None;
+    }
+    let url = Url::parse(&format!("{scheme}://{authority}"))?;
+    Some((url, path.to_owned()))
+}
+
 pub(crate) fn get(
     url: &Url,
     target: &str,
@@ -202,9 +215,16 @@ pub(crate) fn get(
         target,
         " HTTP/1.0\r\nHost: ",
         &url.authority(),
-        "\r\nAccept: application/json\r\nUser-Agent: ssh-manager\r\nAuthorization: ",
+        "\r\nAccept: application/json, */*\r\nUser-Agent: ssh-manager\r\n",
+        // A server without a password gets none.
+        if authorization.is_empty() {
+            ""
+        } else {
+            "Authorization: "
+        },
         authorization,
-        "\r\n\r\n",
+        if authorization.is_empty() { "" } else { "\r\n" },
+        "\r\n",
     ];
     let mut request = Zeroizing::new(String::with_capacity(parts.iter().map(|p| p.len()).sum()));
     parts.iter().for_each(|part| request.push_str(part));

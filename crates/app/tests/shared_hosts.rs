@@ -2,6 +2,10 @@
 //! the list says, never more than that. All names and addresses are made up;
 //! passwords are made at run time.
 
+#[cfg(unix)]
+#[path = "../../ssh/tests/support/mod.rs"]
+mod ssh_support;
+
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::fs;
@@ -338,4 +342,61 @@ fn a_build_without_git_says_so_for_a_repository() {
     }
     harness.run();
     harness.get_by_label("This is the basic build; git is in the full download.");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_list_is_fetched_over_sftp() {
+    let server = ssh_support::Server::start("Subsystem sftp internal-sftp", ("ed25519", 0));
+    server.user_key("ed25519", 0);
+    let home = server.dir.join("home");
+    fs::create_dir_all(home.join(".ssh")).expect("directory");
+    let config = format!(
+        "Host files\n HostName 127.0.0.1\n Port {}\n IdentityFile {}\n \
+         UserKnownHostsFile {}\n HostKeyAlias {}\n",
+        server.port,
+        server.dir.join("user-ed25519-0").display(),
+        server.dir.join("known").display(),
+        "files",
+    );
+    fs::write(home.join(".ssh/config"), config).expect("config");
+    let key = server.host_public_key().to_openssh().expect("key");
+    fs::write(server.dir.join("known"), format!("files {key}\n")).expect("known");
+    let list = List::new(sync::Access::Everyone, vec![host("1", "alpha")]).expect("list");
+    let file = server.dir.join("hosts.toml");
+    fs::write(&file, list.to_toml().expect("toml")).expect("write");
+
+    let dir = Dir::new("sftp-list");
+    let data = dir.0.join("data");
+    let password = secret();
+    drop(Storage::create(&data, &password).expect("create"));
+    let (mut harness, _) = workspace(&data, &password);
+    harness.state_mut().sidebar.environment = Some(Environment {
+        home,
+        local_user: ssh_support::user(),
+        agent: None,
+        language: Language::English,
+        known_hosts: String::new(),
+        keys: Vec::new(),
+        passwords: Vec::new(),
+        exceptions: Vec::new(),
+        vnc_exceptions: Vec::new(),
+        profiles: Vec::new(),
+        shown: Default::default(),
+        read_ssh_config: true,
+    });
+    harness.state_mut().prefs.ssh_config = true;
+    harness.state_mut().shared.open = true;
+    let address = format!("sftp://files{}", file.display());
+    harness.state_mut().shared.set_path(&address);
+    harness.run();
+    click(&mut harness, "Fetch");
+    let until = Instant::now() + Duration::from_secs(20);
+    while harness.state().shared.fetching() {
+        assert!(Instant::now() < until, "never fetched");
+        std::thread::sleep(Duration::from_millis(10));
+        harness.run();
+    }
+    harness.run();
+    harness.get_by_label("Accept");
 }

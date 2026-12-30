@@ -51,6 +51,7 @@ pub mod profiles_window;
 pub mod putty_local;
 mod quickbar;
 pub mod remote;
+mod remote_list;
 pub mod resolve;
 pub mod review;
 pub mod screen_lock;

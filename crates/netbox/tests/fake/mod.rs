@@ -155,13 +155,11 @@ impl Fake {
                 let request = String::from_utf8(request).unwrap();
                 let target = request.split(' ').nth(1).unwrap().to_owned();
                 seen.lock().unwrap().push(request);
-                let (path, query) = target.split_once('?').unwrap();
+                let (path, query) = target.split_once('?').unwrap_or((&target, ""));
                 let offset = query
                     .split('&')
                     .find_map(|p| p.strip_prefix("offset="))
-                    .unwrap()
-                    .parse()
-                    .unwrap();
+                    .map_or(0, |offset| offset.parse().unwrap());
                 handler(path, offset, &mut stream);
                 tls.send_close_notify();
                 let _ = tls.complete_io(&mut socket);

@@ -118,3 +118,17 @@ At most 500 commands and 512 KiB; a name of at most 100 bytes and a text of at
 most 8 KiB, which may have several lines. A file with a double name, an unknown
 field or a hidden or control character (tabs included) is refused whole. The
 program does not write this file.
+
+## A list on a server
+
+Instead of a file or folder, the address of the list file can be given. It is
+only read.
+
+- `sftp://user@host/srv/lists/hosts.toml` (also `host:port`): the connection
+  uses your keys, known host keys and SSH configuration, as a session does. No
+  questions are asked, so connect to the server once first and remember its host
+  key, and log in with a key or an agent.
+- `https://user@host/dav/hosts.toml`: for a web server or WebDAV share. With a
+  user a **Password** field appears; the password is kept in the vault and sent
+  only to exactly that address. The certificate has to be valid for this
+  computer and redirects are not followed.

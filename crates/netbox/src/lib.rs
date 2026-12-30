@@ -444,3 +444,93 @@ fn host(object: Object, record: Record, sites: &BTreeMap<u64, Place>) -> Result<
         ..Host::default()
     })
 }
+
+/// Read one file over HTTPS (WebDAV serves files with a plain `GET`), with
+/// Basic authentication when a user is given. Certificates are checked as for
+/// NetBox; redirects are not followed.
+pub fn get_file(address: &str, user: Option<&str>, password: &str) -> Result<Vec<u8>, Error> {
+    get_file_trusting(address, user, password, &[])
+}
+
+/// As [`get_file`], and also trust the CA certificates in this PEM text.
+pub fn get_file_trusting(
+    address: &str,
+    user: Option<&str>,
+    password: &str,
+    ca: &[u8],
+) -> Result<Vec<u8>, Error> {
+    use rustls::pki_types::{CertificateDer, pem::PemObject};
+    let extra = CertificateDer::pem_slice_iter(ca)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| Error::Certificate)?;
+    let (url, path) = http::file(address).ok_or(Error::Address)?;
+    let authorization = match user {
+        Some(user) => {
+            if user.contains(':') || user.len() + password.len() > MAX_TOKEN {
+                return Err(Error::Token);
+            }
+            let pair = zeroize::Zeroizing::new(format!("{user}:{password}"));
+            basic(pair.as_bytes())
+        }
+        None => zeroize::Zeroizing::new(String::new()),
+    };
+    let deadline = Instant::now().checked_add(TIMEOUT).ok_or(Error::Timeout)?;
+    http::get(
+        &url,
+        &path,
+        &authorization,
+        &http::config(&extra)?,
+        deadline,
+    )
+}
+
+/// `Basic` and the base64 of `user:password` (RFC 7617).
+fn basic(pair: &[u8]) -> zeroize::Zeroizing<String> {
+    const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    // Room for all of it: growing would leave copies behind.
+    let mut text = zeroize::Zeroizing::new(String::with_capacity(6 + pair.len().div_ceil(3) * 4));
+    text.push_str("Basic ");
+    for chunk in pair.chunks(3) {
+        let mut three = [0; 3];
+        three[..chunk.len()].copy_from_slice(chunk);
+        let bits = u32::from_be_bytes([0, three[0], three[1], three[2]]);
+        for place in 0..4 {
+            if place <= chunk.len() {
+                let digit = (bits >> (18 - 6 * place)) & 63;
+                text.push(char::from(DIGITS[digit as usize]));
+            } else {
+                text.push('=');
+            }
+        }
+    }
+    text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn basic_authentication_is_base64() {
+        assert_eq!(
+            basic(b"Aladdin:open sesame").as_str(),
+            "Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ=="
+        );
+        assert_eq!(basic(b"a:b").as_str(), "Basic YTpi");
+        assert_eq!(basic(b"ab:c").as_str(), "Basic YWI6Yw==");
+    }
+
+    #[test]
+    fn a_file_address_is_https_with_a_path() {
+        assert!(http::file("https://files.example.com/dav/team%20a/hosts.toml").is_some());
+        for wrong in [
+            "http://x/a",
+            "https://x",
+            "https://x/",
+            "https://u@x/a",
+            "https://x/a b",
+        ] {
+            assert!(http::file(wrong).is_none(), "{wrong}");
+        }
+    }
+}

@@ -180,7 +180,6 @@ pub(crate) struct Report {
 
 impl Report {
     /// For a connection without a tab.
-    #[cfg(feature = "git")]
     pub(crate) fn new(events: mpsc::Sender<Event>) -> Self {
         Self {
             events,
@@ -310,7 +309,6 @@ async fn run(
     Ok(())
 }
 
-#[cfg(feature = "vnc")]
 /// Connect and log in to `target`, through its jump hosts. The destination is
 /// last; the earlier connections carry it.
 pub(crate) async fn connect_chain(

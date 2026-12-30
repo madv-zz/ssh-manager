@@ -308,7 +308,9 @@ texts! {
     shared_list: "Shared list…", "Gedeelde lijst…";
     shared_title: "Shared host list", "Gedeelde hostlijst";
     shared_explain: "Nothing is taken over until you accept it and press Apply. What you leave undecided comes back next time; what you reject stays away until the list changes again.", "Niets wordt overgenomen tot je het accepteert en op Toepassen klikt. Wat je openlaat komt de volgende keer terug; wat je weigert blijft weg tot de lijst weer verandert.";
-    shared_path: "list file, folder or user@host:repository", "lijstbestand, map of gebruiker@host:repository";
+    shared_password: "Password", "Wachtwoord";
+    shared_err_remote: "The list cannot be read from the server: {}", "De lijst kan niet van de server worden gelezen: {}";
+    shared_path: "file, folder, sftp://, https:// or git (user@host:repository)", "bestand, map, sftp://, https:// of git (gebruiker@host:repository)";
     shared_git_not_built: "This is the basic build; git is in the full download.", "Dit is de basisversie; git zit in de volledige download.";
     shared_git_missing: "git is not installed on this computer.", "git is niet geïnstalleerd op deze computer.";
     shared_git_failed: "git could not do this: {}", "git kon dit niet doen: {}";
