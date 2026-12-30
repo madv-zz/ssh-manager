@@ -222,7 +222,7 @@ fn the_log_has_no_secrets_and_favourites_are_kept() {
     assert!(!text.contains(PASSWORD.as_str()));
     let other = secret();
     storage
-        .change_password(&other, None, false)
+        .change_password(&PASSWORD, &other, None, false)
         .expect("change");
     drop(storage);
     let storage = Storage::open(&dir.0, &other).expect("open");
@@ -317,7 +317,7 @@ fn a_key_file_must_be_elsewhere() {
     storage.make_key_file(&file).expect("make");
     assert!(storage.make_key_file(&file).is_err(), "never overwritten");
     storage
-        .change_password(&PASSWORD, Some(&file), false)
+        .change_password(&PASSWORD, &PASSWORD, Some(&file), false)
         .expect("use");
     drop(storage);
     assert!(Storage::wants_key_file(&dir.0));

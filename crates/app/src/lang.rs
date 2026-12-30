@@ -171,6 +171,7 @@ texts! {
     exception_until: "until, YYYY-MM-DD", "tot en met, JJJJ-MM-DD";
     expired: "expired", "verlopen";
     needs_exception: "{}: {} not used. The SSH configuration or the host list names it, and old algorithms need an exception that has not ended (Tools, Vault).", "{}: {} niet gebruikt. De SSH-configuratie of de hostlijst noemt dit, en oude algoritmes vragen een uitzondering die niet verlopen is (Extra, Kluis).";
+    current_password: "Current password or recovery code", "Huidig wachtwoord of herstelcode";
     change_password: "Change master password", "Hoofdwachtwoord wijzigen";
     changed: "Changed.", "Gewijzigd.";
     audit_log: "Audit log", "Logboek";
