@@ -441,6 +441,22 @@ klik **Ophalen**. Niets wordt overgenomen tot je per wijziging **Accepteren** of
 om te publiceren, dus wijzig het met een teksteditor. Formaat:
 [shared host lists](shared-lists.md) (Engels).
 
+### Van een server
+
+Geef in hetzelfde veld het adres van het lijstbestand:
+
+- `sftp://gebruiker@example.com/srv/lijsten/hosts.toml`, met `:2222` achter de
+  server voor een andere poort. Het logt in zoals een tabblad, maar er wordt
+  niets gevraagd: verbind eerst één keer met de server om de hostsleutel te
+  onthouden, en gebruik een sleutel of de SSH-agent.
+- `https://gebruiker@example.com/dav/hosts.toml` voor een webserver of
+  WebDAV-share. Met een gebruiker verschijnt een veld **Wachtwoord**; het
+  wachtwoord staat in de kluis en gaat alleen naar dat adres. Het certificaat
+  moet geldig zijn voor deze computer, en doorverwijzingen worden niet gevolgd.
+
+Alleen een `hosts.toml` kan zo worden opgehaald. Een lijst van MobaXterm, PuTTY
+of Xshell neem je eenmalig over met **Hosts importeren**.
+
 ### Uit een git-repository
 
 Alleen in de volledige download; de basisversie meldt

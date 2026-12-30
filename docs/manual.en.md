@@ -420,6 +420,21 @@ you set it.
 file; there is no screen for publishing, so edit it with a text editor. Format:
 [shared host lists](shared-lists.md).
 
+### From a server
+
+In the same field give the address of the list file:
+
+- `sftp://user@example.com/srv/lists/hosts.toml`, with `:2222` behind the server
+  for another port. It logs in as a tab does, but nothing is asked: connect to
+  the server once first to remember its host key, and use a key or the SSH agent.
+- `https://user@example.com/dav/hosts.toml` for a web server or WebDAV share.
+  With a user a **Password** field appears; the password is kept in the vault and
+  sent only to that address. The certificate has to be valid for this computer,
+  and redirects are not followed.
+
+Only a `hosts.toml` can be fetched. A list of MobaXterm, PuTTY or Xshell is taken
+over once with **Import hosts**.
+
 ### From a git repository
 
 Only in the full download; the basic one says
