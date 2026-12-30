@@ -272,6 +272,7 @@ texts! {
     files_folder: "Download to folder", "Downloaden naar map";
     files_source: "File to upload", "Te uploaden bestand";
     files_choose: "Choose...", "Kiezen...";
+    files_pick: "Choose this file", "Dit bestand kiezen";
     files_choose_title: "Choose a file to upload", "Kies een bestand om te uploaden";
     files_drop_title: "Upload to production?", "Naar productie uploaden?";
     files_drop_production: "These files will be uploaded to {}, into {}:", "Deze bestanden worden naar {} geüpload, in {}:";

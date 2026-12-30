@@ -381,31 +381,21 @@ impl FilesWindow {
                         Kind::Link => "@",
                         Kind::File | Kind::Other => "",
                     };
-                    ui.horizontal(|ui| {
-                        let name = format!("{}{mark}", row.label);
-                        let chosen = self.selected == Some(index);
-                        let response = ui
-                            .with_layout(Layout::left_to_right(Align::Center), |ui| {
-                                ui.set_width(ui.available_width() - 180.0);
-                                ui.selectable_label(chosen, name)
-                            })
-                            .inner;
-                        if response.clicked() {
-                            self.selected = Some(index);
-                        }
-                        if response.double_clicked()
-                            && matches!(row.entry.kind, Kind::Directory | Kind::Link)
-                        {
-                            enter = Some(row.entry.path_in(&self.directory));
-                        }
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            let modified = row.entry.modified.map(|at| date(at.into()));
-                            ui.label(modified.unwrap_or_default());
-                            if row.entry.kind == Kind::File {
-                                ui.label(row.entry.size.map(size).unwrap_or_default());
-                            }
-                        });
-                    });
+                    let name = format!("{}{mark}", row.label);
+                    let bytes = (row.entry.kind == Kind::File)
+                        .then_some(row.entry.size)
+                        .flatten();
+                    let modified = row.entry.modified.map(|at| date(at.into()));
+                    let chosen = self.selected == Some(index);
+                    let response = entry(ui, chosen, name, bytes, modified);
+                    if response.clicked() {
+                        self.selected = Some(index);
+                    }
+                    if response.double_clicked()
+                        && matches!(row.entry.kind, Kind::Directory | Kind::Link)
+                    {
+                        enter = Some(row.entry.path_in(&self.directory));
+                    }
                 }
                 if count == 0 && !self.loading && !self.directory.is_empty() {
                     ui.label(texts.files_empty);
@@ -696,6 +686,33 @@ fn parent(path: &[u8]) -> Vec<u8> {
         Some(0) | None => b"/".to_vec(),
         Some(at) => trimmed[..at].to_vec(),
     }
+}
+
+/// One line of a folder, here and in the chooser: the name, and on the right
+/// the date and the size.
+pub(crate) fn entry(
+    ui: &mut Ui,
+    chosen: bool,
+    name: String,
+    bytes: Option<u64>,
+    modified: Option<String>,
+) -> egui::Response {
+    ui.horizontal(|ui| {
+        let response = ui
+            .with_layout(Layout::left_to_right(Align::Center), |ui| {
+                ui.set_width(ui.available_width() - 180.0);
+                ui.selectable_label(chosen, name)
+            })
+            .inner;
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.label(modified.unwrap_or_default());
+            if let Some(bytes) = bytes {
+                ui.label(size(bytes));
+            }
+        });
+        response
+    })
+    .inner
 }
 
 fn size(bytes: u64) -> String {
