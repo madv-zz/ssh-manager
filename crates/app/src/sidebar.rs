@@ -274,14 +274,17 @@ impl Sidebar {
         self.imported = saved
             .iter()
             .map(|host| {
+                // The top folder can be closed with all that is in it.
+                let (folder, sub) = host.folder.split_once('/').unwrap_or((&host.folder, ""));
                 let entry = HostEntry {
                     name: host.name.clone(),
                     address: host.address.clone(),
-                    folder: if host.folder.is_empty() {
+                    folder: if folder.is_empty() {
                         "import".to_owned()
                     } else {
-                        host.folder.clone()
+                        folder.to_owned()
                     },
+                    sub: sub.to_owned(),
                     ..HostEntry::default()
                 };
                 let target = Target {
@@ -596,5 +599,35 @@ impl Sidebar {
             },
         );
         chosen
+    }
+}
+
+#[cfg(test)]
+mod import_tree_tests {
+    use super::*;
+
+    #[test]
+    fn imported_folders_make_a_tree() {
+        let saved = |name: &str, folder: &str| SavedHost {
+            name: name.to_owned(),
+            folder: folder.to_owned(),
+            address: "192.0.2.1".to_owned(),
+            ..SavedHost::default()
+        };
+        let mut sidebar = Sidebar::default();
+        sidebar.set_imported(&[
+            saved("b", "site/core/lab"),
+            saved("a", "site"),
+            saved("c", ""),
+        ]);
+        let shown: Vec<String> = lines(&sidebar.hosts, "", Grouping::Folder)
+            .iter()
+            .map(|line| match line {
+                Line::Group(name) => name.clone(),
+                Line::Sub(_, name) => format!(" {name}"),
+                Line::Host(at) => format!("- {}", sidebar.hosts[*at].name),
+            })
+            .collect();
+        assert_eq!(shown, ["import", "- c", "site", "- a", " core/lab", "- b"]);
     }
 }
