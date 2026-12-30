@@ -15,6 +15,8 @@ use ssh_manager::detach::Desk;
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, OwnedDisplayHandle};
+#[cfg(target_os = "linux")]
+use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::{Window, WindowId};
 
 pub type Draw = Box<dyn FnMut(&mut Ui)>;
@@ -131,11 +133,22 @@ impl Pane {
     }
 }
 
+#[cfg(target_os = "linux")]
+fn surface_of(window: &Window) -> Option<usize> {
+    match window.window_handle().ok()?.as_raw() {
+        RawWindowHandle::Wayland(handle) => Some(handle.surface.as_ptr() as usize),
+        _ => None,
+    }
+}
+
 struct Host<F> {
     make: Option<F>,
     draw: Option<Draw>,
     context: Context,
     desk: Desk,
+    /// Files dropped on a window under Wayland.
+    #[cfg(target_os = "linux")]
+    drops: Option<waydrop::DropTarget>,
     display: softbuffer::Context<OwnedDisplayHandle>,
     title: &'static str,
     size: Vec2,
@@ -179,7 +192,16 @@ pub fn run<F: FnOnce(Context) -> Draw>(
     let desk = Desk::default();
     desk.lock().prepare = Some(wake);
     desk.install(&context);
+    #[cfg(target_os = "linux")]
+    let drops = {
+        let proxy = event_loop.create_proxy();
+        waydrop::DropTarget::new(event_loop.owned_display_handle(), move || {
+            proxy.send_event(Wake(Instant::now())).ok();
+        })
+    };
     let mut host = Host {
+        #[cfg(target_os = "linux")]
+        drops,
         make: Some(make),
         draw: None,
         context,
@@ -215,6 +237,31 @@ impl<F: FnOnce(Context) -> Draw> Host<F> {
         self.main.as_ref().is_some_and(|main| {
             main.window.is_minimized() == Some(true) || main.window.is_visible() == Some(false)
         })
+    }
+
+    /// Give dropped files to the window they were dropped on, as egui expects
+    /// them.
+    #[cfg(target_os = "linux")]
+    fn take_drops(&mut self) {
+        let Some(drops) = &mut self.drops else {
+            return;
+        };
+        for dropped in drops.poll() {
+            let Some(pane) = self
+                .main
+                .iter_mut()
+                .chain(self.tools.values_mut())
+                .find(|pane| surface_of(&pane.window) == Some(dropped.surface))
+            else {
+                continue;
+            };
+            let files = dropped.paths.into_iter().map(|path| egui::DroppedFile {
+                path: Some(path),
+                ..Default::default()
+            });
+            pane.state.egui_input_mut().dropped_files.extend(files);
+            self.next = Some(Instant::now());
+        }
     }
 
     fn at(&mut self, when: Instant) {
@@ -326,6 +373,8 @@ impl<F: FnOnce(Context) -> Draw> ApplicationHandler<Wake> for Host<F> {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        #[cfg(target_os = "linux")]
+        self.take_drops();
         if self.next.is_some_and(|next| next <= Instant::now()) {
             self.next = None;
             if !self.hidden() {
@@ -352,11 +401,19 @@ impl<F: FnOnce(Context) -> Draw> ApplicationHandler<Wake> for Host<F> {
 
     fn exiting(&mut self, _: &ActiveEventLoop) {
         // While the event loop and its display are still there.
+        #[cfg(target_os = "linux")]
+        {
+            self.drops = None;
+        }
         self.tools.clear();
         self.main = None;
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        #[cfg(target_os = "linux")]
+        if let (WindowEvent::Focused(false), Some(drops)) = (&event, &mut self.drops) {
+            drops.renew();
+        }
         let is_main = self.main.as_ref().is_some_and(|m| m.window.id() == id);
         if is_main {
             match event {

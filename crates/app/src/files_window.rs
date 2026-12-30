@@ -479,10 +479,7 @@ impl FilesWindow {
                 self.upload(source, self.directory.clone(), texts);
             }
         });
-        // The window library takes no dropped files on Wayland.
-        if std::env::var_os("WAYLAND_DISPLAY").is_none() {
-            ui.label(texts.files_drop_hint);
-        }
+        ui.label(texts.files_drop_hint);
         if let Some(picker) = self.picker.take() {
             match picker.show(ui, texts) {
                 Picked::Open(picker) => self.picker = Some(picker),

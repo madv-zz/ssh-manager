@@ -4811,6 +4811,7 @@ dependencies = [
  "update",
  "vault",
  "vnc",
+ "waydrop",
  "windows-registry",
  "winit",
  "zeroize",
@@ -5516,6 +5517,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dade1fafdb9d96e4fe7a4797eab844745770c213fed7782d44f9315167bc87b4"
 dependencies = [
  "unicode-ident",
+]
+
+[[package]]
+name = "waydrop"
+version = "0.0.1"
+dependencies = [
+ "raw-window-handle",
+ "wayland-backend",
+ "wayland-client",
 ]
 
 [[package]]

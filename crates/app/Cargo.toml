@@ -64,6 +64,10 @@ tokio = { version = "1", default-features = false, features = ["rt", "macros", "
 
 # The sessions and host keys `PuTTY` has in the registry. Already in the lock
 # file, and its API needs no `unsafe` here.
+[target.'cfg(target_os = "linux")'.dependencies]
+# Dropped files under Wayland, until winit 0.31 (#308).
+waydrop = { path = "../waydrop" }
+
 [target.'cfg(windows)'.dependencies]
 windows-registry = "0.6"
 

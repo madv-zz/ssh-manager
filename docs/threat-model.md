@@ -153,3 +153,11 @@ patterns narrow or stop it. The output can hold secrets of a device, so the logs
 are encrypted and removed after 90 days. Only what the device sends is written, so typed
 passwords are not, unless the device shows them. The key is in the vault; a log
 exported as text is readable.
+
+## Unsafe code
+
+The workspace forbids `unsafe`, with one exception: `crates/waydrop`, which
+receives dropped files under Wayland. It has one `unsafe` call, to share the
+connection of the window library. What another program drops is read as a list
+of local files only, at most 1 MiB, and uploading to production still asks.
+The exception ends with winit 0.31.
