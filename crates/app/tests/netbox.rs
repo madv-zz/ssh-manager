@@ -341,7 +341,7 @@ fn cabinets() -> Fake {
     Fake::start(|path, _, out| {
         let all = match path {
             DEVICES => vec![
-                made(1, "ex.abc.er1", 1, "Huawei"),
+                made(1, "ex.abc.core1", 1, "Huawei"),
                 made(2, "ex.abc.ups1", 1, "Acme"),
                 made(3, "ex.def.sw1", 2, "Juniper"),
             ],
@@ -389,12 +389,12 @@ fn a_selection_needs_no_new_fetch_and_is_kept() {
     click(&mut harness, "Office (1)");
     harness.get_by_label("1 of 3 hosts are selected.");
     harness.get_by_label("2 of the removals are hosts outside the selection.");
-    harness.get_by_label("Removed: ex.abc.er1 (netbox:device:1)");
+    harness.get_by_label("Removed: ex.abc.core1 (netbox:device:1)");
     assert_eq!(harness.state().sidebar.hosts.len(), 2);
 
     // A pattern takes all of a site that has such a device.
     click(&mut harness, "Clear selection");
-    type_into(&mut harness, "Only sites with a device named", "*-core*");
+    type_into(&mut harness, "Only sites with a device named", "*core*");
     harness.get_by_label("2 of 3 hosts are selected.");
     assert_eq!(fake.requests.lock().expect("requests").len(), asked);
     click(&mut harness, "Cabinet (2)");
@@ -403,11 +403,11 @@ fn a_selection_needs_no_new_fetch_and_is_kept() {
     harness.run();
     unlock(&mut harness, &password);
     let kept = &storage(&harness).data.netbox.selection;
-    assert_eq!(kept.device_names, "*-core*");
+    assert_eq!(kept.device_names, "*core*");
     assert!(kept.include.site_group.contains("Cabinet"));
 
     // The manufacturer gives the device type.
-    connect(&mut harness, "ex.abc.er1");
+    connect(&mut harness, "ex.abc.core1");
     assert_eq!(opened.borrow()[0].host, "192.0.2.1");
     assert_eq!(harness.state().tabs[0].view.lines.vendor, Vendor::Huawei);
 }
