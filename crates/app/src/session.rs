@@ -347,12 +347,8 @@ async fn connect_with_forwards(
             (None, _) => Connection::open(&hop.host, hop.port, security, check).await,
         };
         // A short host key is let through by the exception for ssh-rsa.
-        if matches!(opened, Err(ssh::Error::ShortHostKey(_))) && hop.needs_exception.is_empty() {
-            let offer = Event::NeedsException {
-                host: hop.name.clone(),
-                algorithms: vec!["ssh-rsa".to_owned()],
-            };
-            report.send(offer).await;
+        if matches!(opened, Err(ssh::Error::ShortHostKey(_))) {
+            offer(vec!["ssh-rsa".to_owned()], hop, report).await;
         }
         let connected = match opened {
             Ok(mut connection) => login(&mut connection, hop, report, texts)
@@ -378,7 +374,14 @@ async fn connect_with_forwards(
 /// The server only has old algorithms of some kind: offer the exception for the
 /// ones we know, though nothing in the configuration names them.
 async fn offer_missing(error: &ssh::Error, hop: &Hop, report: &Report) {
-    let algorithms = error.old_offered();
+    offer(error.old_offered(), hop, report).await;
+}
+
+/// Offer an exception that nothing has configured yet.
+async fn offer(algorithms: Vec<String>, hop: &Hop, report: &Report) {
+    let (name, port) = &hop.known_as;
+    let recorded = Recorded::find(&hop.known_hosts, name, *port);
+    let algorithms = worth_offering(algorithms, &recorded);
     if !algorithms.is_empty() && hop.needs_exception.is_empty() {
         let offer = Event::NeedsException {
             host: hop.name.clone(),
@@ -386,6 +389,17 @@ async fn offer_missing(error: &ssh::Error, hop: &Hop, report: &Report) {
         };
         report.send(offer).await;
     }
+}
+
+/// A host known by another kind of key than RSA has no reason to need the old
+/// RSA signature: whoever answers with only that is likely someone else, and an
+/// exception made for them would stay.
+fn worth_offering(mut algorithms: Vec<String>, recorded: &Recorded) -> Vec<String> {
+    let other = |known: &ssh::keys::Algorithm| !matches!(known, ssh::keys::Algorithm::Rsa { .. });
+    if recorded.algorithms().iter().any(other) {
+        algorithms.retain(|algorithm| algorithm != "ssh-rsa");
+    }
+    algorithms
 }
 
 /// Say what of the configuration was not used, and offer the exception.
@@ -744,5 +758,21 @@ async fn load_key(path: &Path, report: &Report, texts: &Texts) -> Result<Private
                 .map_err(|_| texts.wrong_passphrase.to_owned())
         }
         Err(error) => Err(fill(texts.key_unreadable, &[&error.to_string()])),
+    }
+}
+
+#[cfg(test)]
+mod offer_tests {
+    use super::*;
+
+    #[test]
+    fn no_rsa_exception_for_a_host_known_by_a_stronger_key() {
+        let asked = || vec!["ssh-rsa".to_owned(), "ssh-dss".to_owned()];
+        let known = "sw1 ssh-ed25519 \
+                     AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
+        let recorded = Recorded::find(known, "sw1", 22);
+        assert_eq!(worth_offering(asked(), &recorded), ["ssh-dss"]);
+        let unknown = Recorded::find(known, "sw2", 22);
+        assert_eq!(worth_offering(asked(), &unknown), asked());
     }
 }
