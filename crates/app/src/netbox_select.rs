@@ -199,7 +199,7 @@ mod tests {
     fn host(id: u32, site: &str, group: &str, tags: &[&str]) -> Host {
         Host {
             id: format!("netbox:device:{id}"),
-            name: format!("ex.{site}.sw{id}"),
+            name: format!("ex-{site}-sw{id}"),
             address: format!("192.0.2.{id}"),
             port: 22,
             site: Some(site.to_owned()),
@@ -215,8 +215,8 @@ mod tests {
 
     fn takes(selection: &Selection, host: &Host) -> bool {
         let devices = vec![
-            ("one".to_owned(), "EX.one.ER1".to_owned()),
-            ("two".to_owned(), "ex.two.sw1".to_owned()),
+            ("one".to_owned(), "EX-ONE-CORE1".to_owned()),
+            ("two".to_owned(), "ex-two-sw1".to_owned()),
         ];
         selection.takes(host, selection.named_sites(&devices).as_ref())
     }
@@ -241,7 +241,7 @@ mod tests {
     #[test]
     fn a_pattern_takes_the_whole_site() {
         let selection = Selection {
-            device_names: "*.er*, *.ups?".to_owned(),
+            device_names: "*-core*, *-ups?".to_owned(),
             ..Selection::default()
         };
         assert!(takes(&selection, &host(1, "one", "Alpha", &[])));

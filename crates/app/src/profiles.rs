@@ -122,9 +122,9 @@ mod tests {
 
     #[test]
     fn matches_name_address_or_tag() {
-        let p = profile("sw-*, *.er*,*-olt-?", "");
+        let p = profile("sw-*, *-core*,*-olt-?", "");
         assert!(p.matches(&["sw-1"], ""));
-        assert!(p.matches(&["core.er2.example.com"], ""));
+        assert!(p.matches(&["lab-core2.example.com"], ""));
         assert!(p.matches(&["a-olt-3"], ""));
         assert!(p.matches(&["old core", "sw-9"], ""), "by address");
         assert!(!p.matches(&["a-olt-33", "router"], ""));

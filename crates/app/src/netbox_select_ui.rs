@@ -73,7 +73,7 @@ impl Panel {
                 let label = ui.label(texts.netbox_device_names);
                 let field = TextEdit::singleline(&mut selection.device_names)
                     .char_limit(MAX_PATTERNS)
-                    .hint_text("*.er*, *.ups*");
+                    .hint_text("*-core*, *-ups*");
                 shown.store |= ui.add(field).labelled_by(label.id).lost_focus();
                 let clear = egui::Button::new(texts.netbox_selection_clear);
                 if ui.add_enabled(!selection.is_empty(), clear).clicked() {

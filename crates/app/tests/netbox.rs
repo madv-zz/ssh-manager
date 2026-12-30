@@ -394,7 +394,7 @@ fn a_selection_needs_no_new_fetch_and_is_kept() {
 
     // A pattern takes all of a site that has such a device.
     click(&mut harness, "Clear selection");
-    type_into(&mut harness, "Only sites with a device named", "*.er*");
+    type_into(&mut harness, "Only sites with a device named", "*-core*");
     harness.get_by_label("2 of 3 hosts are selected.");
     assert_eq!(fake.requests.lock().expect("requests").len(), asked);
     click(&mut harness, "Cabinet (2)");
@@ -403,7 +403,7 @@ fn a_selection_needs_no_new_fetch_and_is_kept() {
     harness.run();
     unlock(&mut harness, &password);
     let kept = &storage(&harness).data.netbox.selection;
-    assert_eq!(kept.device_names, "*.er*");
+    assert_eq!(kept.device_names, "*-core*");
     assert!(kept.include.site_group.contains("Cabinet"));
 
     // The manufacturer gives the device type.

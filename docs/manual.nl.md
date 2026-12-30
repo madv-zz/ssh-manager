@@ -180,7 +180,7 @@ Is een sessie beëindigd, dan verbind je opnieuw met Enter.
 Een profiel geeft een groep hosts een standaard gebruiker, sleutel en
 apparaattype, voor wie dat niet in een SSH-configuratie heeft staan. Klik
 **Extra**, **Profielen**. Geef een **Profielnaam** en **Hostpatronen**
-(zoals `sw-*, *.er*, *-olt-*`) en/of een **Tag**, en naar wens een
+(zoals `sw-*, *-core*, *-olt-*`) en/of een **Tag**, en naar wens een
 **Gebruikersnaam**, een **Sleutel uit de kluis** en een **Apparaattype**. Het
 formulier zegt bij hoeveel hosts in de lijst het past. Klik **Toevoegen**.
 **Wijzigen** zet een profiel terug in het formulier (**Profiel opslaan** of
@@ -479,7 +479,7 @@ hostlijst verandert niets tot je de wijzigingen accepteert.
   soorten passen; binnen een soort is één vinkje genoeg. Een waarde neemt haar
   subgroepen of subregio's niet mee.
 - **Alleen sites met een apparaat met de naam** neemt patronen met `*` en `?`,
-  gescheiden door komma's of spaties, zoals `*.er*, *.ups*`: alles op een site
+  gescheiden door komma's of spaties, zoals `*-core*, *-ups*`: alles op een site
   met een apparaat dat bij een ervan past. Hoofdletters maken niet uit. Ook dit
   moet samen met de vinkjes kloppen.
 - Niets aangevinkt en geen patroon: alles.

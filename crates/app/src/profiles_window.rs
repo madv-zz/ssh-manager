@@ -127,7 +127,7 @@ impl ProfilesWindow {
         let form = &mut self.form;
         egui::Grid::new("profile form").show(ui, |ui| {
             field(ui, texts.profile_name, &mut form.name, "");
-            field(ui, texts.profile_hosts, &mut form.hosts, "sw-*, *.er*");
+            field(ui, texts.profile_hosts, &mut form.hosts, "sw-*, *-core*");
             field(ui, texts.profile_tag, &mut form.tag, "");
             field(ui, texts.profile_user, &mut form.user, "");
             let keys: Vec<&str> = data.keys.iter().map(|k| k.name.as_str()).collect();

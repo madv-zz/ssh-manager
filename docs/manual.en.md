@@ -171,7 +171,7 @@ When a session ends, press Enter to connect again.
 
 A profile gives a group of hosts a default user, key and device type, for those
 who do not keep that in an SSH configuration. Click **Tools**, **Profiles**.
-Give a **Profile name** and **Host patterns** (such as `sw-*, *.er*, *-olt-*`)
+Give a **Profile name** and **Host patterns** (such as `sw-*, *-core*, *-olt-*`)
 and/or a **Tag**, and as wanted a **User name**, a **Key from the vault** and a
 **Device type**. The form says how many hosts in the list it matches. Click
 **Add**. **Change** puts a profile back in the form (**Save profile** or
@@ -455,7 +455,7 @@ list until you accept the changes.
   kind one tick is enough. A value does not include its sub-groups or
   sub-regions.
 - **Only sites with a device named** takes patterns with `*` and `?`, separated
-  by commas or spaces, such as `*.er*, *.ups*`: everything on a site with a
+  by commas or spaces, such as `*-core*, *-ups*`: everything on a site with a
   device that fits one of them. Case does not matter. This also has to fit
   together with the ticks.
 - Nothing ticked and no pattern: everything.
