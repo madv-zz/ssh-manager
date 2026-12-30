@@ -2,8 +2,8 @@
 #
 # The others are warnings (unmaintained or unsound), not known vulnerabilities,
 # in the login library of the Remote Desktop client (ironrdp, through sspi and
-# its smart card parts). The client is only built with the `rdp` feature, which
-# is off. Accepted by the maintainers on 2026-12-27; drop each entry as soon as
+# its smart card parts). The client is only built with the `rdp` feature: not
+# in the basic download, but in the full one. Accepted by the maintainers on 2026-12-27; drop each entry as soon as
 # upstream no longer needs the crate.
 [advisories]
 ignore = [

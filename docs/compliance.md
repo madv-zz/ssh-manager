@@ -114,8 +114,8 @@ policy of who uses it.
 ## Open points
 
 - `sspi` brings smart card libraries that are not used, among them `heapless`
-  0.7 with unsoundness advisories and two unmaintained crates. `cargo audit
-  --deny warnings` fails on them.
+  0.7 with unsoundness advisories and two unmaintained crates. They are ignored
+  one by one in `.cargo/audit.toml`; the full download contains this code.
 
 - Match the tested operating environments of the certificates against the
   platforms in use. Until then, do not describe a build as "FIPS validated".

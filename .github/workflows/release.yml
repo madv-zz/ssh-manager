@@ -344,5 +344,7 @@ jobs:
           # The tag may have been moved while this waited for approval.
           now=$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$TAG" --jq .sha)
           [ "$now" = "$GITHUB_SHA" ] || { echo "the tag no longer points at the built commit" >&2; exit 1; }
+          # What is uploaded is what was signed.
+          (cd assets && sha256sum --check --quiet SHA256SUMS)
           gh release create "$TAG" assets/* --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
             --title "$TAG" --notes "Pre-release without external security review. Verify: docs/releasing.md."
