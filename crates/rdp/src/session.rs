@@ -602,7 +602,7 @@ impl Session {
                     continue;
                 }
                 Pending::Text(text) => {
-                    events.push(Event::ClipboardText(text));
+                    events.push(Event::ClipboardText(plain(&text)));
                     continue;
                 }
             }
@@ -646,4 +646,13 @@ impl Session {
             }
         }
     }
+}
+
+/// The text of a server without what could act in a terminal it is pasted in.
+fn plain(text: &str) -> Zeroizing<String> {
+    Zeroizing::new(
+        text.chars()
+            .filter(|&c| matches!(c, '\r' | '\n' | '\t') || !c.is_control())
+            .collect(),
+    )
 }

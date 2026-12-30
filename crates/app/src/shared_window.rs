@@ -11,6 +11,7 @@ use egui::{TextEdit, Ui, Window};
 use sync::{Change, Error, FileSource, Source, State};
 
 use crate::file_picker::{Chooser, Want};
+use crate::gate::secret_field;
 use crate::lang::{Texts, fill};
 use crate::prefs::Language;
 use crate::remote_list;
@@ -361,8 +362,7 @@ impl SharedWindow {
         }
         ui.horizontal(|ui| {
             let label = ui.label(texts.shared_password);
-            ui.add(TextEdit::singleline(&mut self.password).password(true))
-                .labelled_by(label.id);
+            secret_field(ui, TextEdit::singleline(&mut self.password)).labelled_by(label.id);
         });
     }
 

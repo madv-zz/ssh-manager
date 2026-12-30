@@ -200,10 +200,9 @@ impl KeysWindow {
         ui.horizontal_wrapped(|ui| {
             self.choose_key
                 .field(ui, texts.key_path_hint, &mut self.path, Want::File, texts);
-            ui.add(
-                TextEdit::singleline(&mut self.passphrase)
-                    .password(true)
-                    .hint_text(texts.passphrase_hint),
+            secret_field(
+                ui,
+                TextEdit::singleline(&mut self.passphrase).hint_text(texts.passphrase_hint),
             );
             if ui.button(texts.import).clicked() {
                 made = Some(self.import(texts));
@@ -317,11 +316,7 @@ impl KeysWindow {
             let field = |text| TextEdit::singleline(text).desired_width(140.0);
             ui.add(field(&mut new.hosts).hint_text(texts.password_hosts_hint));
             ui.add(field(&mut new.user).hint_text(texts.password_user_hint));
-            ui.add(
-                field(&mut new.password)
-                    .password(true)
-                    .hint_text(texts.password_title),
-            );
+            secret_field(ui, field(&mut new.password).hint_text(texts.password_title));
             let complete = !new.hosts.trim().is_empty() && !new.password.is_empty();
             if ui
                 .add_enabled(complete, egui::Button::new(texts.add))
@@ -407,17 +402,11 @@ impl KeysWindow {
         let mut changed = false;
         ui.horizontal(|ui| {
             let label = ui.label(texts.current_password);
-            let field = TextEdit::singleline(&mut self.current)
-                .password(true)
-                .desired_width(200.0);
+            let field = TextEdit::singleline(&mut self.current).desired_width(200.0);
             secret_field(ui, field).labelled_by(label.id);
         });
         ui.horizontal(|ui| {
-            let field = |text| {
-                TextEdit::singleline(text)
-                    .password(true)
-                    .desired_width(140.0)
-            };
+            let field = |text| TextEdit::singleline(text).desired_width(140.0);
             secret_field(ui, field(&mut self.master).hint_text(texts.password));
             secret_field(
                 ui,

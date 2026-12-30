@@ -212,6 +212,17 @@ fn the_log_has_no_secrets_and_favourites_are_kept() {
     }
     assert_eq!(storage.data.recent, ["a", "b"]);
     let path = storage.export_log().expect("export");
+    // For its user only, also when written again.
+    assert_eq!(storage.export_log().expect("again"), path);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&path)
+            .expect("export")
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
     let text = fs::read_to_string(path).expect("read");
     assert!(text.starts_with(sessionlog::EXPORT_HEADER));
     assert_eq!(text.lines().count(), 2);
