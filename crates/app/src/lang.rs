@@ -28,8 +28,8 @@ macro_rules! texts {
 }
 
 texts! {
-    paste_title: "Paste several lines?", "Meerdere regels plakken?";
-    paste_count: "{} lines will be sent to the session:", "{} regels gaan naar de sessie:";
+    paste_title: "Send the pasted text?", "De geplakte tekst sturen?";
+    paste_count: "Lines that will be sent to the session: {}", "Regels die naar de sessie gaan: {}";
     cancel: "Cancel", "Annuleren";
     paste: "Paste", "Plakken";
     copy: "Copy", "Kopiëren";
