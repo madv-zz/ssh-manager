@@ -159,6 +159,12 @@ impl LineSender {
             (Escape::Control, _) => Escape::Control,
             (Escape::Text, '\x07') => Escape::None,
             (Escape::Text, '\x1b') => Escape::Started,
+            // No title has a line break: a device that never ends one must not
+            // hide its errors and questions.
+            (Escape::Text, '\n') => {
+                self.escape = Escape::None;
+                return false;
+            }
             (Escape::Text, _) => Escape::Text,
         };
         true

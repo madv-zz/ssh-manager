@@ -82,6 +82,10 @@ impl Framebuffer {
         };
         self.check(to)?;
         self.check(from)?;
+        // Nothing to move, however many rows the server says it has.
+        if to.width == 0 {
+            return Ok(());
+        }
         let length = usize::from(to.width) * 4;
         for i in 0..to.height {
             // Moving down starts at the bottom, so no row is read after it was

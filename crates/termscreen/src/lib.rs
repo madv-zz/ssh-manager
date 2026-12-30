@@ -1,6 +1,7 @@
 //! The terminal behind a session: bytes in, a grid of styled cells out.
 
 mod keys;
+mod limit;
 mod palette;
 mod select;
 
@@ -68,6 +69,9 @@ pub struct Run {
 pub struct Terminal {
     term: Term<Replies>,
     parser: Processor,
+    limit: limit::Limit,
+    /// What of a chunk goes on to the parser; kept to be reused.
+    passed: Vec<u8>,
     replies: Replies,
     theme: &'static Theme,
     scrollback: usize,
@@ -84,6 +88,8 @@ impl Terminal {
         Self {
             term: Term::new(config, &size, replies.clone()),
             parser: Processor::new(),
+            limit: limit::Limit::default(),
+            passed: Vec::new(),
             replies,
             theme: &DARK,
             scrollback,
@@ -113,7 +119,10 @@ impl Terminal {
 
     /// Process output from the session. Returns what has to be sent back.
     pub fn feed(&mut self, bytes: &[u8]) -> Vec<u8> {
-        self.parser.advance(&mut self.term, bytes);
+        self.passed.clear();
+        let columns = self.term.columns();
+        self.limit.pass(bytes, columns, &mut self.passed);
+        self.parser.advance(&mut self.term, &self.passed);
         std::mem::take(&mut self.replies.0.borrow_mut())
     }
 
