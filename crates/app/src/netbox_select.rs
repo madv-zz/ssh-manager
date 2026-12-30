@@ -137,6 +137,8 @@ pub struct Fetched {
     inventory: Inventory,
     /// Per kind the values the hosts have, with how many have each.
     counts: Vec<(By, BTreeMap<String, usize>)>,
+    /// An example of device name patterns, from the names that were read.
+    example: Option<String>,
 }
 
 impl Fetched {
@@ -151,7 +153,17 @@ impl Fetched {
                 (by, counts)
             })
             .collect();
-        Self { inventory, counts }
+        let names = inventory.device_sites.iter().map(|(_, name)| name.as_str());
+        let example = example(names);
+        Self {
+            inventory,
+            counts,
+            example,
+        }
+    }
+
+    pub fn example(&self) -> Option<&str> {
+        self.example.as_deref()
     }
 
     pub fn counts(&self, by: By) -> Option<&BTreeMap<String, usize>> {
@@ -190,6 +202,29 @@ impl Fetched {
             .filter(|c| c.kind() == Kind::Removed && self.inventory.list.get(c.id()).is_some())
             .count()
     }
+}
+
+/// Patterns for the two most common kinds in names such as `a-core1`: what
+/// follows the last separator, without its number.
+fn example<'a>(names: impl Iterator<Item = &'a str>) -> Option<String> {
+    let mut kinds = BTreeMap::new();
+    for name in names {
+        let Some(at) = name.rfind(['.', '-', '_']) else {
+            continue;
+        };
+        let (separator, last) = name[at..].split_at(1);
+        let kind = last.trim_end_matches(|c: char| c.is_ascii_digit());
+        // A kind is a short word; a number or a whole word says nothing.
+        if (2..=6).contains(&kind.len()) && kind.chars().all(|c| c.is_ascii_alphabetic()) {
+            let pattern = format!("*{separator}{}*", kind.to_ascii_lowercase());
+            *kinds.entry(pattern).or_insert(0_usize) += 1;
+        }
+    }
+    let mut kinds: Vec<(String, usize)> = kinds.into_iter().collect();
+    // Stable: equally common ones stay in the order of the alphabet.
+    kinds.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+    let patterns: Vec<String> = kinds.into_iter().take(2).map(|(p, _)| p).collect();
+    (!patterns.is_empty()).then(|| patterns.join(", "))
 }
 
 #[cfg(test)]
@@ -236,6 +271,15 @@ mod tests {
         selection.exclude.tag = set(&["x"]);
         assert!(!takes(&selection, &a));
         assert!(!selection.is_empty());
+    }
+
+    #[test]
+    fn the_example_comes_from_the_names() {
+        let names = [
+            "a-sw1", "b-sw12", "c.ap3", "d-core1", "e-sw2", "f.ap1", "plain", "g-7",
+        ];
+        assert_eq!(example(names.into_iter()).as_deref(), Some("*-sw*, *.ap*"));
+        assert_eq!(example(["plain", "x-12"].into_iter()), None);
     }
 
     #[test]
