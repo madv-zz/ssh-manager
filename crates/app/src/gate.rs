@@ -5,10 +5,13 @@ use std::path::{Path, PathBuf};
 use egui::{Key, Modifiers, Response, TextEdit, Ui};
 use zeroize::Zeroize;
 
+use crate::file_picker::{Chooser, Want};
 use crate::lang::{Texts, fill};
 use crate::storage::{Error, Storage};
 
 pub struct Gate {
+    choose_key_file: Chooser,
+    choose_backup: Chooser,
     directory: PathBuf,
     exists: bool,
     password: String,
@@ -34,6 +37,8 @@ impl Gate {
         let wants_key_file = Storage::wants_key_file(&directory);
         Self {
             wants_key_file,
+            choose_key_file: Chooser::default(),
+            choose_backup: Chooser::default(),
             key_file: String::new(),
             backup: String::new(),
             said: None,
@@ -85,8 +90,12 @@ impl Gate {
             first.request_focus();
         }
         if self.wants_key_file {
-            ui.label(texts.key_file_path);
-            let field = ui.text_edit_singleline(&mut self.key_file);
+            let field = ui
+                .horizontal(|ui| {
+                    let (chooser, path) = (&mut self.choose_key_file, &mut self.key_file);
+                    chooser.field(ui, texts.key_file_path, path, Want::File, texts)
+                })
+                .inner;
             submit |= field.lost_focus() && entered(ui);
         }
         if self.exists {
@@ -109,10 +118,16 @@ impl Gate {
         }
         if !self.locked {
             ui.collapsing(texts.restore, |ui| {
-                ui.add(TextEdit::singleline(&mut self.backup).hint_text(texts.backup_path));
+                ui.horizontal(|ui| {
+                    let (chooser, path) = (&mut self.choose_backup, &mut self.backup);
+                    chooser.field(ui, texts.backup_path, path, Want::File, texts);
+                });
                 // The backup may want a key file when this vault does not.
                 if !self.wants_key_file {
-                    ui.add(TextEdit::singleline(&mut self.key_file).hint_text(texts.key_file_path));
+                    ui.horizontal(|ui| {
+                        let (chooser, path) = (&mut self.choose_key_file, &mut self.key_file);
+                        chooser.field(ui, texts.key_file_path, path, Want::File, texts);
+                    });
                 }
                 if ui.button(texts.restore_now).clicked() {
                     self.restore(texts);

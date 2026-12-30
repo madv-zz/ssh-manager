@@ -10,6 +10,7 @@ use std::thread::JoinHandle;
 use egui::{TextEdit, Ui, Window};
 use sync::{Change, Error, FileSource, Source, State};
 
+use crate::file_picker::{Chooser, Want};
 use crate::lang::{Texts, fill};
 use crate::prefs::Language;
 use crate::remote_list;
@@ -81,6 +82,7 @@ enum Failure {
 
 #[derive(Default)]
 pub struct SharedWindow {
+    choose: Chooser,
     pub open: bool,
     path: String,
     /// For a list on a web server, and the address it was typed for: it is
@@ -368,7 +370,8 @@ impl SharedWindow {
         ui.label(texts.shared_explain);
         let busy = self.fetching();
         ui.horizontal(|ui| {
-            ui.add(TextEdit::singleline(&mut self.path).hint_text(texts.shared_path));
+            self.choose
+                .field(ui, texts.shared_path, &mut self.path, Want::Either, texts);
             let ready = !busy && !self.path.trim().is_empty();
             if ui
                 .add_enabled(ready, egui::Button::new(texts.shared_fetch))

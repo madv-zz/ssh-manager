@@ -1,9 +1,10 @@
-//! Choosing a file of this computer to send, without typing its path.
+//! Choosing a file or folder of this computer without typing its path; the
+//! same everywhere a path is asked for.
 
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use egui::{Button, Key, Label, RichText, ScrollArea, Ui};
+use egui::{Button, Key, Label, Response, RichText, ScrollArea, TextEdit, Ui};
 
 use crate::date::date;
 use crate::files_window::entry;
@@ -12,8 +13,74 @@ use crate::window::dialog;
 
 /// Entries of one folder that are shown.
 const MAX_ENTRIES: usize = 2000;
+/// How wide a path field is.
+const FIELD: f32 = 260.0;
+
+/// What a path field asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Want {
+    /// A file that is there.
+    File,
+    Folder,
+    /// A file, or a folder of them.
+    Either,
+    /// A file to make, under this name in the chosen folder.
+    New(&'static str),
+}
+
+/// The button next to a path field, and the question it opens.
+#[derive(Default)]
+pub struct Chooser {
+    picker: Option<Picker>,
+}
+
+impl Chooser {
+    pub fn is_open(&self) -> bool {
+        self.picker.is_some()
+    }
+
+    /// The one way a path is asked for: its name, the field and the button.
+    /// Call it inside a row, so that a button that acts on it can follow.
+    pub fn field(
+        &mut self,
+        ui: &mut Ui,
+        label: &str,
+        path: &mut String,
+        want: Want,
+        texts: &Texts,
+    ) -> Response {
+        let label = ui.label(label);
+        let field = ui
+            .add(TextEdit::singleline(path).desired_width(FIELD))
+            .labelled_by(label.id);
+        self.button(ui, path, want, texts);
+        field
+    }
+
+    /// The button. True when `path` was just chosen; typing it stays possible.
+    fn button(&mut self, ui: &mut Ui, path: &mut String, want: Want, texts: &Texts) -> bool {
+        if ui.button(texts.files_choose).clicked() {
+            self.picker = Some(Picker::beside(path, want));
+        }
+        let Some(picker) = self.picker.take() else {
+            return false;
+        };
+        match picker.show(ui, texts) {
+            Picked::Open(picker) => self.picker = Some(picker),
+            Picked::Chosen(chosen) => {
+                *path = chosen.display().to_string();
+                return true;
+            }
+            Picked::Nothing => {}
+        }
+        false
+    }
+}
 
 pub struct Picker {
+    want: Want,
+    /// Files and folders whose name starts with a dot.
+    hidden: bool,
     directory: PathBuf,
     /// Folders first.
     entries: Vec<Local>,
@@ -35,18 +102,25 @@ pub enum Picked {
 }
 
 impl Picker {
-    pub fn new(directory: PathBuf) -> Self {
-        let entries = list(&directory);
+    fn new(directory: PathBuf, want: Want, hidden: bool) -> Self {
+        let entries = list(&directory, hidden);
         Self {
+            want,
+            hidden,
             directory,
             entries,
             selected: None,
         }
     }
 
-    /// Start in the home folder of this user.
-    pub fn home() -> Self {
-        Self::new(home())
+    /// Start where `path` points, else in the home folder of this user.
+    fn beside(path: &str, want: Want) -> Self {
+        let typed = Path::new(path.trim());
+        let near = [Some(typed), typed.parent()]
+            .into_iter()
+            .flatten()
+            .find(|p| p.is_absolute() && p.is_dir());
+        Self::new(near.map_or_else(home, Path::to_owned), want, false)
     }
 
     /// Laid out as the window with the files of the server.
@@ -54,9 +128,17 @@ impl Picker {
         let mut go = None;
         let mut chosen = None;
         let mut cancel = ui.input(|i| i.key_pressed(Key::Escape));
-        dialog(ui, texts.files_choose_title, |ui| {
+        let mut hidden = self.hidden;
+        let title = if self.want == Want::File || self.want == Want::Either {
+            texts.choose_file_title
+        } else {
+            texts.choose_folder_title
+        };
+        // Some windows are narrow.
+        let width = (ui.ctx().content_rect().width() - 40.0).min(540.0);
+        dialog(ui, title, |ui| {
             // The same size in every folder.
-            ui.set_width(540.0);
+            ui.set_width(width);
             ui.horizontal(|ui| {
                 if ui.button(texts.files_up).clicked() {
                     go = self.directory.parent().map(Path::to_owned);
@@ -70,6 +152,7 @@ impl Picker {
                 let path = self.directory.display().to_string();
                 ui.add(Label::new(RichText::new(path).monospace()).truncate());
             });
+            ui.checkbox(&mut hidden, texts.choose_hidden);
             ui.separator();
             let height = ui.spacing().interact_size.y;
             ScrollArea::vertical()
@@ -90,7 +173,7 @@ impl Picker {
                             let path = self.directory.join(&local.name);
                             if local.folder {
                                 go = Some(path);
-                            } else {
+                            } else if matches!(self.want, Want::File | Want::Either) {
                                 chosen = Some(path);
                             }
                         }
@@ -111,12 +194,25 @@ impl Picker {
                 {
                     go = Some(self.directory.join(name));
                 }
-                if ui
-                    .add_enabled(file.is_some(), Button::new(texts.files_pick))
-                    .clicked()
-                    && let Some(name) = file
+                if matches!(self.want, Want::File | Want::Either)
+                    && ui
+                        .add_enabled(file.is_some(), Button::new(texts.files_pick))
+                        .clicked()
+                    && let Some(name) = &file
                 {
                     chosen = Some(self.directory.join(name));
+                }
+                if self.want != Want::File && ui.button(texts.choose_this_folder).clicked() {
+                    // The marked folder, else the one shown.
+                    let marked = self.selected.and_then(|at| self.entries.get(at));
+                    let folder = match marked.filter(|l| l.folder) {
+                        Some(local) => self.directory.join(&local.name),
+                        None => self.directory.clone(),
+                    };
+                    chosen = Some(match self.want {
+                        Want::New(name) => folder.join(name),
+                        _ => folder,
+                    });
                 }
                 cancel |= ui.button(texts.cancel).clicked();
             });
@@ -124,7 +220,10 @@ impl Picker {
         match (chosen, go) {
             (Some(file), _) => Picked::Chosen(file),
             _ if cancel => Picked::Nothing,
-            (None, Some(directory)) => Picked::Open(Self::new(directory)),
+            (None, Some(directory)) => Picked::Open(Self::new(directory, self.want, hidden)),
+            (None, None) if hidden != self.hidden => {
+                Picked::Open(Self::new(self.directory, self.want, hidden))
+            }
             (None, None) => Picked::Open(self),
         }
     }
@@ -135,15 +234,15 @@ fn home() -> PathBuf {
     home.map_or_else(|| PathBuf::from("/"), PathBuf::from)
 }
 
-/// Without the hidden ones; nothing for a folder that cannot be read.
-fn list(directory: &Path) -> Vec<Local> {
+/// With the hidden ones only when asked; nothing for a folder that cannot be read.
+fn list(directory: &Path, hidden: bool) -> Vec<Local> {
     let mut entries: Vec<Local> = std::fs::read_dir(directory)
         .into_iter()
         .flatten()
         .flatten()
         .filter_map(|found| {
             let name = found.file_name().into_string().ok()?;
-            if name.starts_with('.') {
+            if !hidden && name.starts_with('.') {
                 return None;
             }
             // Of what a link points at.
@@ -177,8 +276,10 @@ mod tests {
         for name in ["b", "a", ".secret"] {
             std::fs::write(dir.join(name), b"x").expect("file");
         }
-        let names: Vec<String> = list(&dir).into_iter().map(|local| local.name).collect();
-        assert_eq!(names, ["sub", "a", "b"]);
+        let names =
+            |hidden| -> Vec<String> { list(&dir, hidden).into_iter().map(|l| l.name).collect() };
+        assert_eq!(names(false), ["sub", "a", "b"]);
+        assert_eq!(names(true), ["sub", ".secret", "a", "b"]);
         std::fs::remove_dir_all(dir).expect("remove");
     }
 }

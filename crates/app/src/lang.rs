@@ -152,7 +152,7 @@ texts! {
     key_name: "Name", "Naam";
     generate: "Generate", "Maken";
     import: "Import", "Importeren";
-    key_path_hint: "path of a private key file", "pad van een privésleutelbestand";
+    key_path_hint: "Private key file", "Privésleutelbestand";
     passphrase_hint: "passphrase, if any", "wachtwoordzin, indien nodig";
     key_failed: "The key could not be made.", "De sleutel kon niet worden gemaakt.";
     key_file_unreadable: "That file cannot be read.", "Dat bestand kan niet worden gelezen.";
@@ -189,7 +189,7 @@ texts! {
     new_recovery: "New recovery code", "Nieuwe herstelcode";
     recovery_shown: "Write this down and keep it away from the computer. It is not shown again and opens the vault without password or key file.", "Schrijf deze op en bewaar hem los van de computer. Hij wordt niet opnieuw getoond en opent de kluis zonder wachtwoord of sleutelbestand.";
     backup: "Make backup", "Back-up maken";
-    backup_path: "file for the backup", "bestand voor de back-up";
+    backup_path: "Backup file", "Back-upbestand";
     backup_made: "Backup written. It opens with today's password.", "Back-up geschreven. Hij opent met het wachtwoord van nu.";
     restore: "Restore a backup", "Back-up terugzetten";
     restore_now: "Restore", "Terugzetten";
@@ -218,7 +218,7 @@ texts! {
     import_hosts: "Import hosts", "Hosts importeren";
     import_title: "Import from another program", "Uit een ander programma importeren";
     import_explain: "PuTTY (.reg file, the sessions folder or sshhostkeys), MobaXterm (.mxtsessions or .ini), Xshell (.xsh file, or a folder of them). Passwords are not taken over and no key file is opened. You see the result before anything is stored.", "PuTTY (.reg-bestand, de sessiemap of sshhostkeys), MobaXterm (.mxtsessions of .ini), Xshell (.xsh-bestand of een map daarvan). Wachtwoorden worden niet overgenomen en er wordt geen sleutelbestand geopend. Je ziet het resultaat voordat er iets wordt opgeslagen.";
-    import_path: "path of the file or folder", "pad van het bestand of de map";
+    import_path: "File or folder", "Bestand of map";
     import_read: "Show what is in it", "Laat zien wat erin zit";
     import_reading: "Reading…", "Bezig met lezen…";
     import_summary: "To be imported: {}. Skipped: {}.", "Te importeren: {}. Overgeslagen: {}.";
@@ -274,7 +274,10 @@ texts! {
     files_source: "File to upload", "Te uploaden bestand";
     files_choose: "Choose...", "Kiezen...";
     files_pick: "Choose this file", "Dit bestand kiezen";
-    files_choose_title: "Choose a file to upload", "Kies een bestand om te uploaden";
+    choose_file_title: "Choose a file", "Kies een bestand";
+    choose_folder_title: "Choose a folder", "Kies een map";
+    choose_this_folder: "Choose this folder", "Deze map kiezen";
+    choose_hidden: "Show hidden files", "Verborgen bestanden tonen";
     files_drop_title: "Upload to production?", "Naar productie uploaden?";
     files_drop_production: "These files will be uploaded to {}, into {}:", "Deze bestanden worden naar {} geüpload, in {}:";
     files_drop_hint: "Or drag files onto this program to upload them here.", "Of sleep bestanden op dit programma om ze hierheen te uploaden.";
@@ -311,7 +314,7 @@ texts! {
     shared_explain: "Nothing is taken over until you accept it and press Apply. What you leave undecided comes back next time; what you reject stays away until the list changes again.", "Niets wordt overgenomen tot je het accepteert en op Toepassen klikt. Wat je openlaat komt de volgende keer terug; wat je weigert blijft weg tot de lijst weer verandert.";
     shared_password: "Password", "Wachtwoord";
     shared_err_remote: "The list cannot be read from the server: {}", "De lijst kan niet van de server worden gelezen: {}";
-    shared_path: "file, folder, sftp://, https:// or git (user@host:repository)", "bestand, map, sftp://, https:// of git (gebruiker@host:repository)";
+    shared_path: "List (file, folder, sftp://, https:// or git)", "Lijst (bestand, map, sftp://, https:// of git)";
     shared_git_not_built: "This is the basic build; git is in the full download.", "Dit is de basisversie; git zit in de volledige download.";
     shared_git_missing: "git is not installed on this computer.", "git is niet geïnstalleerd op deze computer.";
     shared_git_failed: "git could not do this: {}", "git kon dit niet doen: {}";

@@ -7,6 +7,7 @@ use ssh::keygen::{self, KeyError, KeyType, StoredForm};
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::date;
+use crate::file_picker::{Chooser, Want};
 use crate::gate::{describe, secret_field};
 use crate::host_keys::{self, Remembered, Stays};
 use crate::lang::{Texts, fill};
@@ -18,6 +19,9 @@ const MAX_KEY_FILE: u64 = 64 * 1024;
 
 #[derive(Default)]
 pub struct KeysWindow {
+    choose_key: Chooser,
+    choose_key_file: Chooser,
+    choose_backup: Chooser,
     pub open: bool,
     name: String,
     kind: KeyType,
@@ -193,8 +197,9 @@ impl KeysWindow {
                 );
             }
         });
-        ui.horizontal(|ui| {
-            ui.add(TextEdit::singleline(&mut self.path).hint_text(texts.key_path_hint));
+        ui.horizontal_wrapped(|ui| {
+            self.choose_key
+                .field(ui, texts.key_path_hint, &mut self.path, Want::File, texts);
             ui.add(
                 TextEdit::singleline(&mut self.passphrase)
                     .password(true)
@@ -449,7 +454,9 @@ impl KeysWindow {
             ui.checkbox(&mut self.drop_key_file, texts.drop_key_file);
         }
         ui.horizontal(|ui| {
-            ui.add(TextEdit::singleline(&mut self.key_file).hint_text(texts.key_file_path));
+            let want = Want::New("ssh-manager.key");
+            self.choose_key_file
+                .field(ui, texts.key_file_path, &mut self.key_file, want, texts);
             if ui.button(texts.make_key_file).clicked() {
                 self.said = Some(
                     match storage.make_key_file(Path::new(self.key_file.trim())) {
@@ -479,7 +486,9 @@ impl KeysWindow {
             ui.label(texts.recovery_shown);
         }
         ui.horizontal(|ui| {
-            ui.add(TextEdit::singleline(&mut self.backup).hint_text(texts.backup_path));
+            let want = Want::New("ssh-manager-backup");
+            self.choose_backup
+                .field(ui, texts.backup_path, &mut self.backup, want, texts);
             if ui.button(texts.backup).clicked() {
                 self.said = Some(match storage.backup(Path::new(self.backup.trim())) {
                     Ok(()) => {
