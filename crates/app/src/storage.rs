@@ -546,6 +546,12 @@ impl Storage {
         self.vault.recovered()
     }
 
+    /// Let go of the vault while its last changes could not be saved.
+    pub fn into_unsaved(self) -> Result<vault::Unsaved, Error> {
+        let content = self.content()?;
+        Ok(self.vault.into_unsaved(content.as_bytes())?)
+    }
+
     pub fn save(&self, prefs: Prefs) -> Result<(), Error> {
         let content = Zeroizing::new(toml::to_string(&self.data).map_err(|_| Error::Content)?);
         self.vault.save(content.as_bytes())?;

@@ -3,7 +3,7 @@
 pub mod format;
 mod store;
 
-pub use store::{Error, MIN_PASSWORD, Vault, new_key_file, restore, wants_key_file};
+pub use store::{Error, MIN_PASSWORD, Unsaved, Vault, new_key_file, restore, wants_key_file};
 
 /// SHA-256 of `content` in hexadecimal, to know a file again.
 pub fn sha256_hex(content: &[u8]) -> String {

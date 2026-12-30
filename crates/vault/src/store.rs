@@ -198,6 +198,17 @@ impl Vault {
         Ok(())
     }
 
+    /// Close the vault over content that could not be saved: it is kept
+    /// sealed, and can be written later without any password or key.
+    pub fn into_unsaved(self, content: &[u8]) -> Result<Unsaved, Error> {
+        let bytes = seal(&self.key, &self.slots, &self.slot_keys, content)?;
+        Ok(Unsaved {
+            path: self.path,
+            bytes,
+            _lock: self._lock,
+        })
+    }
+
     /// Whether opening needs a key file besides the password.
     /// Copy the vault, still encrypted, to a file that does not exist yet.
     pub fn backup(&self, to: &Path) -> Result<(), Error> {
@@ -296,6 +307,21 @@ impl Vault {
         }
         replace(&self.path, &seal(&key, &slots, &slot_keys, content)?)?;
         (self.key, self.slots, self.slot_keys) = (key, slots, slot_keys);
+        Ok(())
+    }
+}
+
+/// A sealed version that still has to reach the disk. The vault stays locked
+/// against other programs as long as this lives.
+pub struct Unsaved {
+    path: PathBuf,
+    bytes: Vec<u8>,
+    _lock: File,
+}
+
+impl Unsaved {
+    pub fn write(&self) -> Result<(), Error> {
+        replace(&self.path, &self.bytes)?;
         Ok(())
     }
 }

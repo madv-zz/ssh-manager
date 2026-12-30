@@ -480,3 +480,44 @@ fn an_older_exception_names_no_algorithms() {
     assert_eq!(exception.hosts, "box");
     assert!(exception.algorithms.is_empty());
 }
+
+/// A save that fails just before locking loses nothing.
+#[test]
+fn what_could_not_be_saved_survives_locking() {
+    let dir = Dir::new("unsaved");
+    Storage::create(&dir.0, &PASSWORD)
+        .expect("create")
+        .save(Prefs::default())
+        .expect("save");
+    let mut harness = workspace(&dir);
+    harness.run();
+    type_into(&mut harness, &PASSWORD);
+    harness.key_press(Key::Enter);
+    harness.run();
+    // A folder where the new file goes: saving fails.
+    let blocker = dir.0.join("vault.new");
+    fs::create_dir(&blocker).expect("block");
+    harness.state_mut().ask_profile = false;
+    harness.state_mut().keys.open = true;
+    harness.run();
+    harness.state_mut().keys.set_name("just-made");
+    harness.get_by_label("Generate").click();
+    harness.run();
+    harness.state_mut().lock();
+    harness.run();
+
+    type_into(&mut harness, &PASSWORD);
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert!(harness.state().storage.is_none(), "not before it is saved");
+
+    fs::remove_dir(&blocker).expect("unblock");
+    harness.get_by_label("Open").click();
+    harness.run();
+    let storage = harness.state().storage.as_ref().expect("open");
+    assert_eq!(storage.data.keys[0].name, "just-made");
+    // And it is in the file, not only in memory.
+    drop(harness);
+    let storage = Storage::open(&dir.0, &PASSWORD).expect("open");
+    assert_eq!(storage.data.keys.len(), 1);
+}

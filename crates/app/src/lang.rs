@@ -184,6 +184,7 @@ texts! {
     key_file_bad: "That key file cannot be used.", "Dat sleutelbestand kan niet worden gebruikt.";
     same_drive: "A key file on the same drive as the vault is no second factor.", "Een sleutelbestand op dezelfde schijf als de kluis is geen tweede factor.";
     key_file_needed: "This vault also needs its key file.", "Deze kluis heeft ook het sleutelbestand nodig.";
+    not_saved_yet: "Changes made before locking are not saved yet ({}). Make room or reconnect the drive, then try again; they are lost when the program is closed.", "Wijzigingen van vóór het vergrendelen zijn nog niet opgeslagen ({}). Maak ruimte of sluit de schijf weer aan en probeer het opnieuw; bij afsluiten van het programma gaan ze verloren.";
     or_recovery: "The recovery code works here too.", "De herstelcode werkt hier ook.";
     new_recovery: "New recovery code", "Nieuwe herstelcode";
     recovery_shown: "Write this down and keep it away from the computer. It is not shown again and opens the vault without password or key file.", "Schrijf deze op en bewaar hem los van de computer. Hij wordt niet opnieuw getoond en opent de kluis zonder wachtwoord of sleutelbestand.";

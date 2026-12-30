@@ -24,6 +24,8 @@ pub struct Gate {
     /// Locked while in use: only the vault itself opens this screen.
     locked: bool,
     restored: bool,
+    /// Changes made before locking that still have to be saved.
+    pub(crate) unsaved: Option<vault::Unsaved>,
 }
 
 pub enum Choice {
@@ -36,6 +38,7 @@ impl Gate {
         let exists = Storage::exists(&directory);
         let wants_key_file = Storage::wants_key_file(&directory);
         Self {
+            unsaved: None,
             wants_key_file,
             choose_key_file: Chooser::default(),
             choose_backup: Chooser::default(),
@@ -145,6 +148,15 @@ impl Gate {
         if !self.exists && self.password != self.again {
             self.problem = Some(texts.passwords_differ.to_owned());
             return None;
+        }
+        // Opening reads the file, which does not have these yet.
+        if let Some(unsaved) = &self.unsaved {
+            if let Err(error) = unsaved.write() {
+                let why = describe(&error.into(), texts);
+                self.problem = Some(fill(texts.not_saved_yet, &[&why]));
+                return None;
+            }
+            self.unsaved = None;
         }
         let result = if self.exists {
             Storage::open_with(&self.directory, &self.password, self.key_file())

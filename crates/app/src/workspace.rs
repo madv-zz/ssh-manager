@@ -118,6 +118,8 @@ pub struct Workspace {
     pub updates: Updates,
     /// The vault content changed and has to be written.
     pub(crate) dirty: bool,
+    /// The last save did not reach the disk.
+    save_failed: bool,
     /// Lock after this long without keys or mouse.
     pub lock_after: Duration,
     /// Locks when the screen of the computer does.
@@ -159,6 +161,7 @@ impl Workspace {
             wipe: WipeWindow::default(),
             updates: Updates::default(),
             dirty: false,
+            save_failed: false,
             lock_after: LOCK_AFTER,
             screen_lock: None,
             active_at: (Instant::now(), SystemTime::now()),
@@ -559,7 +562,16 @@ impl Workspace {
             return;
         };
         let directory = storage.directory().to_owned();
-        drop(storage);
+        // What did not reach the disk is kept, sealed, until it does.
+        let mut unsaved = None;
+        if std::mem::take(&mut self.save_failed) {
+            match storage.into_unsaved() {
+                Ok(kept) => unsaved = Some(kept),
+                Err(error) => self.notice = Some(describe(&error, self.prefs.texts())),
+            }
+        } else {
+            drop(storage);
+        }
         for tab in &mut self.tabs {
             tab.view.multi.off();
             tab.view.typing.forget();
@@ -573,7 +585,9 @@ impl Workspace {
                 desktop.forget();
             }
         }
-        self.gate = Some(Gate::locked(directory));
+        let mut gate = Gate::locked(directory);
+        gate.unsaved = unsaved;
+        self.gate = Some(gate);
         self.keys = KeysWindow::default();
         self.commands = SnippetsWindow::default();
         self.logs = LogsWindow::default();
@@ -792,6 +806,9 @@ impl Workspace {
         let open = self.storage.take().is_some();
         // An update must not write after this.
         self.updates.stop();
+        if let Some(gate) = &mut self.gate {
+            gate.unsaved = None;
+        }
         self.wipe.destroy(texts);
         if self.wipe.report.is_none()
             && open
@@ -1023,7 +1040,9 @@ impl Workspace {
         let appearance = Appearance::of(self.prefs);
         changed |= self.saved_appearance.as_ref() != Some(&appearance);
         if changed {
-            if let Err(error) = storage.save(self.prefs) {
+            let saved = storage.save(self.prefs);
+            self.save_failed = saved.is_err();
+            if let Err(error) = saved {
                 self.notice = Some(describe(&error, self.prefs.texts()));
             }
             // Also after a failure: not again on every frame.
