@@ -103,7 +103,7 @@ fn waits_for_the_new_prompt_not_the_old_one() {
 /// 1E.3: every reason to stop, and then silence.
 #[test]
 fn stops_on_errors_questions_timeouts_and_loss() {
-    let cases: [(Vendor, &[u8], Stopped); 7] = [
+    let cases: [(Vendor, &[u8], Stopped); 6] = [
         (
             Vendor::Huawei,
             b"x\r\n     ^\r\nError: Unrecognized command found.\r\n<sw1>",
@@ -133,11 +133,6 @@ fn stops_on_errors_questions_timeouts_and_loss() {
             Vendor::Linux,
             b"sudo x\r\n[sudo] password:",
             Stopped::Question("[sudo] password:".into()),
-        ),
-        (
-            Vendor::Huawei,
-            b"x\r\n  ---- More ----",
-            Stopped::Question("---- More ----".into()),
         ),
     ];
     for (vendor, output, why) in cases {
@@ -193,4 +188,25 @@ fn pause_and_cancel() {
     assert_eq!(send.tick(now + TIMEOUT), None);
     assert_eq!(*send.state(), State::Stopped(Stopped::Cancelled));
     assert_eq!(send.deadline(), None);
+}
+
+/// A pager is paged through, and the next line waits for the prompt.
+#[test]
+fn a_pager_is_told_to_go_on() {
+    let (mut send, now) = sender("dis cur\ndis this", Vendor::Huawei);
+    send.tick(now).expect("first line");
+    send.output(b"dis cur\r\n#\r\n  ---- More ----");
+    assert_eq!(text(send.tick(now)), Some(" ".into()));
+    assert_eq!(send.tick(now), None);
+    send.output(b"\x1b[42D    \x1b[42D#\r\n  ---- More ----");
+    assert_eq!(text(send.tick(now)), Some(" ".into()));
+    send.output(b"\x1b[42D    \x1b[42D<sw1>");
+    assert_eq!(text(send.tick(now)), Some("dis this\r".into()));
+
+    // Paused: the pager is left to the user.
+    let (mut send, now) = sender("x\ny", Vendor::Huawei);
+    send.tick(now).expect("line");
+    send.output(b"x\r\n  ---- More ----");
+    send.pause();
+    assert_eq!(send.tick(now), None);
 }

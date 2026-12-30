@@ -253,8 +253,9 @@ Het regelpaneel stuurt een blok regel voor regel en wacht op de prompt van het
 apparaat voor de volgende (hooguit 30 seconden). Kies het soort apparaat (Huawei,
 H3C, Cisco, Juniper, Linux, Overig) of vink **Vaste vertraging** aan. **Alles
 versturen** start; **Pauze**, **Hervatten** en **Stoppen** sturen bij. Het stopt
-vanzelf bij een foutregel, bij een vraag zoals `[Y/N]`, een paginastop of een
-wachtwoordprompt, en als er geen prompt terugkomt. **Alles versturen** stuurt elke
+vanzelf bij een foutregel, bij een vraag zoals `[Y/N]` of een
+wachtwoordprompt, en als er geen prompt terugkomt. Door een paginastop
+(`---- More ----`) bladert het zelf met de spatiebalk. **Alles versturen** stuurt elke
 aangevinkte regel die nog niet verstuurd is, waar de cursor ook staat. **Enter** verstuurt één regel en haalt hem uit het blok, van boven of vanaf waar je
 klikte; **Shift+Enter** begint een nieuwe regel. Ctrl+Enter
 verstuurt één regel, ook een al verstuurde; klik in de tekst om te kiezen welke.

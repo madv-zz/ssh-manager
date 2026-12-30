@@ -57,6 +57,8 @@ pub struct LineSender {
     /// The unfinished line of output.
     line: String,
     escape: Escape,
+    /// A pager waits to be told to go on.
+    page: bool,
 }
 
 /// Where in a terminal escape sequence the output is.
@@ -96,6 +98,7 @@ impl LineSender {
             answered: false,
             line: String::new(),
             escape: Escape::None,
+            page: false,
         }
     }
 
@@ -139,8 +142,8 @@ impl LineSender {
             }
         }
         // Questions wait at the end of an unfinished line.
-        if self.listening() && self.vendor.is_question(&self.line) {
-            self.stop(Stopped::Question(self.line.trim().to_owned()));
+        if self.listening() {
+            self.asked();
         }
     }
 
@@ -172,6 +175,17 @@ impl LineSender {
         }
         if self.vendor.is_error(&self.line) {
             self.stop(Stopped::Error(self.line.trim().to_owned()));
+        } else {
+            self.asked();
+        }
+    }
+
+    /// A pager only holds back the rest of the output of a command, so it is
+    /// told to go on. Any other question is for the user.
+    fn asked(&mut self) {
+        if self.vendor.is_pager(&self.line) {
+            self.page = true;
+            self.line.clear();
         } else if self.vendor.is_question(&self.line) {
             self.stop(Stopped::Question(self.line.trim().to_owned()));
         }
@@ -179,9 +193,19 @@ impl LineSender {
 
     /// Returns the bytes to send now, if any.
     pub fn tick(&mut self, now: Instant) -> Option<Vec<u8>> {
+        // Not once paused or stopped: the user has taken over.
+        if self.page && matches!(self.state, State::Waiting | State::Ready) {
+            self.page = false;
+            self.state = State::Waiting;
+            self.since = now;
+            // The command has answered already; the prompt may follow on the
+            // line where the pager stood.
+            self.answered = true;
+            return Some(b" ".to_vec());
+        }
         if self.state == State::Waiting {
             let waited = now.saturating_duration_since(self.since);
-            let prompt = self.answered && self.vendor.is_prompt(&self.line);
+            let prompt = self.answered && self.vendor.is_prompt(self.line.trim_start());
             match self.pace {
                 Pace::Prompt { timeout } => {
                     if prompt {

@@ -118,9 +118,14 @@ impl Vendor {
             .iter()
             .any(|mark| lower.contains(mark));
         let password = lower.ends_with("password:") || lower.ends_with("passphrase:");
-        let pager = lower.contains("---- more ----")
-            || lower.contains("--more--")
-            || lower.contains("---(more");
-        asks || password || pager
+        asks || password || self.is_pager(line)
+    }
+
+    /// Whether the device holds back output until a key is pressed.
+    pub fn is_pager(self, line: &str) -> bool {
+        let lower = line.to_ascii_lowercase();
+        ["---- more ----", "--more--", "---(more"]
+            .iter()
+            .any(|mark| lower.contains(mark))
     }
 }

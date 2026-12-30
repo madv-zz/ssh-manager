@@ -242,8 +242,8 @@ The line panel sends a block one line at a time and waits for the device prompt
 before the next one (at most 30 seconds). Choose the device type (Huawei, H3C,
 Cisco, Juniper, Linux, Other) or tick **Fixed delay**. **Send all** starts,
 **Pause**, **Resume** and **Stop** control it. It stops by itself on an error
-line, on a question such as `[Y/N]`, a pager or a password prompt, and when no
-prompt comes back. **Send all** sends every ticked line that was not sent yet,
+line, on a question such as `[Y/N]` or a password prompt, and when no prompt
+comes back. A pager (`---- More ----`) is paged through with the space bar. **Send all** sends every ticked line that was not sent yet,
 wherever the cursor is. **Enter** sends one line and takes it out of the block,
 from the top or from where you clicked; **Shift+Enter** starts a new line.
 Ctrl+Enter sends one line and keeps it; click in the text to choose which. A line counts as sent until you change it or paste the
