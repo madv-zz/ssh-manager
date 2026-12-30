@@ -20,6 +20,9 @@ pub use keys::{Key, Modifiers, encode_key};
 pub use palette::{DARK, LIGHT, Rgb, Theme};
 pub use select::{Selecting, paste_bytes};
 
+/// Most bytes of answers to one piece of output.
+const MAX_REPLIES: usize = 4096;
+
 /// Collects the answers the terminal owes the other side.
 #[derive(Clone, Default)]
 struct Replies(Rc<RefCell<Vec<u8>>>);
@@ -29,7 +32,11 @@ impl EventListener for Replies {
         // Everything else is ignored on purpose. In particular a server must
         // never read or fill the clipboard of this computer.
         if let Event::PtyWrite(text) = event {
-            self.0.borrow_mut().extend_from_slice(text.as_bytes());
+            let mut replies = self.0.borrow_mut();
+            // A server can ask without end; a program asks a few things.
+            if replies.len() + text.len() <= MAX_REPLIES {
+                replies.extend_from_slice(text.as_bytes());
+            }
         }
     }
 }

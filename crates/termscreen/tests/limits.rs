@@ -56,3 +56,11 @@ fn an_endless_title_is_cut_off_and_the_rest_still_shows() {
     terminal.feed("\x1b]8;;http://example.test\x1b\\link\x1b]8;;\x1b\\ café".as_bytes());
     assert!(text(&terminal).contains("link café"), "{}", text(&terminal));
 }
+
+#[test]
+fn a_flood_of_questions_gets_a_bounded_answer() {
+    let mut terminal = Terminal::new(80, 4, 10);
+    let answers = terminal.feed(&b"\x1b[6n".repeat(10_000));
+    assert!(!answers.is_empty() && answers.len() <= 4096);
+    assert_eq!(terminal.feed(b"\x1b[6n"), b"\x1b[1;1R");
+}

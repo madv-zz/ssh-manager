@@ -35,6 +35,7 @@ impl Known {
 #[derive(Default)]
 pub struct WipeWindow {
     choose_key_file: Chooser,
+    choose_log: Chooser,
     pub open: bool,
     /// Where the data is; without it there is nothing to wipe.
     pub directory: Option<PathBuf>,
@@ -190,12 +191,13 @@ impl WipeWindow {
             ui.label(fill(texts.wipe_passwords, &[&known.passwords.join("; ")]));
         }
         ui.separator();
-        ui.label(texts.wipe_log);
         if self.log_path.is_empty() {
             self.log_path = proposed_log_path();
         }
         ui.horizontal(|ui| {
-            ui.add(TextEdit::singleline(&mut self.log_path).desired_width(360.0));
+            let want = Want::New("ssh-manager-audit-log.txt");
+            self.choose_log
+                .field(ui, texts.wipe_log, &mut self.log_path, want, texts);
             if ui.button(texts.wipe_log_keep).clicked() {
                 self.log_said = Some(match keep(directory, &self.log_path, &known.log) {
                     Ok(()) => fill(texts.exported_to, &[self.log_path.trim()]),

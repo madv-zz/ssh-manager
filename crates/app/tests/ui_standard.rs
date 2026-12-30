@@ -16,9 +16,17 @@ fn no_path_field_is_made_by_hand() {
         let text = fs::read_to_string(&file).expect("read");
         for (number, line) in text.lines().enumerate() {
             let by_hand = line.contains("TextEdit::") || line.contains("text_edit_singleline");
-            let path = [".path)", ".key_file)", ".backup)", ".folder)", ".source)"]
-                .iter()
-                .any(|field| line.contains(field));
+            let path = [
+                ".path)",
+                ".key_file)",
+                ".backup)",
+                ".folder)",
+                ".source)",
+                ".ca_file)",
+                ".log_path)",
+            ]
+            .iter()
+            .any(|field| line.contains(field));
             if by_hand && path {
                 wrong.push(format!("{}:{}", file.display(), number + 1));
             }

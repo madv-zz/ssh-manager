@@ -8,6 +8,7 @@ use netbox::{Error, Inventory};
 use sync::{Change, State};
 use zeroize::Zeroize;
 
+use crate::file_picker::{Chooser, Want};
 use crate::gate::secret_field;
 use crate::lang::{Texts, fill};
 use crate::netbox_select::Fetched;
@@ -59,6 +60,7 @@ pub struct NetboxWindow {
     address: String,
     ca_file: String,
     token: String,
+    choose_ca: Chooser,
     /// Whether the fields hold what is stored.
     loaded: bool,
     /// The address was changed without a new token.
@@ -162,10 +164,10 @@ impl NetboxWindow {
                 .hint_text(hint);
             secret_field(ui, field).labelled_by(label.id);
             ui.end_row();
-            let label = ui.label(texts.netbox_ca);
-            ui.add(TextEdit::singleline(&mut self.ca_file))
-                .labelled_by(label.id);
-            ui.end_row();
+        });
+        ui.horizontal(|ui| {
+            self.choose_ca
+                .field(ui, texts.netbox_ca, &mut self.ca_file, Want::File, texts);
         });
         let readable = data.netbox.accepted().is_some();
         ui.horizontal(|ui| {

@@ -66,12 +66,22 @@ impl Workspace {
             Some(tab) => RichText::new(format!("{}. {}", tab.title, texts.send_bar)),
             None => RichText::new(texts.no_session),
         };
-        let field = ui.add_enabled(
-            target.is_some(),
-            TextEdit::singleline(&mut self.sending)
-                .hint_text(hint)
-                .desired_width(f32::INFINITY),
-        );
+        let production = target.filter(|tab| tab.production);
+        let field = ui
+            .horizontal(|ui| {
+                // The hint is gone at the first character typed; this stays.
+                if let Some(tab) = production {
+                    let named = fill(texts.send_to_production, &[&tab.title]);
+                    ui.label(RichText::new(named).strong().color(PRODUCTION));
+                }
+                ui.add_enabled(
+                    target.is_some(),
+                    TextEdit::singleline(&mut self.sending)
+                        .hint_text(hint)
+                        .desired_width(f32::INFINITY),
+                )
+            })
+            .inner;
         field.widget_info(|| WidgetInfo::labeled(WidgetType::TextEdit, true, texts.send_bar));
         if !(field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))) {
             return;
