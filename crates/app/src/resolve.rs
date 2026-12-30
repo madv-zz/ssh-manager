@@ -226,7 +226,7 @@ fn add(
                 proxy = add(config, environment, &jump, hops, depth + 1)?;
             } else {
                 let settings = config.lookup(&jump.host, jump.user.as_deref(), jump.port);
-                hops.push(hop(environment, &jump, &settings, None));
+                hops.push(hop(environment, &jump, &settings, None)?);
             }
         }
         hops.push(hop(
@@ -234,7 +234,7 @@ fn add(
             target,
             &settings,
             shown(environment, depth),
-        ));
+        )?);
         return Ok(proxy);
     }
     hops.push(hop(
@@ -242,7 +242,7 @@ fn add(
         target,
         &settings,
         shown(environment, depth),
-    ));
+    )?);
     Ok(proxy)
 }
 
@@ -261,7 +261,7 @@ fn hop(
     target: &Target,
     settings: &Settings,
     shown: Option<&Shown>,
-) -> Hop {
+) -> Result<Hop, Problem> {
     let host = settings
         .host_name
         .clone()
@@ -341,7 +341,7 @@ fn hop(
     }
     let named = named(&environment.exceptions, &target.host, &tag);
     let (security, needs_exception) = allowed(configured, excepted, named);
-    Hop {
+    Ok(Hop {
         name: target.host.clone(),
         host,
         port,
@@ -356,11 +356,11 @@ fn hop(
             settings.server_alive_interval,
             settings.server_alive_count_max,
         ),
-        known_hosts: known_hosts(&files) + &environment.known_hosts,
+        known_hosts: known_hosts(&files, environment.language)? + &environment.known_hosts,
         known_as,
         keys_first,
         keys_after,
-    }
+    })
 }
 
 /// Stands for `PuTTY`'s agent, which has no socket to name.
@@ -561,15 +561,27 @@ fn keys_for(keys: &[StoredKey], host: &str, tag: &str) -> Vec<StoredKey> {
     keys.iter().filter(named).cloned().collect()
 }
 
-fn known_hosts(files: &[PathBuf]) -> String {
+fn known_hosts(files: &[PathBuf], language: Language) -> Result<String, Problem> {
     let mut text = String::new();
     for file in files {
-        if let Ok(content) = std::fs::read_to_string(Path::new(file)) {
-            text.push_str(&content);
-            text.push('\n');
-        }
+        let content = read_known_hosts(file).map_err(|_| {
+            let name = file.display().to_string();
+            Problem::Invalid(fill(language.texts().known_hosts_unreadable, &[&name]))
+        })?;
+        text.push_str(&content);
+        text.push('\n');
     }
-    text
+    Ok(text)
+}
+
+/// A file that is not there holds nothing; one that cannot be read is an error.
+/// A byte that is not UTF-8, as in a comment, spoils only its own line.
+pub fn read_known_hosts(file: &Path) -> std::io::Result<String> {
+    match std::fs::read(file) {
+        Ok(bytes) => Ok(String::from_utf8_lossy(&bytes).into_owned()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(error) => Err(error),
+    }
 }
 
 /// Fill in `%h`, `%p` and `%r`. Names that a shell would read as more than a

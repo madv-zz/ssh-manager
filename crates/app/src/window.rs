@@ -462,9 +462,10 @@ impl View {
         }
     }
 
-    /// Paste at once when it is one line, otherwise show it first.
+    /// Paste at once when nothing in it presses Enter, otherwise show it
+    /// first.
     pub fn paste(&mut self, text: String) {
-        if text.trim_end_matches(['\r', '\n']).contains(['\r', '\n']) {
+        if text.contains(['\r', '\n']) {
             self.to_paste = Some(text);
         } else {
             let bytes = self.terminal.paste(&text);
@@ -486,15 +487,15 @@ impl View {
                 let hosts = self.multi.group.join(", ");
                 ui.label(egui::RichText::new(fill(texts.multi_also, &[&hosts])).strong());
             }
-            ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
-                // Show what would be sent, including what Enter would run.
-                for line in text.lines().take(500) {
-                    ui.monospace(line);
-                }
-                if lines > 500 {
-                    ui.label(fill(texts.paste_more, &[&(lines - 500).to_string()]));
-                }
-            });
+            // All of it, as what is not shown is sent as well.
+            let height = ui.text_style_height(&egui::TextStyle::Monospace);
+            ScrollArea::vertical()
+                .max_height(240.0)
+                .show_rows(ui, height, lines, |ui, shown| {
+                    for line in text.lines().skip(shown.start).take(shown.len()) {
+                        ui.add(egui::Label::new(egui::RichText::new(line).monospace()).extend());
+                    }
+                });
             ui.horizontal(|ui| {
                 if ui.button(texts.cancel).clicked() {
                     decision = Some(false);

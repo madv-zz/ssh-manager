@@ -67,7 +67,8 @@ Version for the basics phase. It is updated at the end of every block.
 ## Locking, second factor, recovery
 
 - The vault locks after 15 minutes without input, when the computer slept and
-  when the screen is locked (Linux and Windows). Running sessions continue.
+  when the screen is locked (Linux and Windows). Running sessions continue;
+  a block of commands being sent is paused.
 - The screen lock is asked every 5 seconds while the vault is open: the
   `LockedHint` of logind, or on Windows `LogonUI.exe` in `tasklist`. A screen
   locker that does not set the hint is not noticed.

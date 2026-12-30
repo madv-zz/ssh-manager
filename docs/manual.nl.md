@@ -244,7 +244,8 @@ Zonder keuze geldt het gedrag van MobaXterm. In elk profiel:
 
 ### Meerdere regels plakken
 
-Plak je meer dan één regel, dan verschijnt **Meerdere regels plakken?** met de
+Plak je meer dan één regel, of één regel die op een regeleinde eindigt en dus
+meteen zou worden uitgevoerd, dan verschijnt **Meerdere regels plakken?** met de
 tekst: **Annuleren**, **Plakken** (alles ineens) of **Regel voor regel**.
 
 ### Regel voor regel versturen

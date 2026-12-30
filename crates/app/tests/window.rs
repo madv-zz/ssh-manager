@@ -183,14 +183,23 @@ fn harness<'a>(view: View) -> Harness<'a, View> {
     Harness::new_ui_state(|ui, view: &mut View| view.ui(ui), view)
 }
 
-/// 1E.6: several lines are only sent after a yes; one line goes at once.
+/// 1E.6: what would press Enter is only sent after a yes; the rest goes at
+/// once.
 #[test]
 fn pasting_several_lines_asks_first() {
     let (view, _events, mut typed) = view();
     let mut harness = harness(view);
-    harness.state_mut().paste("show version\n".to_owned());
+    harness.state_mut().paste("show version".to_owned());
     harness.run();
-    assert_eq!(typed.try_recv().ok(), Some(b"show version\r".to_vec()));
+    assert_eq!(typed.try_recv().ok(), Some(b"show version".to_vec()));
+
+    // One line that would run at once is shown first as well.
+    harness.state_mut().paste("reload\n".to_owned());
+    harness.run();
+    assert!(typed.try_recv().is_err());
+    harness.get_by_label("Cancel").click();
+    harness.run();
+    assert!(typed.try_recv().is_err());
 
     for (button, sent) in [("Cancel", None), ("Paste", Some(b"a\rb\r".to_vec()))] {
         harness.state_mut().paste("a\nb\n".to_owned());

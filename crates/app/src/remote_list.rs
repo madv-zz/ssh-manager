@@ -50,7 +50,7 @@ fn sftp_address(address: &str) -> Option<(Target, String)> {
     let odd = |text: &str| text.starts_with('-') || text.chars().any(char::is_control);
     if host.is_empty()
         || odd(host)
-        || user.is_some_and(|u| u.is_empty() || odd(u))
+        || user.is_some_and(|u| u.is_empty() || u.contains(':') || odd(u))
         || path.len() < 2
     {
         return None;
@@ -138,6 +138,8 @@ mod tests {
             "sftp://-x/a",
             "sftp://@host/a",
             "sftp://h:0/a",
+            // A password here would be sent as the user name.
+            "sftp://ann:secret@host/a",
         ] {
             assert!(sftp_address(wrong).is_none(), "{wrong}");
         }
