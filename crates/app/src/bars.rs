@@ -1,6 +1,6 @@
-//! The bars around the sessions: menu, toolbar and status.
+//! The bars around the sessions: menu with toolbar, and status.
 
-use egui::{MenuBar, Panel, Popup, ThemePreference, Ui, ViewportCommand};
+use egui::{Panel, Popup, ThemePreference, Ui, ViewportCommand};
 
 use crate::files_window::FilesWindow;
 use crate::icons::{self, Icon};
@@ -15,42 +15,46 @@ fn menu(ui: &mut Ui, icon: Icon, label: &str, contents: impl FnOnce(&mut Ui)) {
 }
 
 impl Workspace {
-    /// The menu and the toolbar at the top, the status at the bottom.
+    /// Menu and toolbar in one row at the top, so the terminal keeps the
+    /// height, and the status at the bottom.
     pub(crate) fn bars(&mut self, ui: &mut Ui) {
         let texts = self.prefs.texts();
-        Panel::top("menu").show_inside(ui, |ui| self.menu(ui, texts));
-        Panel::top("toolbar").show_inside(ui, |ui| self.toolbar(ui, texts));
+        Panel::top("toolbar").show_inside(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                self.menu(ui, texts);
+                ui.separator();
+                self.toolbar(ui, texts);
+            });
+        });
         Panel::bottom("statusbar").show_inside(ui, |ui| self.status_bar(ui, texts));
         self.quick_bars(ui, texts);
     }
 
     fn menu(&mut self, ui: &mut Ui, texts: &Texts) {
-        MenuBar::new().ui(ui, |ui| {
-            menu(ui, Icon::Files, texts.menu_file, |ui| {
-                if ui.button(texts.new_connection).clicked() {
-                    self.sidebar.focus_quick = true;
-                }
-                if !self.tabs.is_empty() && ui.button(texts.close_tab).clicked() {
-                    self.close(self.active);
-                }
-                if ui.button(texts.quit).clicked() {
-                    ui.ctx().send_viewport_cmd(ViewportCommand::Close);
-                }
-            });
-            menu(ui, Icon::Screen, texts.menu_view, |ui| {
-                self.view_menu(ui, texts)
-            });
-            menu(ui, Icon::Tools, texts.menu_tools, |ui| self.settings(ui));
-            menu(ui, Icon::Help, texts.menu_help, |ui| {
-                if ui.button(texts.updates).clicked() {
-                    self.updates.open = true;
-                }
-                if self.wipe.directory.is_some() && ui.button(texts.wipe_all).clicked() {
-                    self.wipe.open = true;
-                }
-                ui.separator();
-                ui.weak(format!("ssh-manager {}", env!("CARGO_PKG_VERSION")));
-            });
+        menu(ui, Icon::Files, texts.menu_file, |ui| {
+            if ui.button(texts.new_connection).clicked() {
+                self.sidebar.focus_quick = true;
+            }
+            if !self.tabs.is_empty() && ui.button(texts.close_tab).clicked() {
+                self.close(self.active);
+            }
+            if ui.button(texts.quit).clicked() {
+                ui.ctx().send_viewport_cmd(ViewportCommand::Close);
+            }
+        });
+        menu(ui, Icon::Screen, texts.menu_view, |ui| {
+            self.view_menu(ui, texts)
+        });
+        menu(ui, Icon::Tools, texts.menu_tools, |ui| self.settings(ui));
+        menu(ui, Icon::Help, texts.menu_help, |ui| {
+            if ui.button(texts.updates).clicked() {
+                self.updates.open = true;
+            }
+            if self.wipe.directory.is_some() && ui.button(texts.wipe_all).clicked() {
+                self.wipe.open = true;
+            }
+            ui.separator();
+            ui.weak(format!("ssh-manager {}", env!("CARGO_PKG_VERSION")));
         });
     }
 
@@ -88,50 +92,48 @@ impl Workspace {
     }
 
     fn toolbar(&mut self, ui: &mut Ui, texts: &Texts) {
-        ui.horizontal_wrapped(|ui| {
-            if icons::button(ui, Icon::New, texts.new_connection, false).clicked() {
-                self.sidebar.focus_quick = true;
-            }
-            if self.tabs.is_empty() {
-                return;
-            }
-            ui.separator();
-            let session = self
-                .tabs
-                .get(self.active)
-                .and_then(|t| t.view.session.as_ref());
-            if let Some(breaks) = session.and_then(|s| s.breaks.as_ref())
-                && icons::button(ui, Icon::Break, texts.send_break, false).clicked()
-            {
-                let _ = breaks.send(());
-            }
-            if let Some(tab) = self.tabs.get_mut(self.active)
-                && let Some(session) = &tab.view.session
-                && let Some(opener) = &session.files
-                && (tab.view.files.is_some() || !tab.view.ended)
-                && icons::button(ui, Icon::Files, texts.files, tab.view.files.is_some()).clicked()
-            {
-                // Closing it cancels what it was doing.
-                tab.view.files = match tab.view.files {
-                    Some(_) => None,
-                    None => Some(Box::new(FilesWindow::open(opener))),
-                };
-            }
-            // Only SSH has files, and only SSH has tunnels.
-            if let Some(tab) = self.tabs.get_mut(self.active)
-                && tab.view.session.as_ref().is_some_and(|s| s.files.is_some())
-                && !tab.view.ended
-                && icons::button(ui, Icon::Tunnels, texts.tunnels, tab.view.tunnels.open).clicked()
-            {
-                tab.view.tunnels.open = !tab.view.tunnels.open;
-            }
-            if let Some(tab) = self.tabs.get_mut(self.active)
-                && icons::button(ui, Icon::Lines, texts.line_by_line, tab.view.lines.open).clicked()
-            {
-                tab.view.lines.open = !tab.view.lines.open;
-            }
-            self.pane_buttons(ui);
-        });
+        if icons::button(ui, Icon::New, texts.new_connection, false).clicked() {
+            self.sidebar.focus_quick = true;
+        }
+        if self.tabs.is_empty() {
+            return;
+        }
+        ui.separator();
+        let session = self
+            .tabs
+            .get(self.active)
+            .and_then(|t| t.view.session.as_ref());
+        if let Some(breaks) = session.and_then(|s| s.breaks.as_ref())
+            && icons::button(ui, Icon::Break, texts.send_break, false).clicked()
+        {
+            let _ = breaks.send(());
+        }
+        if let Some(tab) = self.tabs.get_mut(self.active)
+            && let Some(session) = &tab.view.session
+            && let Some(opener) = &session.files
+            && (tab.view.files.is_some() || !tab.view.ended)
+            && icons::button(ui, Icon::Files, texts.files, tab.view.files.is_some()).clicked()
+        {
+            // Closing it cancels what it was doing.
+            tab.view.files = match tab.view.files {
+                Some(_) => None,
+                None => Some(Box::new(FilesWindow::open(opener))),
+            };
+        }
+        // Only SSH has files, and only SSH has tunnels.
+        if let Some(tab) = self.tabs.get_mut(self.active)
+            && tab.view.session.as_ref().is_some_and(|s| s.files.is_some())
+            && !tab.view.ended
+            && icons::button(ui, Icon::Tunnels, texts.tunnels, tab.view.tunnels.open).clicked()
+        {
+            tab.view.tunnels.open = !tab.view.tunnels.open;
+        }
+        if let Some(tab) = self.tabs.get_mut(self.active)
+            && icons::button(ui, Icon::Lines, texts.line_by_line, tab.view.lines.open).clicked()
+        {
+            tab.view.lines.open = !tab.view.lines.open;
+        }
+        self.pane_buttons(ui);
     }
 
     /// What the session in front is.
