@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use egui::{ScrollArea, TextEdit, Ui, Window};
 use zeroize::Zeroize;
 
+use crate::file_picker::{Chooser, Want};
 use crate::gate::{describe, secret};
 use crate::lang::{Texts, fill};
 use crate::storage::{Data, Storage, log_text};
@@ -33,6 +34,7 @@ impl Known {
 
 #[derive(Default)]
 pub struct WipeWindow {
+    choose_key_file: Chooser,
     pub open: bool,
     /// Where the data is; without it there is nothing to wipe.
     pub directory: Option<PathBuf>,
@@ -144,7 +146,10 @@ impl WipeWindow {
             ui.label(texts.password);
             secret(ui, &mut self.password);
             if Storage::wants_key_file(directory) {
-                ui.add(TextEdit::singleline(&mut self.key_file).hint_text(texts.key_file_path));
+                ui.horizontal(|ui| {
+                    let (chooser, path) = (&mut self.choose_key_file, &mut self.key_file);
+                    chooser.field(ui, texts.key_file_path, path, Want::File, texts);
+                });
             }
             if ui.button(texts.wipe_overview).clicked() {
                 let file = Some(self.key_file.trim()).filter(|p| !p.is_empty());

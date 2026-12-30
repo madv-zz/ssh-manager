@@ -5,9 +5,10 @@
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
-use egui::{Label, RichText, ScrollArea, TextEdit, Ui, Window};
+use egui::{Label, RichText, ScrollArea, Ui, Window};
 use import::Dropped;
 
+use crate::file_picker::{Chooser, Want};
 use crate::host_keys::{self, Offered, Standing};
 use crate::imported::{self, Failure, Preview, SavedHost, Why};
 use crate::lang::{Texts, fill};
@@ -65,6 +66,7 @@ enum Row {
 
 #[derive(Default)]
 pub struct ImportWindow {
+    choose: Chooser,
     pub open: bool,
     path: String,
     state: State,
@@ -190,7 +192,8 @@ impl ImportWindow {
         let busy = self.reading();
         let mut wanted = None;
         ui.horizontal(|ui| {
-            ui.add(TextEdit::singleline(&mut self.path).hint_text(texts.import_path));
+            self.choose
+                .field(ui, texts.import_path, &mut self.path, Want::Either, texts);
             let ready = !busy && !self.path.trim().is_empty();
             if ui
                 .add_enabled(ready, egui::Button::new(texts.import_read))

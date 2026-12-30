@@ -606,6 +606,11 @@ fn a_remembered_certificate_can_be_removed() {
     });
     window.state_mut().keys.open = true;
     window.run_steps(5);
+    // Further down than the window shows.
+    window
+        .get_by_label("Remembered Remote Desktop certificates")
+        .scroll_to_me();
+    window.run_steps(10);
     click(&mut window, "Remembered Remote Desktop certificates");
     window.run_steps(30);
     window.get_by_label("win.example.com:3389").scroll_to_me();

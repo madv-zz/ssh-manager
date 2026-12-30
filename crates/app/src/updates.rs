@@ -12,10 +12,11 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
 
-use egui::{Context, Panel, TextEdit, Ui, Window};
+use egui::{Context, Panel, Ui, Window};
 use update::{Error, Folder, Https, Offer, Platform, PublicKey, Running, Source, Version};
 
 use crate::date;
+use crate::file_picker::{Chooser, Want};
 use crate::lang::{Texts, fill};
 
 /// The highest version ever offered, kept readable in the data directory: it
@@ -62,6 +63,7 @@ enum Step {
 }
 
 pub struct Updates {
+    choose: Chooser,
     pub open: bool,
     /// `None`: every update is refused.
     pub key: Option<PublicKey>,
@@ -86,6 +88,7 @@ pub struct Updates {
 impl Default for Updates {
     fn default() -> Self {
         Self {
+            choose: Chooser::default(),
             open: false,
             key: PublicKey::built_in(),
             // A release has a version of this form; anything else is offered
@@ -353,9 +356,13 @@ impl Updates {
             self.check(ui.ctx().clone(), self.online.clone());
         }
         ui.horizontal(|ui| {
-            let label = ui.label(texts.update_folder);
-            ui.add(TextEdit::singleline(&mut self.folder))
-                .labelled_by(label.id);
+            self.choose.field(
+                ui,
+                texts.update_folder,
+                &mut self.folder,
+                Want::Either,
+                texts,
+            );
         });
         let given = ready && !self.folder.trim().is_empty();
         if ui

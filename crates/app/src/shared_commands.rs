@@ -11,9 +11,10 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
-use egui::{TextEdit, Ui};
+use egui::Ui;
 use serde::{Deserialize, Serialize};
 
+use crate::file_picker::{Chooser, Want};
 use crate::lang::{Texts, fill};
 use crate::review::{Field, Item, Kind, Review, Verdict, hidden};
 use crate::storage::{Data, Snippet};
@@ -235,6 +236,7 @@ enum Stage {
 /// The part of the commands window that fetches and decides.
 #[derive(Default)]
 pub struct SharedPanel {
+    choose: Chooser,
     path: String,
     loaded: bool,
     stage: Stage,
@@ -255,9 +257,13 @@ impl SharedPanel {
         let mut changed = self.receive(data, texts);
         ui.label(texts.shared_commands_explain);
         ui.horizontal(|ui| {
-            let label = ui.label(texts.shared_commands_path);
-            ui.add(TextEdit::singleline(&mut self.path))
-                .labelled_by(label.id);
+            self.choose.field(
+                ui,
+                texts.shared_commands_path,
+                &mut self.path,
+                Want::File,
+                texts,
+            );
             let ready = !self.fetching() && !self.path.trim().is_empty();
             if ui
                 .add_enabled(ready, egui::Button::new(texts.shared_commands_fetch))
