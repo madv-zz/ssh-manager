@@ -90,6 +90,7 @@ pub struct Vault {
     slots: Vec<Slot>,
     /// The wrapping key of each slot, in the same order.
     slot_keys: Vec<Key>,
+    file: KeyFile,
     recovered: bool,
     /// Held as long as the vault is open.
     _lock: File,
@@ -100,6 +101,13 @@ struct Opened {
     slots: Vec<Slot>,
     slot_keys: Vec<Key>,
     content: Zeroizing<Vec<u8>>,
+}
+
+/// The content of the key file, kept to check the password again.
+type KeyFile = Option<Zeroizing<Vec<u8>>>;
+
+fn kept(key_file: Option<&[u8]>) -> KeyFile {
+    key_file.map(|file| Zeroizing::new(file.to_vec()))
 }
 
 impl Vault {
@@ -119,6 +127,7 @@ impl Vault {
             key,
             slots: vec![slot],
             slot_keys: vec![slot_key],
+            file: None,
             recovered: false,
             _lock: lock,
         };
@@ -168,6 +177,7 @@ impl Vault {
             key: opened.key,
             slots: opened.slots,
             slot_keys: opened.slot_keys,
+            file: kept(key_file),
             recovered,
             _lock: lock,
         };
@@ -203,62 +213,84 @@ impl Vault {
         self.slots.iter().any(|slot| slot.kind == RECOVERY)
     }
 
-    /// Set the master password, with or without a key file. The content key is
-    /// replaced too, so that an old copy and the old password do not open later
-    /// versions.
+    /// Set the master password, with or without a key file. `current` is the
+    /// password in use now, or the recovery code.
+    ///
+    /// Every way of opening is made anew, so that nothing learnt from an old
+    /// copy opens a later version. A vault with a recovery code therefore gets
+    /// a new one, which is returned once.
     pub fn change_password(
         &mut self,
+        current: &str,
         password: &str,
         key_file: Option<&[u8]>,
         content: &[u8],
-    ) -> Result<(), Error> {
+    ) -> Result<Option<Zeroizing<String>>, Error> {
+        if !self.opens(&normalised(current), |_| true) {
+            return Err(Error::WrongPassword);
+        }
+        // A way of opening that only a newer version can make anew.
+        let known = |kind| matches!(kind, PASSWORD | PASSWORD_AND_FILE | RECOVERY);
+        if !self.slots.iter().all(|slot| known(slot.kind)) {
+            return Err(Error::Format(Problem::Newer));
+        }
         let password = normalised(password);
         check_length(&password)?;
-        self.rotate(content, |slot, key| {
-            matches!(slot.kind, PASSWORD | PASSWORD_AND_FILE)
-                .then(|| password_slot(&password, key_file, key))
-        })
+        let code = self.has_recovery_code().then(recovery_code).transpose()?;
+        self.rotate(
+            content,
+            &password,
+            key_file,
+            code.as_ref().map(|code| code.as_str()),
+        )?;
+        self.file = kept(key_file);
+        Ok(code)
     }
 
     /// Make a new recovery code, replacing any earlier one. It is returned
-    /// once and not kept.
-    pub fn new_recovery_code(&mut self, content: &[u8]) -> Result<Zeroizing<String>, Error> {
+    /// once and not kept. It takes the master password: an old copy knows the
+    /// key behind it, which is replaced as well.
+    pub fn new_recovery_code(
+        &mut self,
+        password: &str,
+        content: &[u8],
+    ) -> Result<Zeroizing<String>, Error> {
+        let password = normalised(password);
+        if !self.opens(&password, |kind| kind != RECOVERY) {
+            return Err(Error::WrongPassword);
+        }
         let code = recovery_code()?;
-        let plain = plain_code(&code).ok_or(Error::Crypto)?;
-        let slots = self.slots.len();
-        if !self.has_recovery_code() {
-            // A place for it; `rotate` fills it.
-            let (slot, slot_key) = secret_slot(RECOVERY, &plain, None, &self.key)?;
-            self.slots.push(slot);
-            self.slot_keys.push(slot_key);
-        }
-        let rotated = self.rotate(content, |slot, key| {
-            (slot.kind == RECOVERY).then(|| secret_slot(RECOVERY, &plain, None, key))
-        });
-        if rotated.is_err() {
-            self.slots.truncate(slots);
-            self.slot_keys.truncate(slots);
-        }
-        rotated.map(|()| code)
+        let file = self.file.clone();
+        let file = file.as_ref().map(|file| file.as_slice());
+        self.rotate(content, &password, file, Some(&code))?;
+        Ok(code)
     }
 
-    /// Write with a new content key. `replace_slot` makes a new slot where it
-    /// returns something; the others are wrapped again with their own keys.
+    /// Whether `secret` opens one of the slots of a kind that counts.
+    fn opens(&self, secret: &str, counts: impl Fn(u8) -> bool) -> bool {
+        let code = plain_code(secret);
+        let file = self.file.as_ref().map(|file| file.as_slice());
+        self.slots
+            .iter()
+            .filter(|slot| counts(slot.kind))
+            .any(|slot| open_slot(slot, secret, code.as_ref(), file).is_some())
+    }
+
+    /// Write with a new content key and a new slot for each way of opening:
+    /// none of the earlier slot keys is used again.
     fn rotate(
         &mut self,
         content: &[u8],
-        replace_slot: impl Fn(&Slot, &Key) -> Option<Result<(Slot, Key), Error>>,
+        password: &str,
+        key_file: Option<&[u8]>,
+        code: Option<&str>,
     ) -> Result<(), Error> {
         let key = random_key()?;
-        let mut slots = Vec::with_capacity(self.slots.len());
-        let mut slot_keys = Vec::with_capacity(self.slots.len());
-        for (slot, slot_key) in self.slots.iter().zip(&self.slot_keys) {
-            let (slot, slot_key) = if let Some(new) = replace_slot(slot, &key) {
-                new?
-            } else {
-                let again = wrap(slot_key, &key, slot.kind, slot.version, &slot.parameters)?;
-                (again, slot_key.clone())
-            };
+        let (slot, slot_key) = password_slot(password, key_file, &key)?;
+        let (mut slots, mut slot_keys) = (vec![slot], vec![slot_key]);
+        if let Some(code) = code {
+            let plain = plain_code(code).ok_or(Error::Crypto)?;
+            let (slot, slot_key) = secret_slot(RECOVERY, &plain, None, &key)?;
             slots.push(slot);
             slot_keys.push(slot_key);
         }
@@ -370,24 +402,32 @@ fn seal(key: &Key, slots: &[Slot], slot_keys: &[Key], content: &[u8]) -> Result<
     Ok(bytes)
 }
 
+/// The content key, if this password, code or key file opens the slot.
+fn open_slot(
+    slot: &Slot,
+    password: &str,
+    code: Option<&Zeroizing<String>>,
+    key_file: Option<&[u8]>,
+) -> Option<Key> {
+    let (iterations, salt) = slot.password()?;
+    let secret = match slot.kind {
+        RECOVERY => code?.as_str(),
+        _ => password,
+    };
+    let mut wrapping = derive(secret, &salt, iterations);
+    if slot.kind == PASSWORD_AND_FILE {
+        wrapping = with_file(&wrapping, &salt, key_file?)?;
+    }
+    unwrap_with(&wrapping, slot)
+}
+
 fn unseal(bytes: &[u8], password: &str, key_file: Option<&[u8]>) -> Result<Opened, Error> {
     let file = format::parse(bytes).map_err(Error::Format)?;
     let code = plain_code(password);
     let key = file
         .slots
         .iter()
-        .find_map(|slot| {
-            let (iterations, salt) = slot.password()?;
-            let secret = match slot.kind {
-                RECOVERY => code.as_ref()?.as_str(),
-                _ => password,
-            };
-            let mut wrapping = derive(secret, &salt, iterations);
-            if slot.kind == PASSWORD_AND_FILE {
-                wrapping = with_file(&wrapping, &salt, key_file?)?;
-            }
-            unwrap_with(&wrapping, slot)
-        })
+        .find_map(|slot| open_slot(slot, password, code.as_ref(), key_file))
         .ok_or_else(|| {
             let has = |kind| file.slots.iter().any(|slot| slot.kind == kind);
             // A way of opening that this version does not know.
@@ -654,19 +694,26 @@ mod tests {
         vault.save(b"content").expect("save");
         drop(vault);
 
+        // What this version cannot make anew, it does not leave behind with
+        // its old key, and does not drop either.
         let (mut vault, content) = Vault::open(&path, &first).expect("open");
+        let refused = vault.change_password(&first, &second, None, &content);
+        assert!(matches!(refused, Err(Error::Format(Problem::Newer))));
+        vault.slots.truncate(1);
+        vault.slot_keys.truncate(1);
+
         let old_key = vault.key.clone();
+        let old_slot_key = vault.slot_keys[0].clone();
         vault
-            .change_password(&second, None, &content)
+            .change_password(&first, &second, None, &content)
             .expect("change");
         drop(vault);
 
         let (vault, content) = Vault::open(&path, &second).expect("open");
         assert_eq!(content.as_slice(), b"content");
         assert_ne!(*vault.key, *old_key, "an old copy gives away nothing new");
-        assert_eq!(vault.slots.len(), 2);
-        let through_other = unwrap_with(&other_key, &vault.slots[1]).expect("still opens");
-        assert_eq!(*through_other, *vault.key);
+        assert_ne!(*vault.slot_keys[0], *old_slot_key);
+        assert!(unwrap_with(&old_slot_key, &vault.slots[0]).is_none());
         drop(vault);
         let _ = fs::remove_dir_all(&dir);
     }

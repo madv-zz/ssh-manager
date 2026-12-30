@@ -424,10 +424,11 @@ impl Storage {
     /// with `drop_key_file` that it has to go.
     pub fn change_password(
         &mut self,
+        current: &str,
         password: &str,
         key_file: Option<&Path>,
         drop_key_file: bool,
-    ) -> Result<(), Error> {
+    ) -> Result<Option<Zeroizing<String>>, Error> {
         if key_file.is_none() && self.vault.uses_key_file() && !drop_key_file {
             return Err(Error::Vault(vault::Error::KeyFileNeeded));
         }
@@ -435,12 +436,12 @@ impl Storage {
             .map(|path| read_key_file(path, &self.directory))
             .transpose()?;
         let content = self.content()?;
-        self.vault.change_password(
+        Ok(self.vault.change_password(
+            current,
             password,
             file.as_ref().map(|f| f.as_slice()),
             content.as_bytes(),
-        )?;
-        Ok(())
+        )?)
     }
 
     pub fn uses_key_file(&self) -> bool {
@@ -448,9 +449,9 @@ impl Storage {
     }
 
     /// A new recovery code; show it once.
-    pub fn new_recovery_code(&mut self) -> Result<Zeroizing<String>, Error> {
+    pub fn new_recovery_code(&mut self, password: &str) -> Result<Zeroizing<String>, Error> {
         let content = self.content()?;
-        Ok(self.vault.new_recovery_code(content.as_bytes())?)
+        Ok(self.vault.new_recovery_code(password, content.as_bytes())?)
     }
 
     /// Make a new key file; an existing file is left alone.

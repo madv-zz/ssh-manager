@@ -385,12 +385,16 @@ tekst, alleen als je erop klikt.
   apparaat zet. In het hostveld noem je hosts waarvoor de sleutel als eerste wordt
   geprobeerd.
 - **Wachtwoorden**, per hostpatroon en gebruiker.
-- **Hoofdwachtwoord**: **Hoofdwachtwoord wijzigen**.
+- **Hoofdwachtwoord**: vul **Huidig wachtwoord of herstelcode** in, typ het
+  nieuwe twee keer en klik **Hoofdwachtwoord wijzigen**. Een kluis met een
+  herstelcode krijgt een nieuwe, die één keer wordt getoond; de oude werkt niet
+  meer.
 - **Sleutelbestand** als tweede factor: geef een pad op een andere schijf, klik
   **Daar een sleutelbestand maken** en stel dan het wachtwoord in terwijl dat pad
   nog is ingevuld. Vanaf dan zijn beide nodig.
-- **Nieuwe herstelcode**: wordt één keer getoond. Schrijf hem op; hij opent de
-  kluis in het wachtwoordveld, zonder wachtwoord of sleutelbestand.
+- **Nieuwe herstelcode**: vul eerst het huidige wachtwoord in. De code wordt
+  één keer getoond. Schrijf hem op; hij opent de kluis in het wachtwoordveld,
+  zonder wachtwoord of sleutelbestand.
 - **Back-up maken** schrijft een versleutelde kopie. Terugzetten: typ op het
   startscherm het wachtwoord van de back-up, open **Back-up terugzetten**, geef
   het bestand en klik **Terugzetten**.

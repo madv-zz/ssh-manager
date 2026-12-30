@@ -36,6 +36,8 @@ pub struct KeysWindow {
     new_vnc_exception: Exception,
     #[cfg(feature = "rdp")]
     new_ntlm: Exception,
+    /// The password in use now; asked before the two below are acted on.
+    current: String,
     master: String,
     master_again: String,
     key_file: String,
@@ -404,6 +406,13 @@ impl KeysWindow {
     fn vault(&mut self, ui: &mut Ui, storage: &mut Storage, texts: &Texts) -> bool {
         let mut changed = false;
         ui.horizontal(|ui| {
+            let label = ui.label(texts.current_password);
+            let field = TextEdit::singleline(&mut self.current)
+                .password(true)
+                .desired_width(200.0);
+            secret_field(ui, field).labelled_by(label.id);
+        });
+        ui.horizontal(|ui| {
             let field = |text| {
                 TextEdit::singleline(text)
                     .password(true)
@@ -420,16 +429,23 @@ impl KeysWindow {
                 } else {
                     let file = Some(self.key_file.trim()).filter(|p| !p.is_empty());
                     let path = file.map(Path::new);
-                    match storage.change_password(&self.master, path, self.drop_key_file) {
-                        Ok(()) => {
+                    let drop = self.drop_key_file;
+                    match storage.change_password(&self.current, &self.master, path, drop) {
+                        Ok(code) => {
                             storage.data.note("master password changed");
                             changed = true;
                             self.drop_key_file = false;
+                            // The old code no longer opens the vault.
+                            if code.is_some() {
+                                storage.data.note("recovery code made");
+                                self.code = code;
+                            }
                             texts.changed.to_owned()
                         }
                         Err(error) => describe(&error, texts),
                     }
                 });
+                self.current.zeroize();
                 self.master.zeroize();
                 self.master_again.zeroize();
             }
@@ -455,7 +471,7 @@ impl KeysWindow {
             }
         });
         if ui.button(texts.new_recovery).clicked() {
-            match storage.new_recovery_code() {
+            match storage.new_recovery_code(&self.current) {
                 Ok(code) => {
                     storage.data.note("recovery code made");
                     changed = true;
@@ -463,6 +479,7 @@ impl KeysWindow {
                 }
                 Err(error) => self.said = Some(describe(&error, texts)),
             }
+            self.current.zeroize();
         }
         if let Some(code) = &self.code {
             ui.monospace(code.as_str());

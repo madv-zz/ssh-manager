@@ -366,12 +366,15 @@ when you click them.
   and click **Import**. **Copy public key** gives what you put on the device. In
   the host field, name hosts for which the key is tried first.
 - **Passwords**, per host pattern and user.
-- **Master password**: **Change master password**.
+- **Master password**: give the **Current password or recovery code**, type the
+  new one twice and click **Change master password**. A vault with a recovery
+  code gets a new one, shown once; the earlier code stops working.
 - **Key file** as second factor: give a path on another drive, click **Make a key
   file there**, then set the password with that path still filled in. From then on
   both are needed.
-- **New recovery code**: shown once. Write it down; it opens the vault in the
-  password field, without password or key file.
+- **New recovery code**: give the current password first. The code is shown
+  once. Write it down; it opens the vault in the password field, without
+  password or key file.
 - **Make backup** writes an encrypted copy. To put one back: on the start screen
   type the password of the backup, open **Restore a backup**, give the file and
   click **Restore**.

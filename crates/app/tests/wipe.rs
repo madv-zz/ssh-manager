@@ -101,10 +101,10 @@ fn installed(name: &str) -> Installed {
     known(&storage);
     storage.backup(&backup).expect("backup");
     storage
-        .change_password(&PASSWORD, None, false)
+        .change_password(&PASSWORD, &PASSWORD, None, false)
         .expect("change");
     known(&storage);
-    storage.new_recovery_code().expect("recovery");
+    storage.new_recovery_code(&PASSWORD).expect("recovery");
     known(&storage);
     storage.export_log().expect("audit log");
     known(&storage);
