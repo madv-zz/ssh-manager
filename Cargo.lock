@@ -711,7 +711,7 @@ dependencies = [
 
 [[package]]
 name = "console"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "serial2",
  "serial2-tokio",
@@ -1812,7 +1812,7 @@ checksum = "e712f64ec3850b98572bffac52e2c6f282b29fe6c5fa6d42334b30be438d95c1"
 
 [[package]]
 name = "highlight"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "linesender",
  "regex",
@@ -1858,7 +1858,7 @@ dependencies = [
 
 [[package]]
 name = "hostlist"
-version = "0.0.1"
+version = "0.1.0"
 
 [[package]]
 name = "http"
@@ -2002,7 +2002,7 @@ dependencies = [
 
 [[package]]
 name = "import"
-version = "0.0.1"
+version = "0.1.0"
 
 [[package]]
 name = "indexmap"
@@ -2530,7 +2530,7 @@ checksum = "d4a5ff6bcca6c4867b1c4fd4ef63e4db7436ef363e0ad7531d1558856bae64f4"
 
 [[package]]
 name = "linesender"
-version = "0.0.1"
+version = "0.1.0"
 
 [[package]]
 name = "linux-raw-sys"
@@ -2737,7 +2737,7 @@ dependencies = [
 
 [[package]]
 name = "netbox"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "aws-lc-rs",
  "rustls",
@@ -3835,7 +3835,7 @@ dependencies = [
 
 [[package]]
 name = "rdp"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "aws-lc-rs",
  "bytes",
@@ -4403,7 +4403,7 @@ dependencies = [
 
 [[package]]
 name = "sessionlog"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "aws-lc-rs",
  "termscreen",
@@ -4688,7 +4688,7 @@ dependencies = [
 
 [[package]]
 name = "ssh"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "argon2",
  "aws-lc-rs",
@@ -4775,7 +4775,7 @@ dependencies = [
 
 [[package]]
 name = "ssh-manager"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "aws-lc-rs",
  "bytemuck",
@@ -4915,7 +4915,7 @@ dependencies = [
 
 [[package]]
 name = "sync"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "serde",
  "toml",
@@ -4960,7 +4960,7 @@ checksum = "55937e1799185b12863d447f42597ed69d9928686b8d88a1df17376a097d8369"
 
 [[package]]
 name = "termscreen"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "alacritty_terminal",
  "unicode-width",
@@ -5259,7 +5259,7 @@ checksum = "35ce68ad442924d0ecb5b35745e9f6c4acff2825ebb76cfccafacef9eed5315f"
 
 [[package]]
 name = "transfer"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "aws-lc-rs",
  "russh",
@@ -5325,7 +5325,7 @@ checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 
 [[package]]
 name = "update"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "aws-lc-rs",
  "rustls",
@@ -5383,7 +5383,7 @@ dependencies = [
 
 [[package]]
 name = "vault"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "aws-lc-rs",
  "unicode-normalization",
@@ -5430,7 +5430,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vnc"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "des",
  "ssh",
@@ -5522,7 +5522,7 @@ dependencies = [
 
 [[package]]
 name = "waydrop"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "raw-window-handle",
  "wayland-backend",

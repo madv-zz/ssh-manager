@@ -347,4 +347,4 @@ jobs:
           # What is uploaded is what was signed.
           (cd assets && sha256sum --check --quiet SHA256SUMS)
           gh release create "$TAG" assets/* --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
-            --title "$TAG" --notes "Pre-release without external security review. Verify: docs/releasing.md."
+            --title "$TAG" --notes "Early version without external security review: do not trust it with credentials of production systems. Known limitations are in the README. Check downloads as described in docs/releasing.md."

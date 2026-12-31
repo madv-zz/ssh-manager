@@ -1,3 +1,4 @@
 # Public key that releases are signed with: 64 hexadecimal characters.
-# Empty on purpose until the maintainer adds it (docs/releasing.md). Without a
-# key every update is refused and no release can be built.
+# Without a key every update is refused and no release can be built
+# (docs/releasing.md).
+ea6afaf057153a7520b17647e5a7b0fb664268c388bf98ccd62bfd1e453b7616

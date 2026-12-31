@@ -2,8 +2,20 @@
 
 A small SSH session manager for Linux and Windows. Working name.
 
-> **Pre-release.** Nothing here is usable yet, and nothing has had an external
-> security review. Do not trust it with real credentials.
+> **Early version.** Nothing has had an external security review. Do not trust
+> it with credentials of production systems.
+
+Downloads are on the [releases page](https://github.com/madv-zz/ssh-manager/releases);
+how to check them is in [docs/releasing.md](docs/releasing.md).
+
+## Known limitations
+
+- Windows warns on the first start: the programs are not code signed.
+- No second factor with a FIDO2 key.
+- On a large window (1920x1080) on a slow two core computer, typing lags while
+  output scrolls ([#361](https://github.com/madv-zz/ssh-manager/issues/361)).
+- No X server is included ([docs/x-server.md](docs/x-server.md)), and the check
+  for updates does not use a proxy.
 
 ## Manual
 
