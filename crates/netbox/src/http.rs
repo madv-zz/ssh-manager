@@ -12,13 +12,20 @@ use rustls::pki_types::{CertificateDer, ServerName};
 use rustls::{ClientConfig, ClientConnection, RootCertStore};
 use zeroize::Zeroizing;
 
-use crate::Error;
+use crate::{Error, Stop};
 
 const MAX_HEADER: usize = 32 * 1024;
 const MAX_BODY: usize = 8 * 1024 * 1024;
 /// The most for connecting to one address, and for one request.
 const CONNECT: Duration = Duration::from_secs(10);
 const REQUEST: Duration = Duration::from_secs(60);
+/// The longest wait before the clock and the stop are looked at again.
+const LOOK: Duration = Duration::from_millis(50);
+
+fn stopped() -> io::Error {
+    // Not `Interrupted`: that one is tried again by those who write.
+    io::ErrorKind::ConnectionAborted.into()
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Url {
@@ -107,34 +114,46 @@ pub(crate) fn config(extra: &[CertificateDer<'static>]) -> Result<Arc<ClientConf
     Ok(Arc::new(config))
 }
 
-/// A socket that stops at a deadline, also when bytes keep trickling in.
+/// A socket that stops at a deadline, also when bytes keep trickling in, and
+/// when nobody waits for the answer any more. It does not block, so that both
+/// are seen on every system.
 struct Timed {
     tcp: TcpStream,
     deadline: Instant,
+    stop: Stop,
 }
 
 impl Timed {
-    fn remaining(&self) -> io::Result<Duration> {
-        let left = self.deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            Err(io::ErrorKind::TimedOut.into())
-        } else {
-            Ok(left)
+    fn wait<T>(&mut self, mut io: impl FnMut(&mut TcpStream) -> io::Result<T>) -> io::Result<T> {
+        let mut pause = Duration::from_millis(1);
+        loop {
+            if self.stop.stopped() {
+                return Err(stopped());
+            }
+            let left = self.deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            match io(&mut self.tcp) {
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(pause.min(left));
+                    pause = (pause * 2).min(LOOK);
+                }
+                done => return done,
+            }
         }
     }
 }
 
 impl Read for Timed {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        self.tcp.set_read_timeout(Some(self.remaining()?))?;
-        self.tcp.read(buffer)
+        self.wait(|tcp| tcp.read(buffer))
     }
 }
 
 impl Write for Timed {
     fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
-        self.tcp.set_write_timeout(Some(self.remaining()?))?;
-        self.tcp.write(buffer)
+        self.wait(|tcp| tcp.write(buffer))
     }
 
     fn flush(&mut self) -> io::Result<()> {
@@ -158,7 +177,7 @@ fn failed(error: io::Error) -> Error {
     }
 }
 
-fn connect(url: &Url, deadline: Instant) -> Result<TcpStream, Error> {
+fn connect(url: &Url, deadline: Instant, stop: &Stop) -> Result<TcpStream, Error> {
     let addresses = (url.host.as_str(), url.port)
         .to_socket_addrs()
         .map_err(failed)?;
@@ -167,6 +186,9 @@ fn connect(url: &Url, deadline: Instant) -> Result<TcpStream, Error> {
         let left = deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
             return Err(Error::Timeout);
+        }
+        if stop.stopped() {
+            return Err(failed(stopped()));
         }
         match TcpStream::connect_timeout(&address, left.min(CONNECT)) {
             Ok(tcp) => return Ok(tcp),
@@ -196,6 +218,7 @@ pub(crate) fn get(
     authorization: &str,
     config: &Arc<ClientConfig>,
     deadline: Instant,
+    stop: &Stop,
 ) -> Result<Vec<u8>, Error> {
     let deadline = Instant::now()
         .checked_add(REQUEST)
@@ -203,9 +226,12 @@ pub(crate) fn get(
     let name = ServerName::try_from(url.host.clone()).map_err(|_| Error::Address)?;
     let mut tls = ClientConnection::new(Arc::clone(config), name)
         .map_err(|error| Error::Tls(error.to_string()))?;
+    let tcp = connect(url, deadline, stop)?;
+    tcp.set_nonblocking(true).map_err(failed)?;
     let mut socket = Timed {
-        tcp: connect(url, deadline)?,
+        tcp,
         deadline,
+        stop: stop.clone(),
     };
     let mut stream = rustls::Stream::new(&mut tls, &mut socket);
 

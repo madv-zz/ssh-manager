@@ -109,9 +109,9 @@ pub fn over_sftp(
 
 /// Read the list from a web server; a user in the address is sent with the
 /// password.
-pub fn over_https(address: &str, password: &str) -> Result<List, Failure> {
+pub fn over_https(address: &str, password: &str, stop: &netbox::Stop) -> Result<List, Failure> {
     let (user, address) = split_user(address);
-    let content = netbox::get_file(&address, user.as_deref(), password)
+    let content = netbox::get_file(&address, user.as_deref(), password, stop)
         .map_err(|error| Failure::Connection(format!("{error:?}")))?;
     List::from_toml(&content).map_err(Failure::List)
 }

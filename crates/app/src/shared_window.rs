@@ -41,25 +41,30 @@ enum Stage {
 }
 
 /// A list being read. Dropped, by closing the window, locking or wiping, a
-/// fetch over SFTP is stopped, and one from a repository is also waited for:
-/// after that nothing of it runs, holds keys or writes. A file and a web
-/// server cannot be stopped; a web server is given up on after a minute.
+/// fetch from a server is stopped, and one from a repository is also waited
+/// for: after that nothing of it runs, holds keys or writes. A file cannot be
+/// stopped.
 struct Job {
     result: Receiver<Result<Fetched, Failure>>,
     /// Dropped with the job, which ends a fetch over SFTP.
     _stop: oneshot::Sender<()>,
+    /// The same for a web server.
+    web: netbox::Stop,
     #[cfg(feature = "git")]
     cancel: sync::Cancel,
     #[cfg(feature = "git")]
     repository: Option<JoinHandle<()>>,
 }
 
-#[cfg(feature = "git")]
 impl Drop for Job {
     fn drop(&mut self) {
-        self.cancel.cancel();
-        if let Some(thread) = self.repository.take() {
-            let _ = thread.join();
+        self.web.stop();
+        #[cfg(feature = "git")]
+        {
+            self.cancel.cancel();
+            if let Some(thread) = self.repository.take() {
+                let _ = thread.join();
+            }
         }
     }
 }
@@ -164,6 +169,7 @@ fn fetch(
     stored: Option<String>,
     repository: &Repository,
     stop: oneshot::Receiver<()>,
+    web: &netbox::Stop,
 ) -> Result<Fetched, Failure> {
     let mut state = match stored {
         Some(text) => State::from_toml(&text).map_err(|_| Failure::State)?,
@@ -173,7 +179,7 @@ fn fetch(
         let list = if path.starts_with("sftp://") {
             remote_list::over_sftp(&path, &repository.environment, stop)
         } else {
-            remote_list::over_https(&path, &password)
+            remote_list::over_https(&path, &password, web)
         };
         list.map_err(|failure| match failure {
             remote_list::Failure::List(error) => Failure::List(error),
@@ -329,11 +335,20 @@ impl SharedWindow {
         let (answer, result) = channel();
         let context = ui.ctx().clone();
         let (stop, stopped) = oneshot::channel();
+        let web = netbox::Stop::default();
+        let web_stop = web.clone();
         let started = std::thread::Builder::new()
             .name("shared-list".to_owned())
             .spawn(move || {
                 // Nobody listens any more when the window was closed.
-                let _ = answer.send(fetch(path, password, stored, &repository, stopped));
+                let _ = answer.send(fetch(
+                    path,
+                    password,
+                    stored,
+                    &repository,
+                    stopped,
+                    &web_stop,
+                ));
                 context.request_repaint();
             });
         self.message = None;
@@ -345,6 +360,7 @@ impl SharedWindow {
             Ok(thread) => Stage::Fetching(Job {
                 result,
                 _stop: stop,
+                web,
                 #[cfg(feature = "git")]
                 cancel,
                 #[cfg(feature = "git")]
@@ -574,6 +590,7 @@ mod waiting {
         let (_, result) = channel();
         drop(Job {
             _stop: tokio::sync::oneshot::channel().0,
+            web: netbox::Stop::default(),
             result,
             cancel,
             repository: Some(thread),

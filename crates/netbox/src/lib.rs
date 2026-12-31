@@ -120,12 +120,28 @@ pub struct Inventory {
     pub virtual_machines: usize,
 }
 
+/// Ends what is being fetched: the connection is closed within a moment. All
+/// clones are one.
+#[derive(Clone, Debug, Default)]
+pub struct Stop(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+impl Stop {
+    pub fn stop(&self) {
+        self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    pub fn stopped(&self) -> bool {
+        self.0.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
 pub struct Client {
     url: http::Url,
     /// The value of the `Authorization` header.
     authorization: Zeroizing<String>,
     ca: Vec<rustls::pki_types::CertificateDer<'static>>,
     timeout: Duration,
+    stop: Stop,
 }
 
 impl std::fmt::Debug for Client {
@@ -164,6 +180,7 @@ impl Client {
             authorization,
             ca: Vec::new(),
             timeout: TIMEOUT,
+            stop: Stop::default(),
         })
     }
 
@@ -182,6 +199,12 @@ impl Client {
     /// The most time one fetch may take, all pages together.
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
+        self
+    }
+
+    /// Give up as soon as `stop` is used.
+    pub fn stopped_by(mut self, stop: Stop) -> Self {
+        self.stop = stop;
         self
     }
 
@@ -290,6 +313,7 @@ impl Session<'_> {
                 &self.client.authorization,
                 &self.tls,
                 self.deadline,
+                &self.client.stop,
             )?;
             self.bytes += body.len();
             if self.bytes > MAX_TOTAL_BYTES {
@@ -448,8 +472,13 @@ fn host(object: Object, record: Record, sites: &BTreeMap<u64, Place>) -> Result<
 /// Read one file over HTTPS (WebDAV serves files with a plain `GET`), with
 /// Basic authentication when a user is given. Certificates are checked as for
 /// NetBox; redirects are not followed.
-pub fn get_file(address: &str, user: Option<&str>, password: &str) -> Result<Vec<u8>, Error> {
-    get_file_trusting(address, user, password, &[])
+pub fn get_file(
+    address: &str,
+    user: Option<&str>,
+    password: &str,
+    stop: &Stop,
+) -> Result<Vec<u8>, Error> {
+    get_file_trusting(address, user, password, &[], stop)
 }
 
 /// As [`get_file`], and also trust the CA certificates in this PEM text.
@@ -458,6 +487,7 @@ pub fn get_file_trusting(
     user: Option<&str>,
     password: &str,
     ca: &[u8],
+    stop: &Stop,
 ) -> Result<Vec<u8>, Error> {
     use rustls::pki_types::{CertificateDer, pem::PemObject};
     let extra = CertificateDer::pem_slice_iter(ca)
@@ -481,6 +511,7 @@ pub fn get_file_trusting(
         &authorization,
         &http::config(&extra)?,
         deadline,
+        stop,
     )
 }
 

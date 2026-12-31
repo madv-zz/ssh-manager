@@ -21,11 +21,24 @@ use crate::storage::Data;
 /// no copies of it are left behind.
 const MAX_TOKEN: usize = 512;
 
+/// A fetch under way. Dropped, by closing the window, locking or wiping, it is
+/// stopped.
+struct Fetching {
+    result: Receiver<Result<Inventory, Failure>>,
+    stop: netbox::Stop,
+}
+
+impl Drop for Fetching {
+    fn drop(&mut self) {
+        self.stop.stop();
+    }
+}
+
 #[derive(Default)]
 enum Step {
     #[default]
     Idle,
-    Fetching(Receiver<Result<Inventory, Failure>>),
+    Fetching(Fetching),
     /// What was fetched and what of it differs from the accepted list.
     Looking(Box<Looking>),
     Failed(Failure),
@@ -112,7 +125,7 @@ impl NetboxWindow {
     }
 
     fn receive(&mut self, data: &mut Data, texts: &Texts) -> bool {
-        let Step::Fetching(result) = &self.step else {
+        let Step::Fetching(Fetching { result, .. }) = &self.step else {
             return false;
         };
         let inventory = match result.try_recv() {
@@ -285,8 +298,9 @@ impl NetboxWindow {
     }
 
     fn fetch(&mut self, ui: &Ui, data: &Data) {
+        let stop = netbox::Stop::default();
         let client = match netbox_source::client(&data.netbox) {
-            Ok(client) => client,
+            Ok(client) => client.stopped_by(stop.clone()),
             Err(failure) => {
                 self.step = Step::Failed(failure);
                 return;
@@ -303,7 +317,7 @@ impl NetboxWindow {
                 context.request_repaint();
             });
         self.step = match started {
-            Ok(_) => Step::Fetching(result),
+            Ok(_) => Step::Fetching(Fetching { result, stop }),
             Err(error) => Step::Failed(Failure::NetBox(Error::Unreachable(error.kind()))),
         };
     }

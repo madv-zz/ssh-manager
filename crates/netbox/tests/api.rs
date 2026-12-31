@@ -366,7 +366,15 @@ fn a_file_is_fetched_with_the_password() {
     });
     let address = format!("{}/dav/hosts.toml", fake.address);
     let password = token();
-    let get = |user| netbox::get_file_trusting(&address, user, &password, fake.ca.as_bytes());
+    let get = |user| {
+        netbox::get_file_trusting(
+            &address,
+            user,
+            &password,
+            fake.ca.as_bytes(),
+            &netbox::Stop::default(),
+        )
+    };
     assert_eq!(get(Some("ann")).unwrap(), b"content");
     assert_eq!(get(None).unwrap(), b"content");
     {
@@ -375,6 +383,6 @@ fn a_file_is_fetched_with_the_password() {
         assert!(!requests[1].contains("Authorization"));
     }
     // A certificate of an unknown authority is refused.
-    let refused = netbox::get_file(&address, Some("ann"), &password);
+    let refused = netbox::get_file(&address, Some("ann"), &password, &netbox::Stop::default());
     assert!(matches!(refused, Err(Error::Tls(_))), "{refused:?}");
 }
