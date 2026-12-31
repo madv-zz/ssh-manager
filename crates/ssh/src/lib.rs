@@ -34,6 +34,19 @@ pub use shell::{ShellReader, ShellWriter};
 /// 2048 bits until the end of 2030; raise this to 3072 before then.
 const MIN_RSA_BITS: usize = 2048;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+/// The most one attempt to log in waits for the server; an agent that asks for
+/// a touch has to be answered within it too.
+const LOGIN_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// `attempt`, given up on after `limit`.
+async fn within<T>(
+    limit: Duration,
+    attempt: impl Future<Output = Result<T, Error>>,
+) -> Result<T, Error> {
+    tokio::time::timeout(limit, attempt)
+        .await
+        .map_err(|_| Error::Timeout)?
+}
 
 #[derive(Debug)]
 pub enum Error {
@@ -243,6 +256,7 @@ pub struct Connection {
     security: Security,
     /// The ways to log in the server still offers, once it has said.
     offered: Option<MethodSet>,
+    login_timeout: Duration,
     negotiated: Arc<OnceLock<Negotiated>>,
     remotes: forward::Remotes,
     x11: x11::Forwards,
@@ -350,6 +364,7 @@ impl Connection {
             handle,
             security,
             offered: None,
+            login_timeout: LOGIN_TIMEOUT,
             negotiated,
             remotes,
             x11,
@@ -382,7 +397,16 @@ impl Connection {
         })
     }
 
+    /// Another limit for one attempt to log in.
+    pub fn limit_login(&mut self, limit: Duration) {
+        self.login_timeout = limit;
+    }
+
     pub async fn login_with_key(&mut self, user: &str, key: PrivateKey) -> Result<(), Error> {
+        within(self.login_timeout, self.try_key(user, key)).await
+    }
+
+    async fn try_key(&mut self, user: &str, key: PrivateKey) -> Result<(), Error> {
         if !(self.security.allows_weak_rsa() || strong_enough(key.public_key())) {
             return Err(Error::WeakKey);
         }
@@ -395,6 +419,18 @@ impl Connection {
 
     /// Log in with a key the SSH agent holds; the private part stays there.
     pub async fn login_with_agent<S>(
+        &mut self,
+        user: &str,
+        key: PublicKey,
+        agent: &mut AgentClient<S>,
+    ) -> Result<(), Error>
+    where
+        S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    {
+        within(self.login_timeout, self.try_agent(user, key, agent)).await
+    }
+
+    async fn try_agent<S>(
         &mut self,
         user: &str,
         key: PublicKey,
@@ -444,6 +480,10 @@ impl Connection {
     /// One attempt, by the `password` method or, for servers that only have
     /// that, by answering their one hidden question.
     pub async fn login_with_password(&mut self, user: &str, password: &str) -> Result<(), Error> {
+        within(self.login_timeout, self.try_password(user, password)).await
+    }
+
+    async fn try_password(&mut self, user: &str, password: &str) -> Result<(), Error> {
         if !self.only_interactive() {
             let result = self.handle.authenticate_password(user, password).await?;
             self.note(&result);

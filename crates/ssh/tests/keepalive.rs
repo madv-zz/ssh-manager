@@ -87,6 +87,21 @@ async fn a_silent_server_is_noticed() {
     assert_eq!(status.expect("status").state, State::ConnectionLost);
 }
 
+/// A server that stops answering during the login is given up on.
+#[tokio::test]
+async fn a_login_that_gets_no_answer_ends() {
+    let server = Server::start("", ("ed25519", 0));
+    let (port, silent) = relay(server.port).await;
+    let mut connection = Connection::open("127.0.0.1", port, Policy::Strict, server.trust())
+        .await
+        .expect("connect");
+    connection.limit_login(Duration::from_secs(1));
+    silent.send(true).expect("relay");
+    let key = server.user_key("ed25519", 0);
+    let outcome = soon(connection.login_with_key(&user(), key)).await;
+    assert!(matches!(outcome, Err(ssh::Error::Timeout)), "{outcome:?}");
+}
+
 /// A server that only has nothing to say keeps its connection.
 #[tokio::test]
 async fn a_quiet_server_stays_connected() {

@@ -685,6 +685,10 @@ async fn login(
                 .await
             {
                 Ok(()) => return Ok(()),
+                // A server that does not answer is not asked again.
+                Err(error @ ssh::Error::Timeout) => {
+                    return Err(explain(&hop.name, error, &Refusal::default(), texts));
+                }
                 Err(error) => last = Some(error),
             }
         }
