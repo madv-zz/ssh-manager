@@ -413,12 +413,13 @@ fn a_shared_list_says_which_profile_it_picks_and_does_not_outdo_its_device() {
         .shared
         .set_path(file.to_str().expect("path"));
     harness.run();
-    click(&mut harness, "Fetch");
+    harness.get_by_label("Fetch").click();
+    harness.step();
     let until = Instant::now() + Duration::from_secs(20);
     while harness.state().shared.fetching() {
         assert!(Instant::now() < until, "never fetched");
         std::thread::sleep(Duration::from_millis(10));
-        harness.run();
+        harness.step();
     }
     harness.run();
     harness.get_by_label("Warning: profile switches: user alice, key lab");

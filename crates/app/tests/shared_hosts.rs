@@ -122,12 +122,13 @@ fn accepted_hosts_are_listed_and_connected_to() {
         .shared
         .set_path(file.to_str().expect("path"));
     harness.run();
-    click(&mut harness, "Fetch");
+    harness.get_by_label("Fetch").click();
+    harness.step();
     let until = Instant::now() + Duration::from_secs(20);
     while harness.state().shared.fetching() {
         assert!(Instant::now() < until, "never fetched");
         std::thread::sleep(Duration::from_millis(10));
-        harness.run();
+        harness.step();
     }
     harness.run();
     // Nothing is listed before it is accepted.
@@ -357,12 +358,13 @@ fn a_build_without_git_says_so_for_a_repository() {
         .shared
         .set_path("git@git.example.com:team/lists.git");
     harness.run();
-    click(&mut harness, "Fetch");
+    harness.get_by_label("Fetch").click();
+    harness.step();
     let until = Instant::now() + Duration::from_secs(20);
     while harness.state().shared.fetching() {
         assert!(Instant::now() < until, "never fetched");
         std::thread::sleep(Duration::from_millis(10));
-        harness.run();
+        harness.step();
     }
     harness.run();
     harness.get_by_label("This is the basic build; git is in the full download.");
@@ -414,12 +416,13 @@ fn a_list_is_fetched_over_sftp() {
     let address = format!("sftp://files{}", file.display());
     harness.state_mut().shared.set_path(&address);
     harness.run();
-    click(&mut harness, "Fetch");
+    harness.get_by_label("Fetch").click();
+    harness.step();
     let until = Instant::now() + Duration::from_secs(20);
     while harness.state().shared.fetching() {
         assert!(Instant::now() < until, "never fetched");
         std::thread::sleep(Duration::from_millis(10));
-        harness.run();
+        harness.step();
     }
     harness.run();
     harness.get_by_label("Accept");
