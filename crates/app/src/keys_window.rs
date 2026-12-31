@@ -190,6 +190,7 @@ impl KeysWindow {
         ui.horizontal_wrapped(|ui| {
             self.choose_key
                 .field(ui, texts.key_path_hint, &mut self.path, Want::File, texts);
+            ui.end_row();
             let passphrase = ui.label(texts.passphrase_hint).id;
             secret_field(ui, TextEdit::singleline(&mut self.passphrase)).labelled_by(passphrase);
             if ui.button(texts.import).clicked() {
@@ -296,12 +297,17 @@ impl KeysWindow {
         }
         let mut changed = false;
         let new = &mut self.new_password;
-        ui.horizontal_wrapped(|ui| {
+        Grid::new("new password").num_columns(2).show(ui, |ui| {
             let field = |text| TextEdit::singleline(text).desired_width(140.0);
             named(ui, texts.password_hosts_hint, field(&mut new.hosts));
+            ui.end_row();
             named(ui, texts.password_user_hint, field(&mut new.user));
+            ui.end_row();
             let label = ui.label(texts.password_title);
             secret_field(ui, field(&mut *new.password)).labelled_by(label.id);
+            ui.end_row();
+        });
+        ui.horizontal(|ui| {
             let complete = !new.hosts.trim().is_empty() && !new.password.is_empty();
             if ui
                 .add_enabled(complete, egui::Button::new(texts.add))
@@ -348,11 +354,18 @@ impl KeysWindow {
             });
         }
         let mut changed = false;
-        ui.horizontal_wrapped(|ui| {
-            let field = |text| TextEdit::singleline(text).desired_width(140.0);
-            named(ui, texts.password_hosts_hint, field(&mut new.hosts)).labelled_by(heading);
-            named(ui, texts.exception_reason, field(&mut new.reason));
-            named(ui, texts.exception_until, field(&mut new.until));
+        Grid::new(("new exception", vnc))
+            .num_columns(2)
+            .show(ui, |ui| {
+                let field = |text| TextEdit::singleline(text).desired_width(140.0);
+                named(ui, texts.password_hosts_hint, field(&mut new.hosts)).labelled_by(heading);
+                ui.end_row();
+                named(ui, texts.exception_reason, field(&mut new.reason));
+                ui.end_row();
+                named(ui, texts.exception_until, field(&mut new.until));
+                ui.end_row();
+            });
+        ui.horizontal(|ui| {
             let complete = !new.hosts.trim().is_empty()
                 && !new.reason.trim().is_empty()
                 && date::is_date(&new.until)
@@ -384,12 +397,16 @@ impl KeysWindow {
             let field = TextEdit::singleline(&mut self.current).desired_width(200.0);
             secret_field(ui, field).labelled_by(label.id);
         });
-        ui.horizontal_wrapped(|ui| {
+        Grid::new("new master").num_columns(2).show(ui, |ui| {
             let field = |text| TextEdit::singleline(text).desired_width(140.0);
             let label = ui.label(texts.password);
             secret_field(ui, field(&mut self.master)).labelled_by(label.id);
+            ui.end_row();
             let label = ui.label(texts.password_again);
             secret_field(ui, field(&mut self.master_again)).labelled_by(label.id);
+            ui.end_row();
+        });
+        ui.horizontal(|ui| {
             if ui.button(texts.change_password).clicked() {
                 self.said = Some(if self.master != self.master_again {
                     texts.passwords_differ.to_owned()

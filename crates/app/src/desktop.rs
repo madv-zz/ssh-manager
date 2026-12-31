@@ -810,11 +810,17 @@ pub(crate) fn ntlm_exceptions(
                 }
             });
         }
-        ui.horizontal_wrapped(|ui| {
+        // Name and field stay on one row.
+        egui::Grid::new("new ntlm").num_columns(2).show(ui, |ui| {
             let field = |text| TextEdit::singleline(text).desired_width(140.0);
             named(ui, texts.desktop_ntlm_hosts, field(&mut new.hosts));
+            ui.end_row();
             named(ui, texts.desktop_ntlm_reason, field(&mut new.reason));
+            ui.end_row();
             named(ui, texts.desktop_ntlm_until, field(&mut new.until));
+            ui.end_row();
+        });
+        ui.horizontal(|ui| {
             let complete = !new.hosts.trim().is_empty()
                 && !new.reason.trim().is_empty()
                 && date::is_date(&new.until)

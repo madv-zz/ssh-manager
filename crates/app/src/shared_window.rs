@@ -237,10 +237,10 @@ impl SharedWindow {
             ui,
             "shared",
             texts.shared_title,
-            [660.0, 560.0],
+            [780.0, 560.0],
             Window::new(texts.shared_title)
                 .collapsible(false)
-                .default_width(620.0),
+                .default_width(740.0),
             Some(&mut open),
             |ui| changed |= self.contents(ui, data, texts),
         );
