@@ -3,6 +3,7 @@
 mod algorithms;
 pub mod forward;
 pub mod keygen;
+pub use keygen::affordable;
 pub mod known_hosts;
 mod options;
 mod shell;

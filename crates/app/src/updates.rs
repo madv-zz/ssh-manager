@@ -131,8 +131,14 @@ fn highest_seen(data: &Path) -> Result<Option<Version>, Failure> {
 
 /// Held until the file is dropped. Not waited for: the window must be able to
 /// stop its threads.
-fn lock(data: &Path) -> Result<File, Failure> {
+///
+/// Without the data directory and without the program, "wipe all" ran: nothing
+/// is made again.
+fn lock(data: &Path, program: Option<&Path>) -> Result<File, Failure> {
     let open = || {
+        if !data.exists() && program.is_some_and(|program| !program.exists()) {
+            return Err(io::Error::from(io::ErrorKind::NotFound));
+        }
         fs::create_dir_all(data)?;
         let mut options = OpenOptions::new();
         options.write(true).create(true).truncate(false);
@@ -211,6 +217,7 @@ impl Updates {
             return;
         };
         let (version, stopped) = (self.version, self.stopped.clone());
+        let program = self.program.clone();
         let (answer, receiver) = channel();
         std::thread::spawn(move || {
             let result = (|| {
@@ -226,7 +233,7 @@ impl Updates {
                     return Err(Failure::Stopped);
                 }
                 // Before it is shown: also when it is not installed.
-                let _lock = lock(&data)?;
+                let _lock = lock(&data, program.as_deref())?;
                 remember(&data, offer.version)?;
                 Ok((offer, source))
             })();
@@ -254,6 +261,7 @@ impl Updates {
         };
         let version = offer.version;
         let stopped = self.stopped.clone();
+        let program = self.program.clone();
         let (answer, receiver) = channel();
         std::thread::spawn(move || {
             let result = (|| {
@@ -262,7 +270,7 @@ impl Updates {
                 if *stopped {
                     return Err(Failure::Stopped);
                 }
-                let _lock = lock(&data)?;
+                let _lock = lock(&data, program.as_deref())?;
                 // Another window may have been offered a newer one since.
                 remember(&data, version)?;
                 update.install(&directory)?;
@@ -456,5 +464,23 @@ fn describe(failure: &Failure, running: Version, texts: &Texts) -> String {
         Error::Status(code) => fill(texts.update_err_status, &[&code.to_string()]),
         Error::Protocol => texts.update_err_protocol.to_owned(),
         Error::File(kind) => fill(texts.update_err_file, &[&kind.to_string()]),
+    }
+}
+
+#[cfg(test)]
+mod lock_tests {
+    use super::lock;
+
+    #[test]
+    fn after_wipe_all_nothing_is_made_again() {
+        let root = std::env::temp_dir().join(format!("ssh-manager-lock-{}", std::process::id()));
+        let data = root.join("data");
+        let gone = root.join("ssh-manager");
+        assert!(lock(&data, Some(&gone)).is_err());
+        assert!(!root.exists());
+        // With the program still there the directory is made as before.
+        let there = std::env::current_exe().expect("this program");
+        assert!(lock(&data, Some(&there)).is_ok());
+        std::fs::remove_dir_all(&root).expect("remove");
     }
 }

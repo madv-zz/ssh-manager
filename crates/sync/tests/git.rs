@@ -496,3 +496,16 @@ fn someone_who_pushed_meanwhile_is_not_overwritten() {
     assert!(matches!(error, Error::Changed), "{error:?}");
     assert_eq!(git(&repo.server(), &["show", "main:README"]), "theirs");
 }
+
+/// git sends `~user/...` without the slash, and only that is allowed.
+#[test]
+fn a_path_in_a_home_directory_is_as_git_sends_it() {
+    for address in [
+        "ssh://git@server/~alice/lists.git",
+        "git@server:/~alice/lists.git",
+        "git@server:~alice/lists.git",
+    ] {
+        let remote = Remote::parse(address).expect(address);
+        assert_eq!(remote.path, "~alice/lists.git", "{address}");
+    }
+}

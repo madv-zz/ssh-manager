@@ -168,9 +168,20 @@ impl ImportWindow {
                 };
                 let read = read.map(|mut found| {
                     let keys = std::mem::take(&mut found.host_keys);
-                    let (keys, unreadable) = host_keys::judge(&keys, &environment);
-                    let unreadable = unreadable.into_iter().map(|name| (name, Why::Invalid));
-                    found.skipped.extend(unreadable);
+                    let keys = match host_keys::judge(&keys, &environment) {
+                        Ok((keys, unreadable)) => {
+                            let unreadable = unreadable.into_iter();
+                            let unreadable = unreadable.map(|name| (name, Why::Invalid));
+                            found.skipped.extend(unreadable);
+                            keys
+                        }
+                        // No key is taken over; the file is named.
+                        Err(file) => {
+                            let name = file.display().to_string();
+                            found.skipped.push((name, Why::Unreadable));
+                            Vec::new()
+                        }
+                    };
                     Read {
                         found,
                         keys,

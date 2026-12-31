@@ -172,12 +172,16 @@ impl Vault {
             }
             Err(error) => return Err(error),
         };
+        // A key file that no way of opening asks for is not kept: a later
+        // change must not start to require it.
+        let asks = |slot: &Slot| slot.kind == PASSWORD_AND_FILE;
+        let file = kept(key_file.filter(|_| opened.slots.iter().any(asks)));
         let vault = Self {
             path: path.to_owned(),
             key: opened.key,
             slots: opened.slots,
             slot_keys: opened.slot_keys,
-            file: kept(key_file),
+            file,
             recovered,
             _lock: lock,
         };
@@ -240,11 +244,7 @@ impl Vault {
         if !self.opens(&normalised(current), |_| true) {
             return Err(Error::WrongPassword);
         }
-        // A way of opening that only a newer version can make anew.
-        let known = |kind| matches!(kind, PASSWORD | PASSWORD_AND_FILE | RECOVERY);
-        if !self.slots.iter().all(|slot| known(slot.kind)) {
-            return Err(Error::Format(Problem::Newer));
-        }
+        self.all_known()?;
         let password = normalised(password);
         check_length(&password)?;
         let code = self.has_recovery_code().then(recovery_code).transpose()?;
@@ -270,11 +270,22 @@ impl Vault {
         if !self.opens(&password, |kind| kind != RECOVERY) {
             return Err(Error::WrongPassword);
         }
+        self.all_known()?;
         let code = recovery_code()?;
         let file = self.file.clone();
         let file = file.as_ref().map(|file| file.as_slice());
         self.rotate(content, &password, file, Some(&code))?;
         Ok(code)
+    }
+
+    /// Refused for a way of opening that only a newer version can make anew.
+    fn all_known(&self) -> Result<(), Error> {
+        let known = |kind| matches!(kind, PASSWORD | PASSWORD_AND_FILE | RECOVERY);
+        if self.slots.iter().all(|slot| known(slot.kind)) {
+            Ok(())
+        } else {
+            Err(Error::Format(Problem::Newer))
+        }
     }
 
     /// Whether `secret` opens one of the slots of a kind that counts.
@@ -338,8 +349,12 @@ pub fn restore(
     let _lock = lock(path)?;
     let bytes = read(from)?;
     drop(unseal(&bytes, &normalised(password), key_file)?);
-    if path.try_exists()? {
-        let old = read(path)?;
+    // After an interrupted save the copy beside it may be the only good one.
+    for version in [path.to_owned(), beside(path, ".new")] {
+        if !version.try_exists()? {
+            continue;
+        }
+        let old = read(&version)?;
         let mut number = 0;
         loop {
             let kept = beside(path, &format!(".replaced{number}"));

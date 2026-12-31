@@ -47,7 +47,12 @@ impl Offered {
 
 /// The offered keys with their standing, and the names of those the SSH
 /// library cannot read. Reads files: not for the thread that draws.
-pub fn judge(keys: &[HostKey], environment: &Environment) -> (Vec<Offered>, Vec<String>) {
+/// A `known_hosts` file that cannot be read is an error: it may hold another
+/// key for a host, so no key can be called new.
+pub fn judge(
+    keys: &[HostKey],
+    environment: &Environment,
+) -> Result<(Vec<Offered>, Vec<String>), PathBuf> {
     let hosts: Vec<&str> = {
         let mut hosts: Vec<&str> = keys.iter().map(|k| k.host.as_str()).collect();
         hosts.sort_unstable();
@@ -59,10 +64,10 @@ pub fn judge(keys: &[HostKey], environment: &Environment) -> (Vec<Offered>, Vec<
     } else {
         every_known_hosts_file(environment, &hosts)
     };
-    let mut texts: Vec<String> = files
-        .iter()
-        .filter_map(|file| read_known_hosts(file).ok())
-        .collect();
+    let mut texts = Vec::new();
+    for file in &files {
+        texts.push(read_known_hosts(file).map_err(|_| file.clone())?);
+    }
     texts.push(environment.known_hosts.clone());
 
     let mut offered: Vec<Offered> = Vec::new();
@@ -124,7 +129,7 @@ pub fn judge(keys: &[HostKey], environment: &Environment) -> (Vec<Offered>, Vec<
             standing,
         });
     }
-    (offered, unreadable)
+    Ok((offered, unreadable))
 }
 
 /// A host key the vault remembers.

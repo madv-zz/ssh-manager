@@ -123,6 +123,11 @@ impl Remote {
         if !user.is_none_or(|user| only(user, "._-")) || !host_ok || !only(path, "/._-~+") {
             return Err(wrong());
         }
+        // Like git, which sends `~user/...` without the slash of the address.
+        let path = match path.strip_prefix('/') {
+            Some(rest) if rest.starts_with('~') => rest,
+            _ => path,
+        };
         Ok(Self {
             user: user.map(str::to_owned),
             host: host.to_owned(),
@@ -149,7 +154,8 @@ impl Remote {
             return format!("{user}{}:{}", self.host, self.path);
         }
         let port = self.port.map(|port| format!(":{port}")).unwrap_or_default();
-        format!("ssh://{user}{}{port}{}", self.host, self.path)
+        let slash = if self.path.starts_with('~') { "/" } else { "" };
+        format!("ssh://{user}{}{port}{slash}{}", self.host, self.path)
     }
 }
 
@@ -414,7 +420,7 @@ pub fn remove_leftovers(scratch: &Path) {
     };
     for entry in entries.flatten() {
         let name = entry.file_name();
-        let Some(process) = name.to_str().and_then(process_of) else {
+        let Some(process) = name.to_str().and_then(crate::scratch_owner) else {
             continue;
         };
         // Not `metadata`, which would follow a link.
@@ -426,16 +432,6 @@ pub fn remove_leftovers(scratch: &Path) {
             remove(&entry.path());
         }
     }
-}
-
-/// The process in a name `git-PROCESS-COUNT-TIME`.
-fn process_of(name: &str) -> Option<u32> {
-    let parts: Vec<&str> = name.strip_prefix("git-")?.split('-').collect();
-    let digits = |part: &&str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
-    if parts.len() != 3 || !parts.iter().all(digits) {
-        return None;
-    }
-    parts[0].parse().ok()
 }
 
 /// Whether there is a process with this number; yes when that cannot be told.
@@ -696,7 +692,7 @@ fn shown(said: &[u8]) -> String {
     let text: String = text
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })
-        .filter(|c| !matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
+        .filter(|&c| !import::invisible(c))
         .take(300)
         .collect();
     text.trim().to_owned()

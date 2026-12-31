@@ -106,6 +106,7 @@ texts! {
     no_key: "{}: No key to log in with.", "{}: Geen sleutel om mee in te loggen.";
     no_passphrase: "No passphrase given.", "Geen wachtwoordzin gegeven.";
     wrong_passphrase: "The key file could not be opened with that passphrase.", "Het sleutelbestand kon niet worden geopend met die wachtwoordzin.";
+    key_too_costly: "The key file asks for far more work than a key file needs; not opened.", "Het sleutelbestand vraagt veel meer rekenwerk dan een sleutelbestand nodig heeft; niet geopend.";
     key_unreadable: "The key file could not be read: {}", "Het sleutelbestand kon niet worden gelezen: {}";
     vault_open_title: "Open the vault", "Kluis openen";
     vault_new_title: "Make a vault", "Kluis aanmaken";

@@ -139,15 +139,6 @@ fn log_of(name: &str) -> Option<Kind> {
     hexadecimal(stem).then_some(Kind::SessionLog)
 }
 
-/// The name `sync` gives the temporary directory of one git operation:
-/// `git-PROCESS-COUNT-TIME`.
-fn scratch_name(name: &str) -> bool {
-    name.strip_prefix("git-").is_some_and(|rest| {
-        let digits = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
-        rest.split('-').count() == 3 && rest.split('-').all(digits)
-    })
-}
-
 /// Files and directories.
 type Tree = (Vec<PathBuf>, Vec<PathBuf>);
 
@@ -305,7 +296,7 @@ pub fn listing(data: &Path) -> Listing {
                 let kind = log_of(name_of(&log));
                 candidates.push((log, kind));
             }
-        } else if scratch_name(name_of(&path))
+        } else if sync::scratch_owner(name_of(&path)).is_some()
             && fs::symlink_metadata(&path).is_ok_and(|m| !m.is_file())
         {
             match scratch(&path) {
@@ -599,6 +590,17 @@ pub fn destroy_while(request: &Request, go_on: &mut dyn FnMut() -> bool) -> Resu
     } else {
         hold(&data.join(LOCK))?
     };
+    // No update may run while the program is being destroyed. Without the
+    // lock file one is made, and removed again below.
+    let update_lock = data.join(UPDATE_LOCK);
+    let real = fs::symlink_metadata(data).is_ok_and(|m| m.is_dir());
+    let made = real
+        && OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&update_lock)
+            .is_ok();
+    let _update = if real { hold(&update_lock)? } else { None };
     // A recorded file is named once, as what happens to it.
     let recorded = |path: &Path| {
         let real = fs::canonicalize(path).ok();
@@ -685,6 +687,9 @@ pub fn destroy_while(request: &Request, go_on: &mut dyn FnMut() -> bool) -> Resu
     }
     // Only when empty; what is unknown keeps its directory. Not when something
     // was blocked: behind a link there is nothing of ours to remove.
+    if made {
+        let _ = fs::remove_file(&update_lock);
+    }
     if found.blocked.is_empty() {
         for directory in [data.join(LOGS), data.clone()] {
             let _ = fs::remove_dir(directory);

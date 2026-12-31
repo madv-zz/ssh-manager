@@ -15,5 +15,6 @@ workspace = true
 git = []
 
 [dependencies]
+import = { path = "../import" }
 serde = { version = "1", default-features = false, features = ["derive", "std"] }
 toml = { version = "1", default-features = false, features = ["std", "serde", "parse", "display"] }

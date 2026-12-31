@@ -11,6 +11,7 @@ mod setup;
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
+use zeroize::Zeroizing;
 
 use aws_lc_rs::{constant_time, rand};
 use russh::client::{ChannelOpenHandle, Msg};
@@ -112,7 +113,7 @@ impl Forwards {
 
     /// The local server for a channel that presented `cookie`, the packet to
     /// send there, and the signal that ends the connection.
-    fn admit(&self, setup: &Setup) -> Option<(Display, Vec<u8>, watch::Receiver<()>)> {
+    fn admit(&self, setup: &Setup) -> Option<(Display, Zeroizing<Vec<u8>>, watch::Receiver<()>)> {
         let table = self.table();
         let entry = table.entries.iter().find(|entry| {
             entry.open()

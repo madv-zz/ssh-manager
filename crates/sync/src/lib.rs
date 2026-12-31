@@ -16,6 +16,17 @@ pub use format::{Access, Host, List, MAX_BYTES, MAX_HOSTS, is_label};
 pub use git::{Cancel, GitSource, Remote, Ssh, remove_leftovers};
 pub use state::{Change, Kind, State, Warning};
 
+/// The process that made a temporary git repository, when `name` is one:
+/// `git-PROCESS-COUNT-TIME`.
+pub fn scratch_owner(name: &str) -> Option<u32> {
+    let parts: Vec<&str> = name.strip_prefix("git-")?.split('-').collect();
+    let digits = |part: &&str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+    if parts.len() != 3 || !parts.iter().all(digits) {
+        return None;
+    }
+    parts[0].parse().ok()
+}
+
 /// Anything a list can be fetched from. A file, or with the
 /// feature `git` a repository; NetBox (the `netbox` crate) feeds the same
 /// [`State::review`]. Publishing is not part of this: not every source

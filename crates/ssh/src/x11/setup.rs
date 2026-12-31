@@ -3,6 +3,8 @@
 //! Only the one form that can carry our own cookie is accepted, so every
 //! length is known in advance and nothing the server sends sizes a buffer.
 
+use zeroize::Zeroizing;
+
 pub(super) const PROTOCOL: &str = "MIT-MAGIC-COOKIE-1";
 pub(super) const COOKIE: usize = 16;
 /// The protocol name with its padding to a multiple of four.
@@ -65,8 +67,9 @@ impl Setup {
 
     /// The same request for the local server, with its cookie, or without
     /// authorisation when there is none.
-    pub(super) fn with(&self, cookie: Option<&[u8; COOKIE]>) -> Vec<u8> {
-        let mut out = Vec::with_capacity(LENGTH);
+    pub(super) fn with(&self, cookie: Option<&[u8; COOKIE]>) -> Zeroizing<Vec<u8>> {
+        // Sized at once, so that no copy of the cookie is left behind.
+        let mut out = Zeroizing::new(Vec::with_capacity(LENGTH));
         out.extend_from_slice(&self.start);
         let number = |n: usize| {
             let n = u16::try_from(n).unwrap_or(0);
@@ -116,10 +119,10 @@ mod tests {
         for order in *b"Bl" {
             let parsed = Setup::parse(&packet(order, 7)).expect("accepted");
             assert_eq!(parsed.cookie, [7; 16]);
-            assert_eq!(parsed.with(Some(&[9; 16])), packet(order, 9));
+            assert_eq!(*parsed.with(Some(&[9; 16])), packet(order, 9));
             let mut none = packet(order, 0)[..12].to_vec();
             none[6..10].fill(0);
-            assert_eq!(parsed.with(None), none);
+            assert_eq!(*parsed.with(None), none);
         }
     }
 

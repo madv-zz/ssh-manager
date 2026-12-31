@@ -49,18 +49,21 @@ fn utf16(bytes: &[u8], unit: fn([u8; 2]) -> u16) -> String {
         .collect()
 }
 
-/// Characters that are invisible or change the direction of the text around
+/// Characters that are invisible, or hide, reorder or imitate the text around
 /// them: with them a name can look like another one.
-fn hidden(c: char) -> bool {
+pub fn invisible(c: char) -> bool {
     c.is_control()
-        || matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{3164}' | '\u{200b}'..='\u{200f}'
-            | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}'
-            | '\u{e0000}'..='\u{e007f}')
+        || matches!(c, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}'
+            | '\u{17b4}' | '\u{17b5}' | '\u{180b}'..='\u{180f}'
+            | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}' | '\u{2800}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}'
+            | '\u{feff}' | '\u{ffa0}' | '\u{fff9}'..='\u{fffb}'
+            | '\u{e0000}'..='\u{e0fff}')
 }
 
 /// A name for on screen: never refused, only cleaned and cut.
 pub(crate) fn name(text: &str) -> String {
-    let clean: String = text.chars().filter(|&c| !hidden(c)).collect();
+    let clean: String = text.chars().filter(|&c| !invisible(c)).collect();
     clean.trim().chars().take(MAX_NAME).collect()
 }
 
@@ -98,7 +101,7 @@ pub(crate) fn user(text: &str) -> Result<Option<String>, Reason> {
     if text.is_empty() {
         return Ok(None);
     }
-    if text.starts_with('-') || too_long(text, MAX_USER) || text.chars().any(hidden) {
+    if text.starts_with('-') || too_long(text, MAX_USER) || text.chars().any(invisible) {
         return Err(Reason::Invalid);
     }
     Ok(Some(text.to_owned()))
@@ -120,7 +123,7 @@ pub(crate) fn key(text: &str) -> (Option<String>, bool) {
     let text = text.trim();
     if text.is_empty() {
         (None, false)
-    } else if too_long(text, MAX_PATH) || text.chars().any(hidden) {
+    } else if too_long(text, MAX_PATH) || text.chars().any(invisible) {
         (None, true)
     } else {
         (Some(text.to_owned()), false)

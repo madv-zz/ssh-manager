@@ -271,12 +271,7 @@ pub fn is_label(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 256
         && value.trim() == value
-        && !value.chars().any(|c| {
-            c.is_control()
-                || matches!(c, '\u{ad}' | '\u{61c}' | '\u{200b}'..='\u{200f}'
-                    | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}'
-                    | '\u{e0000}'..='\u{e007f}')
-        })
+        && !value.chars().any(import::invisible)
 }
 
 /// A plain host name or IP address: no options, tokens or login in it.

@@ -130,10 +130,24 @@ pub fn plan(
     environment: &Environment,
     approved: &HashSet<String>,
 ) -> Result<Plan, Problem> {
+    plan_refusing(target, environment, approved, &HashSet::new())
+}
+
+/// Like [`plan`], after the user turned down `refused`: a `Match exec` block
+/// with such a command is left out. A refused proxy command is still asked
+/// for, as there is no way around it.
+pub fn plan_refusing(
+    target: &Target,
+    environment: &Environment,
+    approved: &HashSet<String>,
+    refused: &HashSet<String>,
+) -> Result<Plan, Problem> {
     let pending = RefCell::new(Vec::new());
     let exec = |command: &str| {
         if approved.contains(command) {
             Some(run_check(command))
+        } else if refused.contains(command) {
+            None
         } else {
             let mut pending = pending.borrow_mut();
             if !pending.iter().any(|p| p == command) {
@@ -599,7 +613,7 @@ pub fn read_known_hosts(file: &Path) -> std::io::Result<String> {
     }
 }
 
-/// Fill in `%h`, `%p` and `%r`. Names that a shell would read as more than a
+/// Fill in `%h`, `%n`, `%p` and `%r`. Names that a shell would read as more than a
 /// name are refused.
 fn command_line(command: &str, hop: &Hop, language: Language) -> Result<String, Problem> {
     let plain = |text: &str| {
@@ -621,7 +635,11 @@ fn command_line(command: &str, hop: &Hop, language: Language) -> Result<String, 
         }
         match chars.next() {
             Some('h') => out.push_str(&hop.host),
-            Some('n') => out.push_str(&hop.name),
+            Some('n') if plain(&hop.name) => out.push_str(&hop.name),
+            Some('n') => {
+                let texts = language.texts();
+                return Err(Problem::Invalid(texts.unsafe_name.to_owned()));
+            }
             Some('p') => out.push_str(&hop.port.to_string()),
             Some('r') => out.push_str(&hop.user),
             Some('%') | None => out.push('%'),

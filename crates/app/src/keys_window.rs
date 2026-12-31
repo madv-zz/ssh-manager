@@ -137,6 +137,7 @@ impl KeysWindow {
             self.new_password.password.zeroize();
             self.master.zeroize();
             self.master_again.zeroize();
+            self.current.zeroize();
             self.said = None;
             self.code = None;
             self.removal = Removal::default();
@@ -543,6 +544,8 @@ impl Drop for KeysWindow {
     fn drop(&mut self) {
         self.master.zeroize();
         self.master_again.zeroize();
+        self.current.zeroize();
+        self.passphrase.zeroize();
         self.new_password.password.zeroize();
     }
 }

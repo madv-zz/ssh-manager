@@ -752,3 +752,20 @@ fn cancel_closes_the_window_and_forgets() {
     assert!(harness.state().wipe.typed.is_empty());
     assert!(installed.program.exists(), "nothing was wiped");
 }
+
+#[test]
+fn an_update_that_is_at_work_blocks_wiping() {
+    let installed = installed("updating");
+    let lock = fs::File::create(installed.data.join("update.lock")).expect("lock");
+    lock.try_lock().expect("locked");
+    let mut harness = workspace(&installed);
+    harness.run();
+    harness.get_by_label("Wipe all").click();
+    harness.run();
+    harness.state_mut().wipe.typed = "destroy everything".to_owned();
+    harness.run();
+    harness.get_by_label("Destroy now").click();
+    harness.run();
+    assert!(harness.state().wipe.report.is_none());
+    assert!(installed.program.exists());
+}

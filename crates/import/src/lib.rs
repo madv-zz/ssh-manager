@@ -9,6 +9,8 @@ pub mod mobaxterm;
 pub mod ppk;
 pub mod putty;
 mod text;
+
+pub use text::invisible;
 pub mod xshell;
 
 /// Larger session files are refused.

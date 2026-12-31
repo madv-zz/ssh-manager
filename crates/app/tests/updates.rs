@@ -283,7 +283,9 @@ fn without_a_release_key_it_says_so_and_does_nothing() {
 fn a_renamed_program_is_not_installed_beside() {
     let site = Site::new("renamed");
     let (mut harness, _) = site.window();
-    harness.state_mut().updates.program = Some(site.program().with_file_name("another"));
+    let renamed = site.program().with_file_name("another");
+    std::fs::write(&renamed, b"renamed").expect("write");
+    harness.state_mut().updates.program = Some(renamed);
     check(&mut harness);
     harness.get_by_label_contains("It cannot be installed here");
     assert!(harness.query_by_label(&install_button("99.0.0")).is_none());

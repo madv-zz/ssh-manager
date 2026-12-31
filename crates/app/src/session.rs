@@ -433,9 +433,10 @@ async fn approved_plan(
     report: &Report,
 ) -> Result<Plan, String> {
     let mut approved = HashSet::new();
+    let mut refused = HashSet::new();
     let mut asked = HashSet::new();
     loop {
-        match resolve::plan(target, environment, &approved) {
+        match resolve::plan_refusing(target, environment, &approved, &refused) {
             Ok(plan) => return Ok(plan),
             Err(Problem::Invalid(why)) => return Err(why),
             Err(Problem::Approval(commands)) => {
@@ -452,6 +453,8 @@ async fn approved_plan(
                     };
                     if report.send(question).await && decision.await == Ok(true) {
                         approved.insert(command);
+                    } else {
+                        refused.insert(command);
                     }
                 }
                 // Everything was asked and something was refused. A refused
@@ -770,7 +773,13 @@ async fn load_key(path: &Path, report: &Report, texts: &Texts) -> Result<Private
             let passphrase = passphrase
                 .await
                 .map_err(|_| texts.no_passphrase.to_owned())?;
-            keys::load_secret_key(path, Some(&passphrase))
+            let passphrase = zeroize::Zeroizing::new(passphrase);
+            let text = std::fs::read_to_string(path)
+                .map_err(|e| fill(texts.key_unreadable, &[&e.to_string()]))?;
+            if !ssh::affordable(&text) {
+                return Err(texts.key_too_costly.to_owned());
+            }
+            keys::decode_secret_key(&text, Some(&passphrase))
                 .map_err(|_| texts.wrong_passphrase.to_owned())
         }
         Err(error) => Err(fill(texts.key_unreadable, &[&error.to_string()])),

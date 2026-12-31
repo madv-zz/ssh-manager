@@ -575,7 +575,7 @@ impl Storage {
         let file = key_file
             .map(|path| read_key_file(path, directory))
             .transpose()?;
-        fs::create_dir_all(directory)?;
+        private_directory(directory)?;
         let file = file.as_ref().map(|f| f.as_slice());
         Ok(vault::restore(
             &directory.join(VAULT),

@@ -116,7 +116,7 @@ fn a_key_that_differs_from_a_record_is_never_offered_as_new() {
         stored(1, "ssh-ed25519@22:twice.example.com"),
         stored(2, "ssh-ed25519@22:twice.example.com"),
     ]);
-    let (judged, unreadable) = judge(&offered, &environment);
+    let (judged, unreadable) = judge(&offered, &environment).expect("readable");
     assert!(unreadable.is_empty());
     let standing: Vec<(&str, Standing)> = judged
         .iter()
@@ -433,4 +433,13 @@ fn separate_known_hosts_files_count_when_the_user_uses_the_configuration() {
         let note = harness.query_by_label(ENGLISH.import_keys_no_config);
         assert_eq!(note.is_some(), !read_config);
     }
+}
+
+/// It may hold another key for the host.
+#[test]
+fn no_key_is_new_when_a_known_hosts_file_cannot_be_read() {
+    let dir = Dir::new("unreadable");
+    fs::create_dir_all(dir.0.join(".ssh/known_hosts")).expect("a directory in its place");
+    let offered = keys(&[stored(1, "ssh-ed25519@22:new.example.com")]);
+    assert!(judge(&offered, &dir.environment()).is_err());
 }

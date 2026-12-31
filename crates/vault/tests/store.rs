@@ -290,3 +290,32 @@ fn the_recovery_code_opens_until_it_is_replaced() {
     assert!(matches!(open(&dir, &second), Err(Error::WrongPassword)));
     assert!(open(&dir, &third).is_ok());
 }
+
+/// After an interrupted save the copy beside the vault may be the good one.
+#[test]
+fn restoring_a_backup_keeps_an_interrupted_save_too() {
+    let dir = Dir::new("restore-new");
+    made(&dir);
+    let path = dir.0.join("vault");
+    let backup = dir.0.join("backup");
+    fs::copy(&path, &backup).unwrap();
+    fs::copy(&path, dir.0.join("vault.new")).unwrap();
+    fs::write(&path, b"broken").unwrap();
+    let good = fs::read(dir.0.join("vault.new")).unwrap();
+    vault::restore(&path, &backup, &PASSWORD, None).unwrap();
+    let kept: Vec<_> = (0..2)
+        .filter_map(|n| fs::read(dir.0.join(format!("vault.replaced{n}"))).ok())
+        .collect();
+    assert!(kept.contains(&good), "the good copy is gone");
+}
+
+#[test]
+fn a_key_file_the_vault_does_not_ask_for_is_not_required_later() {
+    let dir = Dir::new("stray-key-file");
+    made(&dir);
+    let path = dir.0.join("vault");
+    let (mut vault, content) = Vault::open_with(&path, &PASSWORD, Some(b"not asked for")).unwrap();
+    vault.new_recovery_code(&PASSWORD, &content).unwrap();
+    drop(vault);
+    Vault::open(&path, &PASSWORD).expect("still opens without a key file");
+}
