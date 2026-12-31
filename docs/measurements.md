@@ -165,3 +165,11 @@ between the columns.
 - Start time with an empty file cache, and up to the password question of a
   vault.
 - A real display: the time the screen itself takes is not included.
+
+## Scrolling output on a large window (issue #361)
+
+At 1920x1080 on two cores a key takes about 33 ms (median) while output
+scrolls, above the limit of 20 ms. Holding back the repaint after output by
+8 or 20 ms was tried and gave no gain (34 ms, 87 ms of processor time per
+key both times), so it was not kept. The time goes into drawing the changed
+pixels in the software renderer.
