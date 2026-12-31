@@ -9,6 +9,7 @@ pub use vnc;
 pub use rdp;
 pub mod aliases;
 pub mod aliases_window;
+mod backlog;
 mod bars;
 pub mod cli;
 mod confirm;

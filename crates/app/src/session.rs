@@ -15,6 +15,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 
 use zeroize::Zeroizing;
 
+use crate::backlog::Backlog;
 use crate::cli::Target;
 use crate::console_session::{self, Address};
 use crate::files::{self, Opener};
@@ -219,7 +220,7 @@ async fn run(
     target: Target,
     environment: &Environment,
     mut size: watch::Receiver<(u32, u32)>,
-    mut input: mpsc::UnboundedReceiver<Vec<u8>>,
+    input: mpsc::UnboundedReceiver<Vec<u8>>,
     files: mpsc::UnboundedReceiver<files::Link>,
     x11: X11,
     report: Report,
@@ -259,6 +260,7 @@ async fn run(
 
     // Sending runs beside receiving, so that a busy screen does not hold back
     // a key press such as Ctrl+C.
+    let mut input = Backlog::new(input);
     let sending = tokio::spawn(async move {
         loop {
             let sent = tokio::select! {

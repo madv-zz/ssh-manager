@@ -8,6 +8,7 @@ use console::serial::{self, Settings};
 use console::telnet;
 use tokio::sync::{mpsc, watch};
 
+use crate::backlog::Backlog;
 use crate::lang::{Texts, fill};
 use crate::resolve::{self, Environment};
 use crate::session::{Event, Report};
@@ -75,7 +76,7 @@ pub(crate) async fn run(
     address: Address,
     environment: &Environment,
     mut size: watch::Receiver<(u32, u32)>,
-    mut input: mpsc::UnboundedReceiver<Vec<u8>>,
+    input: mpsc::UnboundedReceiver<Vec<u8>>,
     mut breaks: mpsc::UnboundedReceiver<()>,
     report: Report,
 ) -> Result<(), String> {
@@ -90,6 +91,7 @@ pub(crate) async fn run(
             let (mut reader, writer) = telnet::connect(&host, port, columns, rows)
                 .await
                 .map_err(|error| failed(&host, &error, texts))?;
+            let mut input = Backlog::new(input);
             let sending = tokio::spawn(async move {
                 loop {
                     let sent = tokio::select! {
@@ -130,6 +132,7 @@ pub(crate) async fn run(
             let name = port.display().to_string();
             let (mut reader, writer) =
                 serial::open(&port, &settings).map_err(|error| failed(&name, &error, texts))?;
+            let mut input = Backlog::new(input);
             let sending = tokio::spawn(async move {
                 loop {
                     let sent = tokio::select! {
