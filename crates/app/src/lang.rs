@@ -367,6 +367,7 @@ texts! {
     netbox_save: "Save", "Opslaan";
     netbox_folder: "Folder in the host list", "Map in de hostlijst";
     shared_forget: "Forget this list and its hosts", "Deze lijst en zijn hosts vergeten";
+    password_other_port: "The password stored for {} is for port {}; this is port {}, so it was not sent.", "Het bewaarde wachtwoord voor {} is voor poort {}; dit is poort {}, dus het is niet verstuurd.";
     netbox_add: "Another NetBox", "Nog een NetBox";
     netbox_fetch: "Fetch", "Ophalen";
     netbox_forget: "Forget this NetBox and its hosts", "Deze NetBox en zijn hosts vergeten";

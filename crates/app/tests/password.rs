@@ -219,6 +219,7 @@ fn a_wrong_password_is_not_remembered_and_other_hosts_get_nothing() {
     // Stored for other hosts, or without any host: never sent.
     device.tried.lock().expect("lock").clear();
     let elsewhere = ["*.example.com", ""].map(|hosts| StoredPassword {
+        port: None,
         hosts: hosts.to_owned(),
         user: String::new(),
         password: device.password.clone(),

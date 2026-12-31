@@ -694,7 +694,7 @@ async fn login(
         }
     }
     if connection.password_may_work() {
-        match login_with_password(connection, hop, report).await {
+        match login_with_password(connection, hop, report, texts).await {
             Ok(true) => return Ok(()),
             Ok(false) => {}
             Err(error) => last = Some(error),
@@ -712,6 +712,7 @@ async fn login_with_password(
     connection: &mut Connection,
     hop: &Hop,
     report: &Report,
+    texts: &Texts,
 ) -> Result<bool, ssh::Error> {
     if let Some(stored) = &hop.password {
         match connection
@@ -722,6 +723,14 @@ async fn login_with_password(
             Err(ssh::Error::AuthRefused) if connection.password_may_work() => {}
             Err(error) => return Err(error),
         }
+    }
+    if let Some(other) = hop.password_elsewhere {
+        let text = fill(
+            texts.password_other_port,
+            &[&hop.name, &other.to_string(), &hop.port.to_string()],
+        );
+        let line = format!("\x1b[33m{text}\x1b[0m\r\n");
+        report.send(Event::Output(line.into_bytes())).await;
     }
     let (answer, typed) = oneshot::channel();
     let question = Event::Password {
@@ -742,6 +751,7 @@ async fn login_with_password(
             hosts: hop.name.clone(),
             user: hop.user.clone(),
             password: password.to_string(),
+            port: Some(hop.port),
         };
         report.send(Event::Remember(stored)).await;
     }

@@ -165,6 +165,10 @@ An encrypted key file asks for its passphrase. For a password, tick **Remember
 in the vault** if you want, and click **Log in**. Logins that ask a second
 question, such as a one-time code, are not supported.
 
+A password remembered this way is only sent to the port it was typed for; on
+another port the terminal says so and you are asked again. A password you add by
+hand under **Keys and passwords** is for any port.
+
 When a session ends, press Enter to connect again.
 
 ## Profiles

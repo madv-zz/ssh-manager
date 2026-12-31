@@ -111,6 +111,10 @@ pub struct StoredPassword {
     /// Empty: any user.
     pub user: String,
     pub password: String,
+    /// The port it was remembered for; it is not sent to another. None: typed
+    /// in by hand, for any port.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub port: Option<u16>,
 }
 
 impl std::fmt::Debug for StoredPassword {

@@ -411,6 +411,7 @@ impl Desktop {
             ));
         }
         self.password_to_keep = (self.remember && !self.typed.is_empty()).then(|| StoredPassword {
+            port: None,
             hosts: format!("{PREFIX}{}", self.host),
             user: self.user.trim().to_owned(),
             password: self.typed.clone(),
@@ -900,6 +901,7 @@ mod tests {
         let mut data = Data::default();
         let add = |data: &mut Data, hosts: &str| {
             data.passwords.push(StoredPassword {
+                port: None,
                 hosts: hosts.to_owned(),
                 user: String::new(),
                 password: format!("made-{}", date::now()),

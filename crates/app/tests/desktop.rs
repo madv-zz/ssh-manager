@@ -137,6 +137,7 @@ fn vault(window: &mut Window, name: &str, remote: &Remote, ntlm: Option<&str>) -
     let secret = format!("{:?}", &vault::new_key_file().expect("random")[..16]);
     let mut storage = Storage::create(&directory, &secret).unwrap();
     storage.data.passwords.push(StoredPassword {
+        port: None,
         hosts: "rdp://127.0.0.1".to_owned(),
         user: support::USER.to_owned(),
         password: remote.password.clone(),

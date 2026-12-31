@@ -1016,7 +1016,9 @@ impl Workspace {
         for password in passwords {
             // The newer one replaces the older.
             let old = &mut storage.data.passwords;
-            old.retain(|p| p.hosts != password.hosts || p.user != password.user);
+            old.retain(|p| {
+                p.hosts != password.hosts || p.user != password.user || p.port != password.port
+            });
             old.push(password.clone());
             storage
                 .data

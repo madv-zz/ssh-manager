@@ -184,6 +184,7 @@ fn a_profile_does_not_weaken_anything() {
     let before = planned(&environment, &to("sw-1")).hops.pop().expect("hop");
     environment.profiles = vec![profile("p", "sw-*", "admin", "", "Cisco")];
     environment.passwords = vec![StoredPassword {
+        port: None,
         hosts: "router".to_owned(),
         user: "admin".to_owned(),
         password: secret(),

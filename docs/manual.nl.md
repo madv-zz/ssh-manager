@@ -173,6 +173,10 @@ Een versleuteld sleutelbestand vraagt om de wachtwoordzin. Bij een wachtwoord ku
 je **Onthouden in de kluis** aanvinken; klik **Inloggen**. Inloggen met een tweede
 vraag, zoals een eenmalige code, wordt niet ondersteund.
 
+Een zo onthouden wachtwoord gaat alleen naar de poort waarvoor je het typte; op
+een andere poort meldt de terminal dat en wordt er opnieuw gevraagd. Een
+wachtwoord dat je met de hand toevoegt is voor elke poort.
+
 Is een sessie beëindigd, dan verbind je opnieuw met Enter.
 
 ## Profielen

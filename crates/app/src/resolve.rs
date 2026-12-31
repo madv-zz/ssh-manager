@@ -92,6 +92,8 @@ pub struct Hop {
     pub keys_after: Vec<StoredKey>,
     /// The stored password for this host and user.
     pub password: Option<StoredPassword>,
+    /// Without a password for this port: the other port there is one for.
+    pub password_elsewhere: Option<u16>,
     /// Old algorithms that are asked for without a valid exception.
     pub needs_exception: Vec<String>,
     /// Where the SSH agent listens, if it may be used.
@@ -341,11 +343,14 @@ fn hop(
     }
     let named = named(&environment.exceptions, &target.host, &tag);
     let (security, needs_exception) = allowed(configured, excepted, named);
+    let (password, password_elsewhere) =
+        password_for(&environment.passwords, &target.host, &tag, &user, port);
     Ok(Hop {
         name: target.host.clone(),
         host,
         port,
-        password: password_for(&environment.passwords, &target.host, &tag, &user),
+        password,
+        password_elsewhere,
         user,
         identity_files,
         identities_only: settings.identities_only.unwrap_or(false) || target.key.is_some(),
@@ -533,16 +538,26 @@ fn allowed(
     }
 }
 
+/// The password for this port, or else the other port there is one for.
 fn password_for(
     stored: &[StoredPassword],
     host: &str,
     tag: &str,
     user: &str,
-) -> Option<StoredPassword> {
-    stored
+    port: u16,
+) -> (Option<StoredPassword>, Option<u16>) {
+    let mut fitting = stored
         .iter()
-        .find(|p| names(&p.hosts, host, tag) && (p.user.is_empty() || p.user == user))
-        .cloned()
+        .filter(|p| names(&p.hosts, host, tag) && (p.user.is_empty() || p.user == user));
+    let found = fitting
+        .clone()
+        .find(|p| p.port == Some(port))
+        .or_else(|| fitting.clone().find(|p| p.port.is_none()));
+    let elsewhere = match found {
+        Some(_) => None,
+        None => fitting.find_map(|p| p.port),
+    };
+    (found.cloned(), elsewhere)
 }
 
 /// Whether a list of patterns names this host, by its name or, written as
@@ -641,4 +656,30 @@ fn run_check(command: &str) -> bool {
         .stdout(std::process::Stdio::null())
         .status()
         .is_ok_and(|status| status.success())
+}
+
+#[cfg(test)]
+mod port_tests {
+    use super::*;
+
+    #[test]
+    fn a_remembered_password_stays_with_its_port() {
+        let entry = |port| StoredPassword {
+            hosts: "sw1".to_owned(),
+            user: "ann".to_owned(),
+            password: "word".to_owned(),
+            port,
+        };
+        let find = |stored: &[StoredPassword], port| {
+            let (found, elsewhere) = password_for(stored, "sw1", "", "ann", port);
+            (found.map(|p| p.port), elsewhere)
+        };
+        let kept = [entry(Some(22))];
+        assert_eq!(find(&kept, 22), (Some(Some(22)), None));
+        assert_eq!(find(&kept, 2222), (None, Some(22)));
+        // Typed in by hand: for any port, but one for this port goes first.
+        let both = [entry(None), entry(Some(22))];
+        assert_eq!(find(&both, 22), (Some(Some(22)), None));
+        assert_eq!(find(&both, 2222), (Some(None), None));
+    }
 }

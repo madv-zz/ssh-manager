@@ -289,7 +289,8 @@ impl KeysWindow {
         ui.strong(texts.passwords);
         for (index, stored) in data.passwords.iter().enumerate() {
             ui.horizontal(|ui| {
-                ui.label(format!("{}  {}", stored.hosts, stored.user));
+                let port = stored.port.map(|p| format!("  :{p}")).unwrap_or_default();
+                ui.label(format!("{}  {}{port}", stored.hosts, stored.user));
                 if ui.small_button(texts.delete).clicked() {
                     self.removal
                         .ask((Kept::Password, index), stored.hosts.clone());
