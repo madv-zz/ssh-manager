@@ -324,10 +324,10 @@ impl Updates {
             ui,
             "updates",
             texts.update_title,
-            [560.0, 420.0],
+            [760.0, 440.0],
             Window::new(texts.update_title)
                 .collapsible(false)
-                .default_width(520.0),
+                .default_width(740.0),
             Some(&mut open),
             |ui| self.contents(ui, texts),
         );

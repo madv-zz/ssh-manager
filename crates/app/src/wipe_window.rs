@@ -97,6 +97,7 @@ impl WipeWindow {
         }
         let mut open = self.open;
         let mut go = false;
+        let mut cancel = false;
         crate::detach::show(
             ui,
             "wipe",
@@ -122,16 +123,19 @@ impl WipeWindow {
                 ui.label(fill(texts.wipe_type, &[texts.wipe_phrase]));
                 ui.add(TextEdit::singleline(&mut self.typed).id_salt("wipe phrase"));
                 let ready = wipe::confirmed(&self.typed, texts);
-                go = ui
-                    .add_enabled(ready, egui::Button::new(texts.wipe_now))
-                    .clicked();
+                ui.horizontal(|ui| {
+                    cancel = ui.button(texts.cancel).clicked();
+                    go = ui
+                        .add_enabled(ready, egui::Button::new(texts.wipe_now))
+                        .clicked();
+                });
                 if let Some(problem) = &self.problem {
                     ui.colored_label(ui.visuals().error_fg_color, problem);
                 }
             },
         );
-        self.open = open;
-        if !open {
+        self.open = open && !cancel;
+        if !self.open {
             self.forget();
         }
         go

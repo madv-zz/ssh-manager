@@ -736,3 +736,19 @@ fn the_button_works_without_the_password_after_the_phrase() {
     assert!(installed.backup.exists(), "needs the password to be found");
     harness.get_by_label("Close the program");
 }
+
+#[test]
+fn cancel_closes_the_window_and_forgets() {
+    let installed = installed("cancel");
+    let mut harness = workspace(&installed);
+    harness.run();
+    harness.get_by_label("Wipe all").click();
+    harness.run();
+    harness.state_mut().wipe.typed = "destroy everything".to_owned();
+    harness.run();
+    harness.get_by_label("Cancel").click();
+    harness.run();
+    assert!(!harness.state().wipe.open);
+    assert!(harness.state().wipe.typed.is_empty());
+    assert!(installed.program.exists(), "nothing was wiped");
+}
