@@ -857,6 +857,12 @@ pub(crate) fn dialog(ui: &Ui, title: &str, contents: impl FnOnce(&mut Ui)) {
         .show(ui.ctx(), contents);
 }
 
+/// A field with its visible name in front (`docs/ui.md`).
+pub(crate) fn named(ui: &mut Ui, name: &str, field: impl egui::Widget) -> egui::Response {
+    let label = ui.label(name);
+    ui.add(field).labelled_by(label.id)
+}
+
 /// The last line of the screen asks to go on.
 fn at_pager(terminal: &Terminal) -> bool {
     !terminal.alternate_screen()

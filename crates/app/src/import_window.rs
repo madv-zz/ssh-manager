@@ -234,6 +234,7 @@ impl ImportWindow {
                     show_keys(ui, looking, texts);
                 }
                 ui.horizontal(|ui| {
+                    cancel = ui.button(texts.cancel).clicked();
                     let count = looking.preview.hosts.len();
                     let label = fill(texts.import_store, &[&count.to_string()]);
                     store = ui
@@ -246,7 +247,6 @@ impl ImportWindow {
                             .add_enabled(count > 0, egui::Button::new(label))
                             .clicked();
                     }
-                    cancel = ui.button(texts.cancel).clicked();
                 });
             }
         }

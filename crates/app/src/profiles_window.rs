@@ -141,14 +141,14 @@ impl ProfilesWindow {
         let mut keep = false;
         let mut cancel = false;
         ui.horizontal(|ui| {
+            if self.editing.is_some() {
+                cancel = ui.button(texts.cancel).clicked();
+            }
             let label = match self.editing {
                 Some(_) => texts.profile_save,
                 None => texts.add,
             };
             keep = ui.add_enabled(complete, egui::Button::new(label)).clicked();
-            if self.editing.is_some() {
-                cancel = ui.button(texts.cancel).clicked();
-            }
         });
         if cancel {
             self.clear();

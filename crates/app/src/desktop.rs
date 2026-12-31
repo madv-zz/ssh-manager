@@ -27,6 +27,7 @@ use crate::remote::{self, RDP as PREFIX, normal};
 use crate::resolve::names;
 use crate::storage::{Certificate, Data, Exception, StoredPassword};
 use crate::window::dialog;
+use crate::window::named;
 
 const PORT: u16 = 3389;
 /// A new window size is asked for once it stood still this long.
@@ -352,8 +353,8 @@ impl Desktop {
             response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))
         };
         ui.horizontal(|ui| {
-            ui.label(texts.desktop_user);
-            let field = ui.add(TextEdit::singleline(&mut self.user).hint_text("DOMAIN\\user"));
+            let field = TextEdit::singleline(&mut self.user).hint_text("DOMAIN\\user");
+            let field = named(ui, texts.desktop_user, field);
             go |= enter(&field, ui);
         });
         let from_vault = data.and_then(|data| stored(data, &self.host, &self.user));
@@ -809,11 +810,11 @@ pub(crate) fn ntlm_exceptions(
                 }
             });
         }
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let field = |text| TextEdit::singleline(text).desired_width(140.0);
-            ui.add(field(&mut new.hosts).hint_text(texts.desktop_ntlm_hosts));
-            ui.add(field(&mut new.reason).hint_text(texts.desktop_ntlm_reason));
-            ui.add(field(&mut new.until).hint_text(texts.desktop_ntlm_until));
+            named(ui, texts.desktop_ntlm_hosts, field(&mut new.hosts));
+            named(ui, texts.desktop_ntlm_reason, field(&mut new.reason));
+            named(ui, texts.desktop_ntlm_until, field(&mut new.until));
             let complete = !new.hosts.trim().is_empty()
                 && !new.reason.trim().is_empty()
                 && date::is_date(&new.until)

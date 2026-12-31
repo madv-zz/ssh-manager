@@ -69,6 +69,7 @@ texts! {
     connection_lost: "connection lost", "verbinding verbroken";
     stopped_by_you: "stopped by you", "door jou gestopt";
     other: "Other", "Overig";
+    quick_connect: "Quick open", "Snel openen";
     quick_hint: "user@host, then Enter", "gebruiker@host, dan Enter";
     search_hosts: "Search hosts", "Hosts zoeken";
     group_by: "Group by", "Groeperen op";
@@ -134,7 +135,7 @@ texts! {
     forget_other_in_file: "{} holds another key for this host. The program does not change that file, so a different key stays refused.", "{} bevat een andere sleutel voor deze host. Het programma wijzigt dat bestand niet, dus een afwijkende sleutel blijft geweigerd.";
     forget_yes: "Remove this host key", "Deze hostsleutel verwijderen";
     no_keys: "No keys in the vault yet.", "Nog geen sleutels in de kluis.";
-    key_hosts_hint: "use first for, e.g. *.lab", "eerst gebruiken voor, bv. *.lab";
+    key_hosts_hint: "Use first for", "Eerst gebruiken voor";
     copy_public: "Copy public key", "Publieke sleutel kopiëren";
     delete: "Delete", "Verwijderen";
     host_edit: "Edit", "Bewerken";
@@ -153,7 +154,7 @@ texts! {
     generate: "Generate", "Maken";
     import: "Import", "Importeren";
     key_path_hint: "Private key file", "Privésleutelbestand";
-    passphrase_hint: "passphrase, if any", "wachtwoordzin, indien nodig";
+    passphrase_hint: "Passphrase, if any", "Wachtwoordzin, indien nodig";
     key_failed: "The key could not be made.", "De sleutel kon niet worden gemaakt.";
     key_file_unreadable: "That file cannot be read.", "Dat bestand kan niet worden gelezen.";
     key_needs_passphrase: "This key needs its passphrase.", "Voor deze sleutel is de wachtwoordzin nodig.";
@@ -163,12 +164,12 @@ texts! {
     remember_password: "Remember in the vault", "Onthouden in de kluis";
     log_in: "Log in", "Inloggen";
     passwords: "Passwords", "Wachtwoorden";
-    password_hosts_hint: "hosts, e.g. *.lab", "hosts, bv. *.lab";
-    password_user_hint: "user (empty: any)", "gebruiker (leeg: elke)";
+    password_hosts_hint: "Hosts, e.g. *.lab", "Hosts, bv. *.lab";
+    password_user_hint: "User (empty: any)", "Gebruiker (leeg: elke)";
     add: "Add", "Toevoegen";
     exceptions: "Exceptions for old algorithms", "Uitzonderingen voor oude algoritmes";
-    exception_reason: "reason", "reden";
-    exception_until: "until, YYYY-MM-DD", "tot en met, JJJJ-MM-DD";
+    exception_reason: "Reason", "Reden";
+    exception_until: "Until (YYYY-MM-DD)", "Tot en met (JJJJ-MM-DD)";
     expired: "expired", "verlopen";
     needs_exception: "{}: {} not used. The SSH configuration or the host list names it, and old algorithms need an exception that has not ended (Tools, Vault).", "{}: {} niet gebruikt. De SSH-configuratie of de hostlijst noemt dit, en oude algoritmes vragen een uitzondering die niet verlopen is (Extra, Kluis).";
     current_password: "Current password or recovery code", "Huidig wachtwoord of herstelcode";
@@ -203,8 +204,8 @@ texts! {
     serial_none: "No serial ports found.", "Geen seriële poorten gevonden.";
     send_break: "Break", "Break";
     commands: "Commands", "Commando's";
-    command_name: "name", "naam";
-    command_text: "command, fields as {{name}}", "commando, invulvelden als {{naam}}";
+    command_name: "Name", "Naam";
+    command_text: "Command, fields as {{name}}", "Commando, invulvelden als {{naam}}";
     use_command: "Put in the line panel", "In het regelpaneel zetten";
     session_logs: "Session logs", "Sessielogs";
     log_hosts: "Log the sessions of these hosts (encrypted)", "Log de sessies van deze hosts (versleuteld)";
@@ -491,7 +492,7 @@ texts! {
     desktop_ntlm_allowed: "NTLM allowed until {}: {}", "NTLM toegestaan tot en met {}: {}";
     desktop_ntlm_exceptions: "Exceptions for NTLM (Remote Desktop)", "Uitzonderingen voor NTLM (extern bureaublad)";
     desktop_ntlm_hosts: "NTLM hosts, e.g. *.lab", "NTLM-hosts, bv. *.lab";
-    desktop_ntlm_reason: "why NTLM", "waarom NTLM";
+    desktop_ntlm_reason: "Why NTLM", "Waarom NTLM";
     desktop_ntlm_until: "NTLM until, YYYY-MM-DD", "NTLM tot en met, JJJJ-MM-DD";
     desktop_ntlm_add: "Allow NTLM", "NTLM toestaan";
     desktop_certificate_title: "Unknown certificate", "Onbekend certificaat";

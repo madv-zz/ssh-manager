@@ -6,6 +6,7 @@ use egui::{Button, Key, Modifiers, TextEdit, Ui};
 use crate::date;
 use crate::lang::{Texts, fill};
 use crate::storage::Exception;
+use crate::window::named;
 
 /// How long an exception is proposed for.
 const PROPOSED_DAYS: u64 = 180;
@@ -69,19 +70,13 @@ impl Offer {
             return answer;
         }
         ui.horizontal_wrapped(|ui| {
-            let reason = ui.add(
-                TextEdit::singleline(&mut self.reason)
-                    .hint_text(texts.exception_reason)
-                    .desired_width(240.0),
-            );
+            let field = TextEdit::singleline(&mut self.reason).desired_width(240.0);
+            let reason = named(ui, texts.exception_reason, field);
             if std::mem::take(&mut self.focus) || ui.memory(|m| m.focused().is_none()) {
                 reason.request_focus();
             }
-            let until = ui.add(
-                TextEdit::singleline(&mut self.until)
-                    .hint_text(texts.exception_until)
-                    .desired_width(140.0),
-            );
+            let field = TextEdit::singleline(&mut self.until).desired_width(140.0);
+            let until = named(ui, texts.exception_until, field);
             // Enter leaves a field and the terminal takes the keys again in the
             // same frame: it must not get this one.
             if reason.lost_focus() || until.lost_focus() {
@@ -90,6 +85,9 @@ impl Offer {
             let complete = !self.reason.trim().is_empty()
                 && date::is_date(&self.until)
                 && self.until >= date::date(date::now());
+            if ui.button(texts.cancel).clicked() {
+                answer = Answer::Dismissed;
+            }
             if ui
                 .add_enabled(complete, Button::new(texts.offer_add))
                 .clicked()
@@ -100,9 +98,6 @@ impl Offer {
                     until: self.until.clone(),
                     algorithms: self.algorithms.clone(),
                 });
-            }
-            if ui.button(texts.cancel).clicked() {
-                answer = Answer::Dismissed;
             }
         });
         answer

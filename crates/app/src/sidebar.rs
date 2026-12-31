@@ -410,7 +410,9 @@ impl Sidebar {
     /// Draw the list; returns what was asked to be opened.
     pub fn ui(&mut self, ui: &mut Ui, texts: &Texts) -> Option<(Target, String)> {
         let mut chosen = None;
-        let field = ui.add(TextEdit::singleline(&mut self.quick).hint_text(texts.quick_hint));
+        let quick = TextEdit::singleline(&mut self.quick).hint_text(texts.quick_hint);
+        let label = ui.label(texts.quick_connect);
+        let field = ui.add(quick).labelled_by(label.id);
         if std::mem::take(&mut self.focus_quick) {
             field.request_focus();
         }
@@ -448,7 +450,9 @@ impl Sidebar {
                 }
             }
         });
-        ui.add(TextEdit::singleline(&mut self.search).hint_text(texts.search_hosts));
+        let label = ui.label(texts.search_hosts);
+        ui.add(TextEdit::singleline(&mut self.search))
+            .labelled_by(label.id);
         ui.horizontal(|ui| {
             ui.label(texts.group_by);
             ui.selectable_value(&mut self.grouping, Grouping::Folder, texts.group_file);

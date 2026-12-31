@@ -179,9 +179,10 @@ fn export(storage: &mut Storage, log: &Path, texts: &Texts) -> String {
 
 fn settings(ui: &mut Ui, data: &mut Data, texts: &Texts) -> bool {
     let mut changed = false;
-    ui.label(texts.log_hosts);
+    let label = ui.label(texts.log_hosts);
     changed |= ui
         .add(TextEdit::singleline(&mut data.log_hosts).hint_text(texts.password_hosts_hint))
+        .labelled_by(label.id)
         .changed();
     let mut kept = days(data).get();
     ui.horizontal(|ui| {

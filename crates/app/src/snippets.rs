@@ -7,6 +7,7 @@ use crate::confirm::Removal;
 use crate::lang::Texts;
 use crate::shared_commands::SharedPanel;
 use crate::storage::{Data, Snippet};
+use crate::window::named;
 
 /// The names of the fields, each once, in order of appearance.
 pub fn fields(text: &str) -> Vec<&str> {
@@ -172,8 +173,16 @@ impl SnippetsWindow {
     }
 
     fn add(&mut self, ui: &mut Ui, data: &mut Data, texts: &Texts, outcome: &mut Outcome) {
-        ui.add(TextEdit::singleline(&mut self.new.name).hint_text(texts.command_name));
-        ui.add(TextEdit::multiline(&mut self.new.text).hint_text(texts.command_text));
+        named(
+            ui,
+            texts.command_name,
+            TextEdit::singleline(&mut self.new.name),
+        );
+        named(
+            ui,
+            texts.command_text,
+            TextEdit::multiline(&mut self.new.text),
+        );
         let complete = !self.new.name.trim().is_empty() && !self.new.text.trim().is_empty();
         if ui
             .add_enabled(complete, egui::Button::new(texts.add))

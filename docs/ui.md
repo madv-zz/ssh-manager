@@ -17,12 +17,15 @@ first, and then every place.
 
 - A field has a visible name in front of it, tied to it for screen readers.
 - Grey text inside a field is only an example of what to type, never the name:
-  it is gone as soon as one types. (Older fields are still being brought in
-  line.)
+  it is gone as soon as one types. The one exception is the line editor and the
+  send bar, which have their names beside them for screen readers.
 
 ## Questions
 
 - A question that removes or overwrites names what it is about. Removing
   something kept goes through `Removal` (`crates/app/src/confirm.rs`): **Delete**,
   then **Cancel** or **Really delete**.
-- **Cancel** comes first and Enter does not agree.
+- **Cancel** comes first and Enter does not agree. Only the file chooser has it
+  last.
+- **Escape** closes a tool window of its own, unless a field, a question or a
+  running transfer has it. It is never taken from the terminal.

@@ -14,6 +14,7 @@ use crate::host_keys::{self, Remembered, Stays};
 use crate::lang::{Texts, fill};
 use crate::resolve::Environment;
 use crate::storage::{Data, Exception, Storage, StoredKey, StoredPassword};
+use crate::window::named;
 
 /// Larger than any private key file.
 const MAX_KEY_FILE: u64 = 64 * 1024;
@@ -152,10 +153,8 @@ impl KeysWindow {
         Grid::new("keys").striped(true).show(ui, |ui| {
             for (index, key) in keys.iter_mut().enumerate() {
                 ui.label(&key.name).on_hover_text(&key.public);
-                let hosts = TextEdit::singleline(&mut key.hosts)
-                    .hint_text(texts.key_hosts_hint)
-                    .desired_width(180.0);
-                changed |= ui.add(hosts).changed();
+                let hosts = TextEdit::singleline(&mut key.hosts).desired_width(180.0);
+                changed |= named(ui, texts.key_hosts_hint, hosts).changed();
                 if ui.button(texts.copy_public).clicked() {
                     ui.ctx().copy_text(key.public.clone());
                 }
@@ -191,10 +190,8 @@ impl KeysWindow {
         ui.horizontal_wrapped(|ui| {
             self.choose_key
                 .field(ui, texts.key_path_hint, &mut self.path, Want::File, texts);
-            secret_field(
-                ui,
-                TextEdit::singleline(&mut self.passphrase).hint_text(texts.passphrase_hint),
-            );
+            let passphrase = ui.label(texts.passphrase_hint).id;
+            secret_field(ui, TextEdit::singleline(&mut self.passphrase)).labelled_by(passphrase);
             if ui.button(texts.import).clicked() {
                 made = Some(self.import(texts));
             }
@@ -267,10 +264,10 @@ impl KeysWindow {
                         ui.label(texts.forget_asks_again);
                     }
                     ui.horizontal(|ui| {
+                        cancel = ui.button(texts.cancel).clicked();
                         if ui.button(texts.forget_yes).clicked() {
                             remove = Some(entry.clone());
                         }
-                        cancel = ui.button(texts.cancel).clicked();
                     });
                 }
                 if cancel {
@@ -299,11 +296,12 @@ impl KeysWindow {
         }
         let mut changed = false;
         let new = &mut self.new_password;
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let field = |text| TextEdit::singleline(text).desired_width(140.0);
-            ui.add(field(&mut new.hosts).hint_text(texts.password_hosts_hint));
-            ui.add(field(&mut new.user).hint_text(texts.password_user_hint));
-            secret_field(ui, field(&mut new.password).hint_text(texts.password_title));
+            named(ui, texts.password_hosts_hint, field(&mut new.hosts));
+            named(ui, texts.password_user_hint, field(&mut new.user));
+            let label = ui.label(texts.password_title);
+            secret_field(ui, field(&mut new.password)).labelled_by(label.id);
             let complete = !new.hosts.trim().is_empty() && !new.password.is_empty();
             if ui
                 .add_enabled(complete, egui::Button::new(texts.add))
@@ -350,12 +348,11 @@ impl KeysWindow {
             });
         }
         let mut changed = false;
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let field = |text| TextEdit::singleline(text).desired_width(140.0);
-            ui.add(field(&mut new.hosts).hint_text(texts.password_hosts_hint))
-                .labelled_by(heading);
-            ui.add(field(&mut new.reason).hint_text(texts.exception_reason));
-            ui.add(field(&mut new.until).hint_text(texts.exception_until));
+            named(ui, texts.password_hosts_hint, field(&mut new.hosts)).labelled_by(heading);
+            named(ui, texts.exception_reason, field(&mut new.reason));
+            named(ui, texts.exception_until, field(&mut new.until));
             let complete = !new.hosts.trim().is_empty()
                 && !new.reason.trim().is_empty()
                 && date::is_date(&new.until)
@@ -387,13 +384,12 @@ impl KeysWindow {
             let field = TextEdit::singleline(&mut self.current).desired_width(200.0);
             secret_field(ui, field).labelled_by(label.id);
         });
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let field = |text| TextEdit::singleline(text).desired_width(140.0);
-            secret_field(ui, field(&mut self.master).hint_text(texts.password));
-            secret_field(
-                ui,
-                field(&mut self.master_again).hint_text(texts.password_again),
-            );
+            let label = ui.label(texts.password);
+            secret_field(ui, field(&mut self.master)).labelled_by(label.id);
+            let label = ui.label(texts.password_again);
+            secret_field(ui, field(&mut self.master_again)).labelled_by(label.id);
             if ui.button(texts.change_password).clicked() {
                 self.said = Some(if self.master != self.master_again {
                     texts.passwords_differ.to_owned()

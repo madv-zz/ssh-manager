@@ -804,7 +804,7 @@ fn a_vnc_exception_is_added_in_the_vault_apart_from_the_others() {
         .build_ui_state(|ui, w: &mut Workspace| w.ui(ui), workspace);
     harness.run();
     harness
-        .get_all_by_label("Exceptions for VNC passwords")
+        .get_all_by_label_contains("Exceptions for VNC passwords")
         .find(|node| node.accesskit_node().role() == Role::TextInput)
         .expect("hosts field")
         .focus();
