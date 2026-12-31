@@ -1,5 +1,6 @@
 //! The terminal behind a session: bytes in, a grid of styled cells out.
 
+mod history;
 mod keys;
 mod limit;
 mod palette;
@@ -11,8 +12,8 @@ use std::time::Instant;
 
 use alacritty_terminal::event::{Event, EventListener};
 use alacritty_terminal::grid::Dimensions;
-use alacritty_terminal::index::{Column, Point};
-use alacritty_terminal::term::cell::Flags;
+use alacritty_terminal::index::{Column, Line};
+use alacritty_terminal::term::cell::{Cell, Flags};
 use alacritty_terminal::term::{Config, Term, TermMode};
 use alacritty_terminal::vte::ansi::{CursorShape, Processor};
 
@@ -22,6 +23,13 @@ pub use select::{Selecting, paste_bytes};
 
 /// Most bytes of answers to one piece of output.
 const MAX_REPLIES: usize = 4096;
+
+/// Output handled before old lines are moved to the compact history.
+const STEP: usize = 256;
+
+/// Room in the grid for the lines of one step, so that none is lost before it
+/// has been moved. Memory is only used for what is in it.
+const GRID_HISTORY: usize = history::NATIVE + 10_000;
 
 /// Collects the answers the terminal owes the other side.
 #[derive(Clone, Default)]
@@ -82,13 +90,20 @@ pub struct Terminal {
     replies: Replies,
     theme: &'static Theme,
     scrollback: usize,
+    past: history::History,
+    /// Lines of history in the grid after the last step.
+    native: usize,
+    /// How many lines the view is above the newest output.
+    offset: usize,
+    selection: Option<select::Selected>,
+    alternate: bool,
 }
 
 impl Terminal {
     pub fn new(columns: usize, rows: usize, scrollback: usize) -> Self {
         let replies = Replies::default();
         let config = Config {
-            scrolling_history: scrollback,
+            scrolling_history: GRID_HISTORY,
             ..Config::default()
         };
         let size = clamp(columns, rows);
@@ -100,6 +115,11 @@ impl Terminal {
             replies,
             theme: &DARK,
             scrollback,
+            past: history::History::default(),
+            native: 0,
+            offset: 0,
+            selection: None,
+            alternate: false,
         }
     }
 
@@ -109,10 +129,7 @@ impl Terminal {
             return;
         }
         self.scrollback = lines;
-        self.term.set_options(Config {
-            scrolling_history: lines,
-            ..Config::default()
-        });
+        self.settle();
     }
 
     pub fn theme(&self) -> &'static Theme {
@@ -126,10 +143,29 @@ impl Terminal {
 
     /// Process output from the session. Returns what has to be sent back.
     pub fn feed(&mut self, bytes: &[u8]) -> Vec<u8> {
-        self.passed.clear();
-        let columns = self.term.columns();
-        self.limit.pass(bytes, columns, &mut self.passed);
-        self.parser.advance(&mut self.term, &self.passed);
+        let shown = self.selected_on_screen();
+        let mut rest = bytes;
+        while !rest.is_empty() {
+            self.passed.clear();
+            let columns = self.term.columns();
+            let (used, clear) = self.limit.pass(rest, columns, &mut self.passed);
+            rest = &rest[used..];
+            let passed = std::mem::take(&mut self.passed);
+            for step in passed.chunks(STEP) {
+                self.parser.advance(&mut self.term, step);
+                self.settle();
+            }
+            self.passed = passed;
+            // The other screen's own history is not the one stored here.
+            if let Some(clear) = clear
+                && (matches!(clear, limit::Clear::All) || !self.alternate_screen())
+            {
+                self.past.trim(0);
+                self.selection = None;
+                self.offset = 0;
+            }
+        }
+        self.drop_changed_selection(shown);
         std::mem::take(&mut self.replies.0.borrow_mut())
     }
 
@@ -141,11 +177,74 @@ impl Terminal {
             return Some(deadline);
         }
         self.parser.stop_sync(&mut self.term);
+        self.settle();
         None
     }
 
     pub fn resize(&mut self, columns: usize, rows: usize) {
-        self.term.resize(clamp(columns, rows));
+        let size = clamp(columns, rows);
+        if size.columns != self.columns() {
+            self.past.reflow(size.columns);
+            self.selection = None;
+        }
+        self.term.resize(size);
+        // A resize moves lines between the screen and the history.
+        if !self.alternate_screen() {
+            self.native = self.grid_history();
+        }
+        self.settle();
+    }
+
+    fn grid_history(&self) -> usize {
+        self.term.total_lines() - self.term.screen_lines()
+    }
+
+    /// Move old lines to the compact history and keep within the limit.
+    fn settle(&mut self) {
+        let alternate = self.alternate_screen();
+        if alternate != self.alternate {
+            self.alternate = alternate;
+            self.selection = None;
+            self.offset = 0;
+        }
+        // The other screen has no history; the main one waits.
+        if alternate {
+            return;
+        }
+        let history = self.grid_history();
+        // The view stays on the same lines while output arrives.
+        if self.offset > 0 {
+            self.offset += history.saturating_sub(self.native);
+        }
+        let keep = history::NATIVE.min(self.scrollback);
+        if history > keep {
+            let columns = self.columns();
+            for back in (keep + 1..=history).rev() {
+                let line = Line(-i32::try_from(back).unwrap_or(i32::MAX));
+                let row = &self.term.grid()[line];
+                let cells: Vec<Cell> = (0..columns).map(|c| row[Column(c)].clone()).collect();
+                self.past.push(&cells);
+            }
+            let grid = self.term.grid_mut();
+            grid.update_history(keep);
+            grid.update_history(GRID_HISTORY);
+        }
+        self.native = history.min(keep);
+        self.past.trim(self.scrollback - self.native);
+        self.offset = self.offset.min(self.history());
+    }
+
+    /// The cells of a line, counted from the oldest one there is.
+    fn cells(&self, index: usize) -> Vec<Cell> {
+        let stored = self.history() - self.grid_history();
+        if index < stored {
+            return self.past.cells(index, self.columns());
+        }
+        let line = i64::try_from(index).unwrap_or(0) - i64::try_from(self.history()).unwrap_or(0);
+        let row = &self.term.grid()[Line(i32::try_from(line).unwrap_or(0))];
+        (0..self.columns())
+            .map(|c| row[Column(c)].clone())
+            .collect()
     }
 
     pub fn columns(&self) -> usize {
@@ -158,7 +257,11 @@ impl Terminal {
 
     /// Lines that can be scrolled back to.
     pub fn history(&self) -> usize {
-        self.term.total_lines() - self.term.screen_lines()
+        if self.alternate_screen() {
+            0
+        } else {
+            self.past.len() + self.grid_history()
+        }
     }
 
     /// The cursor as (column, row), if it should be drawn.
@@ -192,23 +295,16 @@ impl Terminal {
 
     /// One row on screen as runs of equal style.
     pub fn runs(&self, row: usize) -> Vec<Run> {
-        let grid = self.term.grid();
         if row >= self.rows() {
             return Vec::new();
         }
-        let line = self.line_of(row);
-        let selection = self
-            .term
-            .selection
-            .as_ref()
-            .and_then(|s| s.to_range(&self.term));
+        let index = self.history() - self.offset + row;
+        let selected = self.selected_cells(index);
         let mut runs: Vec<Run> = Vec::new();
         // A run stops after a character that may not be exactly one column
         // wide in the font, so that what follows stays in its own column.
         let mut closed = true;
-        for column in 0..self.columns() {
-            let point = Point::new(line, Column(column));
-            let cell = &grid[point];
+        for (column, cell) in self.cells(index).iter().enumerate() {
             if cell.flags.contains(Flags::WIDE_CHAR_SPACER) {
                 if let Some(run) = runs.last_mut() {
                     run.width += 1;
@@ -224,7 +320,7 @@ impl Terminal {
                 cell.c
             };
             let simple = character.is_ascii();
-            let selected = selection.is_some_and(|range| range.contains(point));
+            let selected = selected.contains(&column);
             match runs.last_mut() {
                 Some(run)
                     if !closed

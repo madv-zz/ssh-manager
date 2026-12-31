@@ -34,8 +34,18 @@ enum State {
     Ignored,
 }
 
+/// A request to forget what has scrolled away.
+#[derive(Clone, Copy)]
+pub enum Clear {
+    /// The history of the screen in use.
+    History,
+    /// A full reset.
+    All,
+}
+
 #[derive(Default)]
 pub struct Limit {
+    clear: Option<Clear>,
     state: State,
     /// A character of several bytes, as far as it has arrived.
     part: Vec<u8>,
@@ -47,10 +57,21 @@ pub struct Limit {
 impl Limit {
     /// Append what may go on to the parser. `columns` is the most a
     /// character is repeated.
-    pub fn pass(&mut self, bytes: &[u8], columns: usize, out: &mut Vec<u8>) {
-        for &byte in bytes {
+    /// Stops after a sequence that clears, so that the caller can do the same
+    /// at that point. Returns how much of `bytes` was taken.
+    pub fn pass(
+        &mut self,
+        bytes: &[u8],
+        columns: usize,
+        out: &mut Vec<u8>,
+    ) -> (usize, Option<Clear>) {
+        for (at, &byte) in bytes.iter().enumerate() {
             self.byte(byte, columns, out);
+            if let Some(clear) = self.clear.take() {
+                return (at + 1, Some(clear));
+            }
         }
+        (bytes.len(), None)
     }
 
     fn byte(&mut self, byte: u8, columns: usize, out: &mut Vec<u8>) {
@@ -86,6 +107,9 @@ impl Limit {
                 _ => self.shown(),
             },
             State::Escape => {
+                if byte == b'c' {
+                    self.clear = Some(Clear::All);
+                }
                 self.state = match byte {
                     b'[' => State::Control {
                         number: 0,
@@ -118,7 +142,11 @@ impl Limit {
                 0x40..=0x7E => {
                     let repeat = byte == b'b' && *plain;
                     let times = usize::from((*number).max(1));
+                    let history = byte == b'J' && *plain && *number == 3;
                     self.state = State::Text;
+                    if history {
+                        self.clear = Some(Clear::History);
+                    }
                     if repeat && (self.mark_last || times > columns) {
                         out.push(CANCEL);
                         if !self.mark_last {

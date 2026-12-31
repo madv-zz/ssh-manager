@@ -173,3 +173,18 @@ scrolls, above the limit of 20 ms. Holding back the repaint after output by
 8 or 20 ms was tried and gave no gain (34 ms, 87 ms of processor time per
 key both times), so it was not kept. The time goes into drawing the changed
 pixels in the software renderer.
+
+## Compact history (issue #360)
+
+A line of the terminal grid has the full width at 24 bytes a cell. Only the
+newest 200 lines of history now stay there; older ones are kept as text with
+style runs, and are broken again when the width changes. Five sessions with the
+default scrollback full, two cores:
+
+| Screen | before | after |
+|---|---|---|
+| 1366x768 | 188 MB | 75 MB |
+| 1920x1080 | 288 MB | 109 MB |
+
+The limit of 100 MB is met at 1366x768 and missed by 9 MB at 1920x1080. Time
+from key to glyph did not change.
