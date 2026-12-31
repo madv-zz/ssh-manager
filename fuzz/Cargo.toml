@@ -17,6 +17,8 @@ hostlist = { path = "../crates/hostlist" }
 console = { path = "../crates/console" }
 sync = { path = "../crates/sync" }
 import = { path = "../crates/import" }
+linesender = { path = "../crates/linesender" }
+highlight = { path = "../crates/highlight" }
 # Without `tunnel`, which would pull in the FIPS module.
 vnc = { path = "../crates/vnc", default-features = false }
 tokio = { version = "1", default-features = false, features = ["rt", "io-util", "time"] }
@@ -89,5 +91,23 @@ doc = false
 [[bin]]
 name = "vnc"
 path = "fuzz_targets/vnc.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "import_hostkeys"
+path = "fuzz_targets/import_hostkeys.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "linesender"
+path = "fuzz_targets/linesender.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "highlight"
+path = "fuzz_targets/highlight.rs"
 test = false
 doc = false

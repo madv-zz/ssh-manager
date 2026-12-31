@@ -700,9 +700,11 @@ dependencies = [
  "aws-lc-rs",
  "base64ct",
  "console",
+ "highlight",
  "hostlist",
  "import",
  "libfuzzer-sys",
+ "linesender",
  "russh",
  "sync",
  "termscreen",
@@ -768,6 +770,14 @@ name = "hex-literal"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e712f64ec3850b98572bffac52e2c6f282b29fe6c5fa6d42334b30be438d95c1"
+
+[[package]]
+name = "highlight"
+version = "0.0.1"
+dependencies = [
+ "linesender",
+ "regex",
+]
 
 [[package]]
 name = "hkdf"
@@ -883,6 +893,10 @@ dependencies = [
  "arbitrary",
  "cc",
 ]
+
+[[package]]
+name = "linesender"
+version = "0.0.1"
 
 [[package]]
 name = "linux-raw-sys"
@@ -1288,6 +1302,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ed2bf2547551a7053d6fdfafda3f938979645c44812fbfcda098faae3f1a362d"
 dependencies = [
  "bitflags",
+]
+
+[[package]]
+name = "regex"
+version = "1.13.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9807af0e638c12e753aa1b4e601791bf2a8f71274023c8bbeec12fc149950857"
+dependencies = [
+ "aho-corasick",
+ "memchr",
+ "regex-automata",
+ "regex-syntax",
 ]
 
 [[package]]
@@ -1808,6 +1834,7 @@ name = "termscreen"
 version = "0.0.1"
 dependencies = [
  "alacritty_terminal",
+ "unicode-width",
 ]
 
 [[package]]
