@@ -5,6 +5,12 @@ use std::net::TcpListener;
 use std::sync::mpsc;
 use std::time::Duration;
 
+fn connected_at() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos())
+}
+
 #[test]
 fn a_stopped_fetch_closes_its_connection() {
     // A server that takes the connection and then says nothing.
@@ -19,11 +25,13 @@ fn a_stopped_fetch_closes_its_connection() {
         while peer.read(&mut sink).is_ok_and(|n| n > 0) {}
         let _ = gone.send(());
     });
+    // Made for this run: none in the repository.
+    let password = format!("{}-{}", std::process::id(), connected_at());
     let stop = netbox::Stop::default();
     let held = stop.clone();
     let (answer, result) = mpsc::channel();
     std::thread::spawn(move || {
-        let _ = answer.send(netbox::get_file(&address, Some("ann"), "word", &held));
+        let _ = answer.send(netbox::get_file(&address, Some("ann"), &password, &held));
     });
     connected
         .recv_timeout(Duration::from_secs(20))
