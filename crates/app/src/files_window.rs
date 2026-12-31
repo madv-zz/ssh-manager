@@ -520,7 +520,12 @@ impl FilesWindow {
     }
 
     fn ask(&mut self, ui: &Ui, host: &str, production: bool, texts: &Texts) {
-        let escape = ui.input(|i| i.key_pressed(Key::Escape));
+        // A transfer under way is not given up by Escape.
+        let escape = if self.questions.is_empty() && self.running.is_empty() {
+            false
+        } else {
+            ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape))
+        };
         if let Some(question) = self.questions.pop_front() {
             let (title, what, path, yes) = match &question {
                 Question::Delete(removal) => (

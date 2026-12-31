@@ -1,6 +1,6 @@
 //! The one question before something kept is removed (`docs/ui.md`).
 
-use egui::{Key, Ui};
+use egui::{Key, Modifiers, Ui};
 
 use crate::lang::{Texts, fill};
 use crate::window::dialog;
@@ -23,7 +23,9 @@ impl<K: Copy> Removal<K> {
     /// had, to check that it is still the same one.
     pub(crate) fn confirm(&mut self, ui: &Ui, texts: &Texts) -> Option<(K, String)> {
         let (_, name) = self.0.as_ref()?;
-        let mut answer = ui.input(|i| i.key_pressed(Key::Escape)).then_some(false);
+        let mut answer = ui
+            .input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
+            .then_some(false);
         dialog(ui, texts.delete, |ui| {
             ui.label(fill(texts.delete_ask, &[name]));
             ui.horizontal(|ui| {

@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use egui::{Button, Key, Label, Response, RichText, ScrollArea, TextEdit, Ui};
+use egui::{Button, Key, Label, Modifiers, Response, RichText, ScrollArea, TextEdit, Ui};
 
 use crate::date::date;
 use crate::files_window::entry;
@@ -127,7 +127,7 @@ impl Picker {
     pub fn show(mut self, ui: &Ui, texts: &Texts) -> Picked {
         let mut go = None;
         let mut chosen = None;
-        let mut cancel = ui.input(|i| i.key_pressed(Key::Escape));
+        let mut cancel = ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
         let mut hidden = self.hidden;
         let title = if self.want == Want::File || self.want == Want::Either {
             texts.choose_file_title

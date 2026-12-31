@@ -1,7 +1,7 @@
 //! The tunnels of a tab: what the configuration offers, what runs, and the
 //! questions before anything is opened to others.
 
-use egui::{Id, Key, RichText, ScrollArea, Ui, Window};
+use egui::{Id, Key, Modifiers, RichText, ScrollArea, Ui, Window};
 use ssh::forward::{Failure, Forward, SpecError, State};
 
 use crate::lang::{Texts, fill};
@@ -146,7 +146,9 @@ impl Tunnels {
     }
 
     fn ask(&mut self, ui: &Ui, question: Question, texts: &Texts) {
-        let mut decision = ui.input(|i| i.key_pressed(Key::Escape)).then_some(false);
+        let mut decision = ui
+            .input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
+            .then_some(false);
         let (title, lines, yes) = match question {
             Question::Exposed(index) => {
                 let forward = self

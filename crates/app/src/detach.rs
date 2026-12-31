@@ -140,6 +140,11 @@ pub(crate) fn show(
         }
         title.clone_into(&mut child.title);
         let input = child.input.take();
+        // Escape closes the window, unless a field or a list has it first. The
+        // terminal is in the main window and never sees this.
+        let idle = context.memory(|memory| memory.focused().is_none())
+            && !egui::Popup::is_any_open(context);
+        let mut escaped = false;
         let mut contents = Some(contents);
         let mut output = context.run_ui(input, |ui| {
             egui::CentralPanel::default().show_inside(ui, |ui| {
@@ -149,7 +154,14 @@ pub(crate) fn show(
                     }
                 });
             });
+            // A question in the window has taken it by now.
+            escaped |=
+                idle && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         });
+        if escaped {
+            child.close = true;
+            parent.request_repaint();
+        }
         // A picture that was not painted yet may not be lost.
         if let Some(mut earlier) = child.output.take() {
             earlier.textures_delta.append(output.textures_delta);
