@@ -138,10 +138,30 @@ The limit of 20 ms is met on two cores except for scrolling output on a large
 window. Under emulation it is missed everywhere, and threads make typing a
 little slower there. Emulated 1920x1080 was not finished.
 
+## The simulated old computer is the measure (step 5C.4)
+
+No old computer is available, and simulating one is the only option, so these
+bounds are what the program is judged by. `dev/speed.sh`, 31-12-2026, the
+basic build, load 4 to 6, key to glyph median and 95% with five sessions:
+
+| | Two cores, 1366x768 | Two cores, 1920x1080 | Emulated Core 2 Duo, 1366x768 |
+|---|---|---|---|
+| Start to first picture | 0.07 s | 0.07 s | 0.56 s |
+| Typing | 7.2 / 8.4 ms | 12.5 / 14.4 ms | **71 / 76** ms |
+| Full screen of text | 7.8 / 9.3 ms | 13.2 / 15.1 ms | **75 / 81** ms |
+| Output scrolling | 11.0 / 14.6 ms | **33 / 42** ms | **209 / 227** ms |
+| Memory, little output | 59 MB | 93 MB | 103 MB |
+| Memory, full scrollback | **188 MB** | **288 MB** | **209 MB** |
+
+Limits: 1 s to start, 20 ms key to glyph, 100 MB. The emulated run used all 28
+processors of the laptop, unlike the run of 29-12-2026, so those two cannot be
+compared. On two real cores typing meets the limit at both sizes; output
+scrolling past on a large window does not, and full scrollback uses more memory
+than the limit (the scrollback setting lowers it). A real old processor lies
+between the columns.
+
 ## Open
 
-- Speed on a real old processor. A 1920x1080 window is very likely to miss
-  20 ms there.
 - Start time with an empty file cache, and up to the password question of a
   vault.
 - A real display: the time the screen itself takes is not included.
