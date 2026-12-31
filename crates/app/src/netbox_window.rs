@@ -13,7 +13,7 @@ use crate::gate::secret_field;
 use crate::lang::{Texts, fill};
 use crate::netbox_select::Fetched;
 use crate::netbox_select_ui;
-use crate::netbox_source::{self, Failure, Token};
+use crate::netbox_source::{self, Failure, NetboxData, Token};
 use crate::review::{Review, Verdict, host_items};
 use crate::storage::Data;
 
@@ -54,9 +54,9 @@ struct Looking {
 }
 
 impl Looking {
-    fn new(fetched: Fetched, data: &Data, texts: &Texts) -> Option<Self> {
-        let mut state = data.netbox.accepted()?;
-        let changes = state.review(&fetched.selected(&data.netbox.selection)?);
+    fn new(fetched: Fetched, source: &NetboxData, texts: &Texts) -> Option<Self> {
+        let mut state = source.accepted()?;
+        let changes = state.review(&fetched.selected(&source.selection)?);
         let review = Review::new(host_items(&changes, texts), texts);
         Some(Self {
             fetched,
@@ -70,7 +70,10 @@ impl Looking {
 #[derive(Default)]
 pub struct NetboxWindow {
     pub open: bool,
+    /// The server on screen; one past the last is a new one.
+    selected: usize,
     address: String,
+    group_name: String,
     ca_file: String,
     token: String,
     choose_ca: Chooser,
@@ -97,10 +100,17 @@ impl NetboxWindow {
 
     /// Returns true when the vault content changed.
     pub fn show(&mut self, ui: &Ui, data: &mut Data, texts: &Texts) -> bool {
+        // An empty one to fill in; it goes again below when it was not saved.
+        self.selected = self.selected.min(data.netboxes.len());
+        if self.selected == data.netboxes.len() {
+            data.netboxes.push(NetboxData::default());
+        }
         if !self.loaded {
             self.loaded = true;
-            self.address.clone_from(&data.netbox.address);
-            self.ca_file.clone_from(&data.netbox.ca_file);
+            let source = &data.netboxes[self.selected];
+            self.address.clone_from(&source.address);
+            self.group_name.clone_from(&source.folder);
+            self.ca_file.clone_from(&source.ca_file);
         }
         let mut changed = self.receive(data, texts);
         let mut open = self.open;
@@ -117,11 +127,48 @@ impl NetboxWindow {
             |ui| changed |= self.contents(ui, data, texts),
         );
         self.open = open;
+        data.netboxes.retain(|source| !source.address.is_empty());
         if !open {
             // Also forgets what was typed.
             *self = Self::default();
         }
         changed
+    }
+
+    /// Which server to look at. What was typed or fetched for the one on
+    /// screen is dropped.
+    fn choose(&mut self, ui: &mut Ui, data: &Data, texts: &Texts) {
+        let saved = data.netboxes.iter().filter(|s| !s.address.is_empty());
+        let count = saved.clone().count();
+        if count == 0 {
+            return;
+        }
+        let mut chosen = None;
+        ui.horizontal_wrapped(|ui| {
+            for (at, source) in saved.enumerate() {
+                let name = if source.folder.is_empty() {
+                    &source.address
+                } else {
+                    &source.folder
+                };
+                if ui.selectable_label(at == self.selected, name).clicked() && at != self.selected {
+                    chosen = Some(at);
+                }
+            }
+            if ui
+                .selectable_label(self.selected == count, texts.netbox_add)
+                .clicked()
+                && self.selected != count
+            {
+                chosen = Some(count);
+            }
+        });
+        if let Some(selected) = chosen {
+            let open = self.open;
+            *self = Self::default();
+            self.open = open;
+            self.selected = selected;
+        }
     }
 
     fn receive(&mut self, data: &mut Data, texts: &Texts) -> bool {
@@ -140,13 +187,14 @@ impl NetboxWindow {
                 false
             }
             Ok(inventory) => {
-                let Some(looking) = Looking::new(Fetched::new(inventory), data, texts) else {
+                let source = &data.netboxes[self.selected];
+                let Some(looking) = Looking::new(Fetched::new(inventory), source, texts) else {
                     self.step = Step::Idle;
                     return false;
                 };
                 data.note("NetBox fetched");
                 // Reviewing forgets rejections that no longer apply.
-                keep(data, &looking.state);
+                keep(&mut data.netboxes[self.selected], &looking.state);
                 self.step = Step::Looking(Box::new(looking));
                 true
             }
@@ -156,10 +204,21 @@ impl NetboxWindow {
     fn contents(&mut self, ui: &mut Ui, data: &mut Data, texts: &Texts) -> bool {
         let mut changed = false;
         ui.label(texts.netbox_explain);
+        self.choose(ui, data, texts);
+        // Just chosen: its fields are filled in the next frame.
+        if !self.loaded || self.selected >= data.netboxes.len() {
+            ui.ctx().request_repaint();
+            return false;
+        }
+        let at = self.selected;
         let busy = self.fetching();
         egui::Grid::new("netbox").num_columns(2).show(ui, |ui| {
             let label = ui.label(texts.netbox_address);
             ui.add(TextEdit::singleline(&mut self.address).hint_text("https://netbox.example.com"))
+                .labelled_by(label.id);
+            ui.end_row();
+            let label = ui.label(texts.netbox_folder);
+            ui.add(TextEdit::singleline(&mut self.group_name).hint_text("netbox"))
                 .labelled_by(label.id);
             ui.end_row();
             let label = ui.label(texts.netbox_token);
@@ -167,7 +226,7 @@ impl NetboxWindow {
             if self.token.capacity() < MAX_TOKEN * 4 {
                 self.token.reserve_exact(MAX_TOKEN * 4 - self.token.len());
             }
-            let hint = if data.netbox.token.0.is_empty() {
+            let hint = if data.netboxes[self.selected].token.0.is_empty() {
                 ""
             } else {
                 texts.netbox_token_stored
@@ -182,7 +241,7 @@ impl NetboxWindow {
             self.choose_ca
                 .field(ui, texts.netbox_ca, &mut self.ca_file, Want::File, texts);
         });
-        let readable = data.netbox.accepted().is_some();
+        let readable = data.netboxes[self.selected].accepted().is_some();
         ui.horizontal(|ui| {
             let complete = !self.address.trim().is_empty();
             if ui
@@ -191,24 +250,28 @@ impl NetboxWindow {
             {
                 changed |= self.save(data);
             }
-            let saved = self.address.trim() == data.netbox.address
-                && self.ca_file.trim() == data.netbox.ca_file
+            let saved = self.address.trim() == data.netboxes[self.selected].address
+                && self.group_name.trim() == data.netboxes[at].folder
+                && self.ca_file.trim() == data.netboxes[self.selected].ca_file
                 && self.token.is_empty();
-            let ready = !busy && saved && readable && !data.netbox.token.0.is_empty();
+            let ready =
+                !busy && saved && readable && !data.netboxes[self.selected].token.0.is_empty();
             if ui
                 .add_enabled(ready, egui::Button::new(texts.netbox_fetch))
                 .clicked()
             {
                 self.fetch(ui, data);
             }
-            let set_up = !data.netbox.address.is_empty();
+            let set_up = !data.netboxes[self.selected].address.is_empty();
             if ui
                 .add_enabled(!busy && set_up, egui::Button::new(texts.netbox_forget))
                 .clicked()
             {
-                data.netbox = Default::default();
+                // Without an address it is removed when the frame ends.
+                data.netboxes[at] = NetboxData::default();
                 data.note("NetBox forgotten");
                 self.address.clear();
+                self.group_name.clear();
                 self.ca_file.clear();
                 self.token.zeroize();
                 self.token_dropped = false;
@@ -225,12 +288,15 @@ impl NetboxWindow {
         ui.separator();
         ui.label(fill(
             texts.netbox_accepted,
-            &[&data.netbox.hosts().len().to_string()],
+            &[&data.netboxes[self.selected].hosts().len().to_string()],
         ));
         let mut verdicts = None;
         let mut selection_changed = false;
-        if !matches!(self.step, Step::Looking(_)) && !data.netbox.selection.is_empty() {
-            changed |= netbox_select_ui::stored(ui, &mut data.netbox.selection, texts);
+        if !matches!(self.step, Step::Looking(_))
+            && !data.netboxes[self.selected].selection.is_empty()
+        {
+            changed |=
+                netbox_select_ui::stored(ui, &mut data.netboxes[self.selected].selection, texts);
         }
         match &mut self.step {
             Step::Idle => {}
@@ -245,9 +311,12 @@ impl NetboxWindow {
                 if skipped > 0 {
                     ui.weak(fill(texts.netbox_skipped, &[&skipped.to_string()]));
                 }
-                let shown =
-                    self.panel
-                        .show(ui, &mut data.netbox.selection, &looking.fetched, texts);
+                let shown = self.panel.show(
+                    ui,
+                    &mut data.netboxes[self.selected].selection,
+                    &looking.fetched,
+                    texts,
+                );
                 selection_changed = shown.changed;
                 changed |= shown.store;
                 let outside = looking.fetched.outside(&looking.changes);
@@ -268,8 +337,9 @@ impl NetboxWindow {
 
     /// The same fetch with another selection; nothing is read again.
     fn look_again(&mut self, data: &Data, texts: &Texts) {
+        let source = &data.netboxes[self.selected];
         self.step = match std::mem::take(&mut self.step) {
-            Step::Looking(looking) => Looking::new(looking.fetched, data, texts)
+            Step::Looking(looking) => Looking::new(looking.fetched, source, texts)
                 .map_or(Step::Idle, |looking| Step::Looking(Box::new(looking))),
             other => other,
         };
@@ -279,19 +349,22 @@ impl NetboxWindow {
     /// not get it.
     fn save(&mut self, data: &mut Data) -> bool {
         let address = self.address.trim().to_owned();
-        let moved = address != data.netbox.address;
+        let moved = address != data.netboxes[self.selected].address;
         self.token_dropped = false;
         if !self.token.is_empty() {
             // Moved, not copied; the old one is wiped when dropped.
-            data.netbox.token = Token(std::mem::take(&mut self.token));
-        } else if moved && !data.netbox.token.0.is_empty() {
-            data.netbox.token = Token::default();
+            data.netboxes[self.selected].token = Token(std::mem::take(&mut self.token));
+        } else if moved && !data.netboxes[self.selected].token.0.is_empty() {
+            data.netboxes[self.selected].token = Token::default();
             self.token_dropped = true;
         }
-        data.netbox.address = address;
-        data.netbox.ca_file = self.ca_file.trim().to_owned();
-        self.address.clone_from(&data.netbox.address);
-        self.ca_file.clone_from(&data.netbox.ca_file);
+        data.netboxes[self.selected].address = address;
+        data.netboxes[self.selected].folder = self.group_name.trim().to_owned();
+        data.netboxes[self.selected].ca_file = self.ca_file.trim().to_owned();
+        self.address
+            .clone_from(&data.netboxes[self.selected].address);
+        self.ca_file
+            .clone_from(&data.netboxes[self.selected].ca_file);
         self.step = Step::Idle;
         data.note("NetBox settings saved");
         true
@@ -299,14 +372,14 @@ impl NetboxWindow {
 
     fn fetch(&mut self, ui: &Ui, data: &Data) {
         let stop = netbox::Stop::default();
-        let client = match netbox_source::client(&data.netbox) {
+        let client = match netbox_source::client(&data.netboxes[self.selected]) {
             Ok(client) => client.stopped_by(stop.clone()),
             Err(failure) => {
                 self.step = Step::Failed(failure);
                 return;
             }
         };
-        let ca_file = data.netbox.ca_file.clone();
+        let ca_file = data.netboxes[self.selected].ca_file.clone();
         let (answer, result) = channel();
         let context = ui.ctx().clone();
         let started = std::thread::Builder::new()
@@ -352,7 +425,7 @@ impl NetboxWindow {
             }
             decided[verdict.index] = true;
         }
-        if !keep(data, &state) {
+        if !keep(&mut data.netboxes[self.selected], &state) {
             self.step = Step::Failed(Failure::NetBox(Error::TooLarge));
             return false;
         }
@@ -368,11 +441,11 @@ impl NetboxWindow {
 }
 
 /// False when it is too large to store; what was stored then stays.
-fn keep(data: &mut Data, state: &State) -> bool {
+fn keep(source: &mut NetboxData, state: &State) -> bool {
     let text = state.to_toml();
     let fits = text.is_ok();
     if let Ok(text) = text {
-        data.netbox.state = text;
+        source.state = text;
     }
     fits
 }

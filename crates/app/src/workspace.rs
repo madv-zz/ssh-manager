@@ -680,7 +680,8 @@ impl Workspace {
             && self.netbox.open
             && self.netbox.show(ui, &mut storage.data, texts)
         {
-            self.sidebar.set_netbox(&storage.data.netbox.hosts());
+            self.sidebar
+                .set_netbox(&crate::netbox_source::listed(&storage.data.netboxes));
             self.dirty = true;
         }
     }
@@ -928,7 +929,8 @@ impl Workspace {
             self.sidebar.favourites.clone_from(&storage.data.favourites);
             self.sidebar.recent.clone_from(&storage.data.recent);
             self.sidebar.set_imported(&storage.data.imported);
-            self.sidebar.set_netbox(&storage.data.netbox.hosts());
+            self.sidebar
+                .set_netbox(&crate::netbox_source::listed(&storage.data.netboxes));
             self.sidebar.set_shared(&storage.data.shared);
             let mut storage = *storage;
             storage.data.note("vault opened");

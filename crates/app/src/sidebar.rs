@@ -300,10 +300,14 @@ impl Sidebar {
     }
 
     /// The same for the accepted NetBox hosts.
-    pub fn set_netbox(&mut self, hosts: &[sync::Host]) {
+    pub fn set_netbox(&mut self, sources: &[(&str, Vec<sync::Host>)]) {
         let count = self.configured().len();
-        self.netbox = netbox_tree::entries(hosts);
-        self.made_by = netbox_tree::devices(hosts);
+        self.netbox.clear();
+        self.made_by.clear();
+        for (folder, hosts) in sources {
+            self.netbox.extend(netbox_tree::entries(hosts, folder));
+            self.made_by.extend(netbox_tree::devices(hosts));
+        }
         self.rebuild(count);
     }
 

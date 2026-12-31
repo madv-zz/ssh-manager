@@ -365,8 +365,10 @@ texts! {
     netbox_token_stored: "stored; type to replace", "opgeslagen; typ om te vervangen";
     netbox_ca: "Extra CA file (optional)", "Extra CA-bestand (optioneel)";
     netbox_save: "Save", "Opslaan";
+    netbox_folder: "Folder in the host list", "Map in de hostlijst";
+    netbox_add: "Another NetBox", "Nog een NetBox";
     netbox_fetch: "Fetch", "Ophalen";
-    netbox_forget: "Forget NetBox and its hosts", "NetBox en zijn hosts vergeten";
+    netbox_forget: "Forget this NetBox and its hosts", "Deze NetBox en zijn hosts vergeten";
     netbox_token_again: "The address changed, so the token was removed. Enter a token for this address.", "Het adres is gewijzigd, dus het token is verwijderd. Voer een token voor dit adres in.";
     netbox_unreadable: "The stored NetBox list cannot be read.", "De opgeslagen NetBox-lijst kan niet worden gelezen.";
     netbox_accepted: "Accepted hosts: {}. These also work without a network.", "Geaccepteerde hosts: {}. Die werken ook zonder netwerk.";

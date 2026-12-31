@@ -219,8 +219,11 @@ pub struct Data {
     pub imported: Vec<SavedHost>,
     /// What was accepted and rejected of each shared list.
     pub shared: Vec<SharedList>,
-    /// NetBox: address, token and the accepted list.
-    pub netbox: NetboxData,
+    /// Per NetBox server: address, token, folder and the accepted list.
+    pub netboxes: Vec<NetboxData>,
+    /// The one server of an older vault; moved to `netboxes` when opened.
+    #[serde(rename = "netbox", skip_serializing)]
+    pub single_netbox: Option<NetboxData>,
     /// The accepted commands of a shared file.
     pub shared_commands: SharedCommands,
     /// The open tabs and panes, restored without connecting.
@@ -256,6 +259,15 @@ impl std::fmt::Debug for SharedList {
 }
 
 impl Data {
+    /// Bring what an older version stored to its present place.
+    fn upgrade(&mut self) {
+        if let Some(netbox) = self.single_netbox.take()
+            && !netbox.address.is_empty()
+        {
+            self.netboxes.insert(0, netbox);
+        }
+    }
+
     /// Add a line to the audit log.
     pub fn note(&mut self, what: impl Into<String>) {
         // One entry is one line in the export.
@@ -420,7 +432,8 @@ impl Storage {
         )?;
         let text = std::str::from_utf8(&content).map_err(|_| Error::Content)?;
         // The error of the parser would quote the content.
-        let data = toml::from_str(text).map_err(|_| Error::Content)?;
+        let mut data: Data = toml::from_str(text).map_err(|_| Error::Content)?;
+        data.upgrade();
         Ok(Self {
             directory: directory.to_owned(),
             vault,
@@ -558,5 +571,23 @@ impl Storage {
         let appearance = toml::to_string(&Appearance::of(prefs)).map_err(|_| Error::Content)?;
         fs::write(self.directory.join(APPEARANCE), appearance)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod upgrade_tests {
+    use super::*;
+
+    #[test]
+    fn the_one_netbox_of_an_older_vault_is_kept() {
+        let old = "[netbox]\naddress = \"https://netbox.example.com\"\n";
+        let mut data: Data = toml::from_str(old).expect("reads");
+        data.upgrade();
+        assert_eq!(data.netboxes.len(), 1);
+        assert_eq!(data.netboxes[0].address, "https://netbox.example.com");
+        let written = toml::to_string(&data).expect("writes");
+        let again: Data = toml::from_str(&written).expect("reads");
+        assert!(again.single_netbox.is_none());
+        assert_eq!(again.netboxes.len(), 1);
     }
 }

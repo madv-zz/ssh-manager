@@ -488,6 +488,11 @@ lijst. Devices en virtuele machines met een primair IP-adres worden aangeboden.
 NetBox wordt alleen gelezen, alleen als je erom vraagt. Geaccepteerde hosts werken
 ook zonder netwerk.
 
+Met **Nog een NetBox** koppel je nog een server, elk met een eigen adres, token,
+selectie en geaccepteerde lijst. **Map in de hostlijst** bepaalt waar zijn hosts
+staan; leeg is dat `netbox`. Klik bovenin het venster op een server om die te
+wijzigen of te vergeten.
+
 ### Kiezen wat wordt geïmporteerd
 
 Na **Ophalen** zegt het venster hoeveel hosts geselecteerd zijn. Open

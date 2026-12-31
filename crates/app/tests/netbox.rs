@@ -161,6 +161,27 @@ fn set_up(harness: &mut Harness<'_, Workspace>, dir: &Dir, fake: &Fake, token: &
     click(harness, "Save");
 }
 
+fn set_up_more(
+    harness: &mut Harness<'_, Workspace>,
+    dir: &Dir,
+    fake: &Fake,
+    token: &str,
+    folder: &str,
+) {
+    // Each fake has a CA of its own.
+    let ca = dir.0.join(format!("{folder}.pem"));
+    fs::write(&ca, &fake.ca).expect("ca");
+    type_into(harness, "Folder in the host list", folder);
+    type_into(harness, "Address", &fake.address);
+    type_into(harness, "API token", token);
+    type_into(
+        harness,
+        "Extra CA file (optional)",
+        ca.to_str().expect("path"),
+    );
+    click(harness, "Save");
+}
+
 fn fetch(harness: &mut Harness<'_, Workspace>) {
     harness.get_by_label("Fetch").click();
     harness.step();
@@ -213,7 +234,7 @@ fn shows_every_change_first_and_keeps_the_accepted_list_offline() {
     set_up(&mut harness, &dir, &fake, &token);
     // Saving connects to nothing.
     assert!(fake.requests.lock().expect("requests").is_empty());
-    assert_eq!(storage(&harness).data.netbox.token.0, token);
+    assert_eq!(storage(&harness).data.netboxes[0].token.0, token);
     let data = dir.0.join("data");
     let holds = |bytes: &[u8]| bytes.windows(token.len()).any(|w| w == token.as_bytes());
     assert!(!holds(&on_disk(&data)));
@@ -297,13 +318,45 @@ fn a_token_stays_with_the_address_it_was_given_for() {
     harness.get_by_label(
         "The address changed, so the token was removed. Enter a token for this address.",
     );
-    assert!(storage(&harness).data.netbox.token.0.is_empty());
+    assert!(storage(&harness).data.netboxes[0].token.0.is_empty());
     click(&mut harness, "Fetch");
     assert!(fake.requests.lock().expect("requests").is_empty());
     assert!(other.requests.lock().expect("requests").is_empty());
 
-    click(&mut harness, "Forget NetBox and its hosts");
-    assert!(storage(&harness).data.netbox.address.is_empty());
+    click(&mut harness, "Forget this NetBox and its hosts");
+    assert!(storage(&harness).data.netboxes.is_empty());
+}
+
+#[test]
+fn two_netboxes_each_have_their_own_folder() {
+    let devices: Devices = Devices::default();
+    *devices.lock().expect("devices") = vec![device(1, "sw1", "192.0.2.1")];
+    let first = netbox(&devices);
+    let second = netbox(&devices);
+    let (dir, _password, mut harness, _opened) = start("two");
+    let token = token();
+    set_up(&mut harness, &dir, &first, &token);
+    fetch(&mut harness);
+    click(&mut harness, "Accept all without warnings (1)");
+    click(&mut harness, "Apply: 1 accepted, 0 rejected");
+
+    click(&mut harness, "Another NetBox");
+    set_up_more(&mut harness, &dir, &second, &token, "lab");
+    fetch(&mut harness);
+    click(&mut harness, "Accept all without warnings (1)");
+    click(&mut harness, "Apply: 1 accepted, 0 rejected");
+
+    let folders: Vec<String> = harness
+        .state()
+        .sidebar
+        .hosts
+        .iter()
+        .map(|h| h.folder.clone())
+        .collect();
+    assert_eq!(folders, ["netbox", "lab"]);
+    let sources = &storage(&harness).data.netboxes;
+    assert_eq!(sources.len(), 2);
+    assert_eq!(sources[1].folder, "lab");
 }
 
 #[test]
@@ -369,7 +422,7 @@ fn a_selection_needs_no_new_fetch_and_is_kept() {
     harness.get_by_label("2 of 3 hosts are selected.");
     assert!(harness.query_by_label_contains("ex.def.sw1").is_none());
     assert!(listed(&harness).is_empty());
-    let kept = &storage(&harness).data.netbox.selection;
+    let kept = &storage(&harness).data.netboxes[0].selection;
     assert!(kept.include.site_group.contains("Cabinet"));
     click(&mut harness, "Accept all without warnings (2)");
     click(&mut harness, "Apply: 2 accepted, 0 rejected");
@@ -402,7 +455,7 @@ fn a_selection_needs_no_new_fetch_and_is_kept() {
     harness.state_mut().lock();
     harness.run();
     unlock(&mut harness, &password);
-    let kept = &storage(&harness).data.netbox.selection;
+    let kept = &storage(&harness).data.netboxes[0].selection;
     assert_eq!(kept.device_names, "*core*");
     assert!(kept.include.site_group.contains("Cabinet"));
 

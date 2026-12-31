@@ -45,15 +45,16 @@ pub fn site_labels<'a>(hosts: impl IntoIterator<Item = &'a Host>) -> BTreeMap<&'
 }
 
 /// The hosts as the list shows them, with where a click on each goes.
-pub fn entries(hosts: &[Host]) -> Vec<(HostEntry, Target)> {
+pub fn entries(hosts: &[Host], folder: &str) -> Vec<(HostEntry, Target)> {
     let labels = site_labels(hosts);
     hosts
         .iter()
         .map(|host| {
             let (mut entry, target) = netbox_source::entry(host);
-            if let Some(group) = &host.site_group {
-                entry.folder = format!("netbox / {group}");
-            }
+            entry.folder = match &host.site_group {
+                Some(group) => format!("{folder} / {group}"),
+                None => folder.to_owned(),
+            };
             if let Some(label) = host.site.as_deref().and_then(|s| labels.get(s)) {
                 entry.site.clone_from(label);
                 entry.sub.clone_from(label);

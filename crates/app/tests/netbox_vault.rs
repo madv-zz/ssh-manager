@@ -18,11 +18,12 @@ fn the_token_is_only_in_the_vault() {
     let _ = fs::remove_dir_all(&directory);
     let (password, token) = (secret(), secret());
     let mut storage = Storage::create(&directory, &password).expect("create");
-    storage.data.netbox.address = "https://netbox.example.com".to_owned();
-    storage.data.netbox.token = Token(token.clone());
+    storage.data.netboxes.push(Default::default());
+    storage.data.netboxes[0].address = "https://netbox.example.com".to_owned();
+    storage.data.netboxes[0].token = Token(token.clone());
     storage.data.note("NetBox settings saved");
     storage.save(Prefs::default()).expect("save");
-    assert!(!format!("{:?}", storage.data.netbox).contains(&token));
+    assert!(!format!("{:?}", storage.data.netboxes[0]).contains(&token));
     storage.export_log().expect("log");
     drop(storage);
     for entry in fs::read_dir(&directory).expect("data") {
@@ -30,7 +31,7 @@ fn the_token_is_only_in_the_vault() {
         assert!(!bytes.windows(token.len()).any(|w| w == token.as_bytes()));
     }
     let again = Storage::open(&directory, &password).expect("open");
-    assert_eq!(again.data.netbox.token.0, token);
+    assert_eq!(again.data.netboxes[0].token.0, token);
     drop(again);
     let _ = fs::remove_dir_all(&directory);
 }

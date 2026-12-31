@@ -36,14 +36,17 @@ fn workspace() -> (Harness<'static, Workspace>, Opened) {
         folder: "config".to_owned(),
         ..HostEntry::default()
     }]);
-    workspace.sidebar.set_netbox(&[sync::Host {
-        id: "netbox:device:1".to_owned(),
-        name: "web1".to_owned(),
-        address: "192.0.2.7".to_owned(),
-        port: 22,
-        tags: vec!["production".to_owned()],
-        ..sync::Host::default()
-    }]);
+    workspace.sidebar.set_netbox(&[(
+        "netbox",
+        vec![sync::Host {
+            id: "netbox:device:1".to_owned(),
+            name: "web1".to_owned(),
+            address: "192.0.2.7".to_owned(),
+            port: 22,
+            tags: vec!["production".to_owned()],
+            ..sync::Host::default()
+        }],
+    )]);
     let harness = Harness::builder()
         .with_size(egui::vec2(1100.0, 600.0))
         .build_ui_state(|ui, w: &mut Workspace| w.ui(ui), workspace);

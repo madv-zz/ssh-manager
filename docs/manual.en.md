@@ -461,6 +461,11 @@ then **Fetch**, and accept the changes as for a shared list. Devices and virtual
 machines with a primary IP address are offered. NetBox is only read, only when you
 ask. Accepted hosts also work without a network.
 
+**Another NetBox** adds a further server, each with its own address, token,
+selection and accepted list. **Folder in the host list** says where its hosts
+stand; left empty it is `netbox`. Click a server at the top of the window to
+change or forget it.
+
 ### Choosing what is imported
 
 After **Fetch** the window says how many hosts are selected. Open **Selection**

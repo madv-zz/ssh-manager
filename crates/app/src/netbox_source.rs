@@ -26,6 +26,8 @@ const MAX_CA: u64 = 1024 * 1024;
 pub struct NetboxData {
     /// Empty: not set up.
     pub address: String,
+    /// Where the host list shows its hosts; empty: "netbox".
+    pub folder: String,
     /// A file with certificates to trust besides those of the system.
     pub ca_file: String,
     pub token: Token,
@@ -33,6 +35,11 @@ pub struct NetboxData {
     pub state: String,
     /// What of NetBox is imported.
     pub selection: Selection,
+}
+
+/// Per server its folder and accepted hosts, as the host list takes them.
+pub fn listed(sources: &[NetboxData]) -> Vec<(&str, Vec<Host>)> {
+    sources.iter().map(|s| (s.folder(), s.hosts())).collect()
 }
 
 /// Never show the token.
@@ -56,6 +63,15 @@ impl Drop for Token {
 }
 
 impl NetboxData {
+    /// The folder of its hosts in the host list.
+    pub fn folder(&self) -> &str {
+        if self.folder.is_empty() {
+            "netbox"
+        } else {
+            &self.folder
+        }
+    }
+
     /// `None` when what is stored cannot be read; it is then left alone.
     pub fn accepted(&self) -> Option<State> {
         State::from_toml(&self.state).ok()
