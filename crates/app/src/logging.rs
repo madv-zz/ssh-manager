@@ -25,7 +25,8 @@ fn key(data: &mut Data) -> Option<LogKey> {
         return None;
     }
     let key = LogKey::generate().ok()?;
-    data.log_key = key.bytes().iter().map(|b| format!("{b:02x}")).collect();
+    let hex: String = key.bytes().iter().map(|b| format!("{b:02x}")).collect();
+    data.log_key = hex.into();
     Some(key)
 }
 

@@ -750,7 +750,7 @@ async fn login_with_password(
         let stored = StoredPassword {
             hosts: hop.name.clone(),
             user: hop.user.clone(),
-            password: password.to_string(),
+            password: password.to_string().into(),
             port: Some(hop.port),
         };
         report.send(Event::Remember(stored)).await;

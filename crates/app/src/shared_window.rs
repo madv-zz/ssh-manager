@@ -21,6 +21,7 @@ use crate::remote_list;
 use crate::resolve::Environment;
 use crate::review::{Review, Verdict, host_items, warn_profiles};
 use crate::storage::{Data, SharedList};
+use zeroize::Zeroize;
 
 /// What all lists may take in the vault, so that it stays openable.
 const MAX_STORED: usize = 24 * 1024 * 1024;
@@ -120,6 +121,12 @@ pub struct SharedWindow {
     /// The program git starts in place of ssh, when not the running one; for
     /// tests.
     pub program: Option<PathBuf>,
+}
+
+impl Drop for SharedWindow {
+    fn drop(&mut self) {
+        self.password.zeroize();
+    }
 }
 
 /// Whether this names a repository rather than a file.
@@ -387,7 +394,8 @@ impl SharedWindow {
         if self.password_for != path {
             path.clone_into(&mut self.password_for);
             let stored = data.shared.iter().find(|list| list.path == path);
-            self.password = stored.and_then(|l| l.password.clone()).unwrap_or_default();
+            let kept = stored.and_then(|l| l.password.as_deref());
+            self.password = kept.cloned().unwrap_or_default();
         }
         ui.horizontal(|ui| {
             let label = ui.label(texts.shared_password);
@@ -543,7 +551,7 @@ impl SharedWindow {
                     .map(|l| l.folder.clone())
                     .unwrap_or_default()
             },
-            password: looking.password.clone(),
+            password: looking.password.clone().map(Into::into),
             state: text,
         };
         data.shared.retain(|l| l.path != list.path);

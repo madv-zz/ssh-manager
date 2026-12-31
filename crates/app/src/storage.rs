@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use vault::Vault;
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::aliases::Aliases;
 use crate::date;
@@ -84,7 +84,7 @@ impl Appearance {
 pub struct StoredKey {
     pub name: String,
     /// OpenSSH form, without passphrase.
-    pub private: String,
+    pub private: Secret,
     pub public: String,
     /// Host patterns this key is tried first for; empty: after the files of
     /// the SSH configuration.
@@ -101,6 +101,51 @@ impl std::fmt::Debug for StoredKey {
     }
 }
 
+/// A secret of the vault, wiped from memory when it is dropped, as locking
+/// does.
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Secret(String);
+
+impl std::ops::Deref for Secret {
+    type Target = String;
+
+    fn deref(&self) -> &String {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for Secret {
+    fn deref_mut(&mut self) -> &mut String {
+        &mut self.0
+    }
+}
+
+impl From<String> for Secret {
+    fn from(secret: String) -> Self {
+        Self(secret)
+    }
+}
+
+impl Zeroize for Secret {
+    fn zeroize(&mut self) {
+        self.0.zeroize();
+    }
+}
+
+impl Drop for Secret {
+    fn drop(&mut self) {
+        self.zeroize();
+    }
+}
+
+/// Never show it.
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Secret")
+    }
+}
+
 /// A password for the login prompt of the SSH protocol, or for Remote Desktop
 /// when its hosts begin with `rdp://`; nothing else.
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -110,7 +155,7 @@ pub struct StoredPassword {
     pub hosts: String,
     /// Empty: any user.
     pub user: String,
-    pub password: String,
+    pub password: Secret,
     /// The port it was remembered for; it is not sent to another. None: typed
     /// in by hand, for any port.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -218,7 +263,7 @@ pub struct Data {
     /// Days a log is kept; 0 means the default.
     pub log_days: u32,
     /// The key of the logs, in hexadecimal.
-    pub log_key: String,
+    pub log_key: Secret,
     /// Hosts taken over from another program.
     pub imported: Vec<SavedHost>,
     /// What was accepted and rejected of each shared list.
@@ -255,7 +300,7 @@ pub struct SharedList {
     pub state: String,
     /// For a list on a web server that asks for one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub password: Option<String>,
+    pub password: Option<Secret>,
 }
 
 impl std::fmt::Debug for SharedList {

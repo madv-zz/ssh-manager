@@ -187,7 +187,7 @@ fn a_profile_does_not_weaken_anything() {
         port: None,
         hosts: "router".to_owned(),
         user: "admin".to_owned(),
-        password: secret(),
+        password: secret().into(),
     }];
     let hop = planned(&environment, &to("sw-1")).hops.pop().expect("hop");
     assert!(hop.password.is_none(), "passwords keep to their hosts");

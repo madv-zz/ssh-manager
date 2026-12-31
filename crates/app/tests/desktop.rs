@@ -140,7 +140,7 @@ fn vault(window: &mut Window, name: &str, remote: &Remote, ntlm: Option<&str>) -
         port: None,
         hosts: "rdp://127.0.0.1".to_owned(),
         user: support::USER.to_owned(),
-        password: remote.password.clone(),
+        password: remote.password.clone().into(),
     });
     if let Some(until) = ntlm {
         storage.data.ntlm.push(Exception {

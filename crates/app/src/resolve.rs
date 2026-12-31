@@ -667,7 +667,7 @@ mod port_tests {
         let entry = |port| StoredPassword {
             hosts: "sw1".to_owned(),
             user: "ann".to_owned(),
-            password: String::new(),
+            password: Default::default(),
             port,
         };
         let find = |stored: &[StoredPassword], port| {

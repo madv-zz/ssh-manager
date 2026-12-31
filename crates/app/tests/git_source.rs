@@ -80,7 +80,7 @@ impl Setup {
         environment.known_hosts = format!("[127.0.0.1]:{} {host_key}", server.port);
         environment.keys = vec![StoredKey {
             name: "lists".to_owned(),
-            private: key.private.to_string(),
+            private: key.private.to_string().into(),
             public: key.public.clone(),
             hosts: "127.0.0.1".to_owned(),
         }];

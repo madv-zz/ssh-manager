@@ -222,7 +222,7 @@ fn a_wrong_password_is_not_remembered_and_other_hosts_get_nothing() {
         port: None,
         hosts: hosts.to_owned(),
         user: String::new(),
-        password: device.password.clone(),
+        password: device.password.clone().into(),
     });
     let (asked, _, _) = run(port, environment(elsewhere.to_vec()), None);
     assert_eq!(asked, ["password"]);

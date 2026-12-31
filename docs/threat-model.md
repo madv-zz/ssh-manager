@@ -60,7 +60,10 @@ Version for the basics phase. It is updated at the end of every block.
   after it, and an interrupted run loses the list with the vault. On Windows a second name of a file (hard link) is not noticed.
 - A compromised operating system (key loggers, memory reading).
 - Passphrases and keys may remain in memory or swap; wiping them is not
-  guaranteed, also not by the libraries used.
+  guaranteed, also not by the libraries used. Locking wipes the stored passwords,
+  private keys, tokens and log key of the vault and what was typed; copies made
+  while the vault was read, while a field grew or by a session that still runs
+  are not reached.
 - Cryptography outside AES-GCM in SSH is not from the FIPS module, see
   `ssh-algorithms.md`.
 

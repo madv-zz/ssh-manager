@@ -392,7 +392,7 @@ impl Desktop {
             return;
         }
         let password = if self.typed.is_empty() {
-            from_vault.map(|p| Zeroizing::new(p.password.clone()))
+            from_vault.map(|p| Zeroizing::new(p.password.to_string()))
         } else {
             Some(Zeroizing::new(self.typed.clone()))
         };
@@ -415,7 +415,7 @@ impl Desktop {
             port: None,
             hosts: format!("{PREFIX}{}", self.host),
             user: self.user.trim().to_owned(),
-            password: self.typed.clone(),
+            password: self.typed.clone().into(),
         });
         self.typed.zeroize();
         let max_side = ui.input(|i| i.max_texture_side).min(usize::from(MAX_SHOWN));
@@ -905,7 +905,7 @@ mod tests {
                 port: None,
                 hosts: hosts.to_owned(),
                 user: String::new(),
-                password: format!("made-{}", date::now()),
+                password: format!("made-{}", date::now()).into(),
             });
         };
         add(&mut data, "* *.lab win.lab");

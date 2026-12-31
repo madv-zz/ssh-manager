@@ -301,7 +301,7 @@ impl KeysWindow {
             named(ui, texts.password_hosts_hint, field(&mut new.hosts));
             named(ui, texts.password_user_hint, field(&mut new.user));
             let label = ui.label(texts.password_title);
-            secret_field(ui, field(&mut new.password)).labelled_by(label.id);
+            secret_field(ui, field(&mut *new.password)).labelled_by(label.id);
             let complete = !new.hosts.trim().is_empty() && !new.password.is_empty();
             if ui
                 .add_enabled(complete, egui::Button::new(texts.add))
@@ -502,7 +502,7 @@ impl KeysWindow {
         }
         keys.push(StoredKey {
             name,
-            private: form.private.to_string(),
+            private: form.private.to_string().into(),
             public: form.public,
             hosts: String::new(),
         });

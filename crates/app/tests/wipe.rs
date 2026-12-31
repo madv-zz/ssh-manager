@@ -90,12 +90,12 @@ fn installed(name: &str) -> Installed {
         assert_eq!(listed_sorted, all(storage.directory()), "1J.1: all listed");
     };
     known(&storage);
-    storage.data.log_key = "11".repeat(32);
+    storage.data.log_key = "11".repeat(32).into();
     storage.data.keys.push(StoredKey {
         name: "work".to_owned(),
         hosts: "*.example.com".to_owned(),
         public: "ssh-ed25519 AAAA work".to_owned(),
-        private: String::new(),
+        private: String::new().into(),
     });
     storage.save(Prefs::default()).expect("save");
     known(&storage);

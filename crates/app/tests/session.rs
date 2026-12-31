@@ -373,7 +373,7 @@ fn logs_in_with_a_key_from_the_vault() {
     known(&environment, &[&server]);
     environment.keys = vec![StoredKey {
         name: "vault".to_owned(),
-        private: made.private.to_string(),
+        private: made.private.to_string().into(),
         public: made.public.clone(),
         hosts: "bo*".to_owned(),
     }];
