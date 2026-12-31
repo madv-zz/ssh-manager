@@ -243,6 +243,10 @@ pub struct Data {
 #[serde(default)]
 pub struct SharedList {
     pub path: String,
+    /// Where the host list shows its hosts, above the folders of the list
+    /// itself; empty: those folders alone.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub folder: String,
     /// `sync::State` as TOML.
     pub state: String,
     /// For a list on a web server that asks for one.

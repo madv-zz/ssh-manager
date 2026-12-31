@@ -151,6 +151,22 @@ fn accepted_hosts_are_listed_and_connected_to() {
     ];
     assert_eq!(names(&harness), expected);
 
+    // The list in a folder of its own, above the folders it has.
+    let type_folder = |harness: &mut Harness<'_, Workspace>, text: &str| {
+        harness.get_by_label("Folder in the host list").focus();
+        harness.run();
+        harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+        harness.event(egui::Event::Text(text.to_owned()));
+        harness.run();
+    };
+    type_folder(&mut harness, "team");
+    let folders: Vec<String> = names(&harness).into_iter().map(|n| n.0).collect();
+    assert_eq!(folders, ["team", "team / core"]);
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness.key_press(egui::Key::Backspace);
+    harness.run();
+    assert_eq!(names(&harness), expected);
+
     // Still there after a restart, without the file.
     drop(harness);
     fs::remove_file(&file).expect("remove");
@@ -173,6 +189,14 @@ fn accepted_hosts_are_listed_and_connected_to() {
     );
     assert!(harness.state().tabs[0].production);
     assert_eq!(harness.state().sidebar.recent, ["beta"]);
+
+    // Forgetting asks first, then its hosts are gone.
+    harness.state_mut().shared.open = true;
+    harness.run();
+    click(&mut harness, "Forget this list and its hosts");
+    assert_eq!(names(&harness), expected);
+    click(&mut harness, "Really delete");
+    assert!(harness.state().sidebar.hosts.is_empty());
 
     harness.state_mut().lock();
     assert!(harness.state().sidebar.hosts.is_empty());

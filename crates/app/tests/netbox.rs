@@ -324,6 +324,12 @@ fn a_token_stays_with_the_address_it_was_given_for() {
     assert!(other.requests.lock().expect("requests").is_empty());
 
     click(&mut harness, "Forget this NetBox and its hosts");
+    assert_eq!(
+        storage(&harness).data.netboxes.len(),
+        1,
+        "not before the yes"
+    );
+    click(&mut harness, "Really delete");
     assert!(storage(&harness).data.netboxes.is_empty());
 }
 

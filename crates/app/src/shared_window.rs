@@ -12,6 +12,7 @@ use sync::{Change, Error, FileSource, Source, State};
 
 use tokio::sync::oneshot;
 
+use crate::confirm::Removal;
 use crate::file_picker::{Chooser, Want};
 use crate::gate::secret_field;
 use crate::lang::{Texts, fill};
@@ -100,6 +101,10 @@ pub struct SharedWindow {
     /// never sent to another.
     password: String,
     password_for: String,
+    /// The folder in the host list, and the address it belongs to.
+    group_name: String,
+    group_for: String,
+    removal: Removal<()>,
     stage: Stage,
     /// Whether the last fetch used the SSH configuration.
     #[cfg(feature = "git")]
@@ -405,16 +410,19 @@ impl SharedWindow {
             }
         });
         self.password_field(ui, data, texts);
-        if data.shared.len() > 1 {
+        let mut changed = self.folder_field(ui, data, texts);
+        if !data.shared.is_empty() {
             ui.horizontal_wrapped(|ui| {
                 for list in &data.shared {
-                    if ui.small_button(&list.path).clicked() {
+                    let chosen = list.path == self.path.trim();
+                    if ui.selectable_label(chosen, &list.path).clicked() {
                         self.path.clone_from(&list.path);
                         self.stage = Stage::Choosing;
                     }
                 }
             });
         }
+        changed |= self.forget(ui, data, texts);
         if let Some((message, wrong)) = &self.message {
             if *wrong {
                 ui.colored_label(ui.visuals().error_fg_color, message);
@@ -434,10 +442,58 @@ impl SharedWindow {
                 verdicts = looking.review.show(ui, texts);
             }
         }
-        match verdicts {
-            Some(verdicts) => self.apply(data, &verdicts, texts),
-            None => false,
+        if let Some(verdicts) = verdicts {
+            changed |= self.apply(data, &verdicts, texts);
         }
+        changed
+    }
+
+    /// Where the hosts of this list stand; kept as soon as it is typed for a
+    /// list that is already there.
+    fn folder_field(&mut self, ui: &mut Ui, data: &mut Data, texts: &Texts) -> bool {
+        let path = self.path.trim();
+        let stored = data.shared.iter_mut().find(|list| list.path == path);
+        if self.group_for != path {
+            path.clone_into(&mut self.group_for);
+            self.group_name = stored
+                .as_ref()
+                .map(|l| l.folder.clone())
+                .unwrap_or_default();
+        }
+        ui.horizontal(|ui| {
+            let label = ui.label(texts.netbox_folder);
+            ui.text_edit_singleline(&mut self.group_name)
+                .labelled_by(label.id);
+        });
+        match stored {
+            Some(list) if list.folder != self.group_name.trim() => {
+                self.group_name.trim().clone_into(&mut list.folder);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Remove the list on screen, after the question.
+    fn forget(&mut self, ui: &mut Ui, data: &mut Data, texts: &Texts) -> bool {
+        let path = self.path.trim();
+        if data.shared.iter().any(|list| list.path == path)
+            && !self.fetching()
+            && ui.button(texts.shared_forget).clicked()
+        {
+            self.removal.ask((), self.path.trim());
+        }
+        let Some(((), name)) = self.removal.confirm(ui, texts) else {
+            return false;
+        };
+        data.shared.retain(|list| list.path != name);
+        data.note("shared list forgotten");
+        self.path.clear();
+        self.password.clear();
+        self.password_for.clear();
+        self.stage = Stage::Choosing;
+        self.message = None;
+        true
     }
 
     /// Take the decisions over into the vault.
@@ -478,6 +534,15 @@ impl SharedWindow {
         }
         let list = SharedList {
             path: looking.path.clone(),
+            folder: if self.group_for == looking.path {
+                self.group_name.trim().to_owned()
+            } else {
+                data.shared
+                    .iter()
+                    .find(|l| l.path == looking.path)
+                    .map(|l| l.folder.clone())
+                    .unwrap_or_default()
+            },
             password: looking.password.clone(),
             state: text,
         };

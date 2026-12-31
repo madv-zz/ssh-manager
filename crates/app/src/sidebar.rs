@@ -338,11 +338,15 @@ impl Sidebar {
         self.shared = lists
             .iter()
             // What cannot be read is left out; the window of the list says so.
-            .filter_map(|list| State::from_toml(&list.state).ok())
-            .flat_map(|state| {
+            .filter_map(|list| Some((list.folder.as_str(), State::from_toml(&list.state).ok()?)))
+            .flat_map(|(folder, state)| {
                 let entry = |host: &sync::Host| {
                     let (mut entry, target) = netbox_source::entry(host);
-                    entry.folder = host.folder.clone().unwrap_or_else(|| "shared".to_owned());
+                    entry.folder = match (folder, host.folder.as_deref()) {
+                        ("", own) => own.unwrap_or("shared").to_owned(),
+                        (chosen, None) => chosen.to_owned(),
+                        (chosen, Some(own)) => format!("{chosen} / {own}"),
+                    };
                     (entry, target)
                 };
                 state.hosts().map(entry).collect::<Vec<_>>()

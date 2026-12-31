@@ -366,6 +366,7 @@ texts! {
     netbox_ca: "Extra CA file (optional)", "Extra CA-bestand (optioneel)";
     netbox_save: "Save", "Opslaan";
     netbox_folder: "Folder in the host list", "Map in de hostlijst";
+    shared_forget: "Forget this list and its hosts", "Deze lijst en zijn hosts vergeten";
     netbox_add: "Another NetBox", "Nog een NetBox";
     netbox_fetch: "Fetch", "Ophalen";
     netbox_forget: "Forget this NetBox and its hosts", "Deze NetBox en zijn hosts vergeten";

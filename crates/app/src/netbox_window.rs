@@ -8,6 +8,7 @@ use netbox::{Error, Inventory};
 use sync::{Change, State};
 use zeroize::Zeroize;
 
+use crate::confirm::Removal;
 use crate::file_picker::{Chooser, Want};
 use crate::gate::secret_field;
 use crate::lang::{Texts, fill};
@@ -72,6 +73,7 @@ pub struct NetboxWindow {
     pub open: bool,
     /// The server on screen; one past the last is a new one.
     selected: usize,
+    removal: Removal<usize>,
     address: String,
     group_name: String,
     ca_file: String,
@@ -262,23 +264,29 @@ impl NetboxWindow {
             {
                 self.fetch(ui, data);
             }
-            let set_up = !data.netboxes[self.selected].address.is_empty();
+            let set_up = !data.netboxes[at].address.is_empty();
             if ui
                 .add_enabled(!busy && set_up, egui::Button::new(texts.netbox_forget))
                 .clicked()
             {
-                // Without an address it is removed when the frame ends.
-                data.netboxes[at] = NetboxData::default();
-                data.note("NetBox forgotten");
-                self.address.clear();
-                self.group_name.clear();
-                self.ca_file.clear();
-                self.token.zeroize();
-                self.token_dropped = false;
-                self.step = Step::Idle;
-                changed = true;
+                self.removal.ask(at, data.netboxes[at].address.clone());
             }
         });
+        if let Some((which, name)) = self.removal.confirm(ui, texts)
+            && which == at
+            && data.netboxes[at].address == name
+        {
+            // Without an address it is removed when the frame ends.
+            data.netboxes[at] = NetboxData::default();
+            data.note("NetBox forgotten");
+            self.address.clear();
+            self.group_name.clear();
+            self.ca_file.clear();
+            self.token.zeroize();
+            self.token_dropped = false;
+            self.step = Step::Idle;
+            changed = true;
+        }
         if self.token_dropped {
             ui.colored_label(ui.visuals().warn_fg_color, texts.netbox_token_again);
         }

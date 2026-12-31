@@ -443,7 +443,10 @@ sessies die je na het instellen opent.
 klik **Ophalen**. Niets wordt overgenomen tot je per wijziging **Accepteren** of
 **Weigeren** kiest (of **Alles zonder waarschuwing accepteren**) en op
 **Toepassen** klikt. Het programma leest het bestand alleen; er is geen scherm
-om te publiceren, dus wijzig het met een teksteditor. Formaat:
+om te publiceren, dus wijzig het met een teksteditor. Je kunt meerdere lijsten
+hebben, uit bestanden, van servers en uit git: elke toegepaste lijst blijft in dit
+venster staan, met een eigen **Map in de hostlijst** en een knop om hem te
+vergeten. Formaat:
 [shared host lists](shared-lists.md) (Engels).
 
 ### Van een server

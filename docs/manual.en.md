@@ -421,7 +421,10 @@ you set it.
 **Tools, Shared list…**: give the path of the list file or its folder and click
 **Fetch**. Nothing is taken over until you **Accept** or **Reject** each change (or
 **Accept all without warnings**) and click **Apply**. The program only reads the
-file; there is no screen for publishing, so edit it with a text editor. Format:
+file; there is no screen for publishing, so edit it with a text editor. You can
+have several lists, from files, servers and git: each one you applied stays listed
+in this window, with its own **Folder in the host list** and a button to forget
+it. Format:
 [shared host lists](shared-lists.md).
 
 ### From a server
